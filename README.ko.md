@@ -1,8 +1,8 @@
-# ACC Studio Desktop
+# ACC Studio Desktop — Agent Chat & Code
 
 [![CI](https://github.com/timmy518/acc-studio-desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/timmy518/acc-studio-desktop/actions/workflows/ci.yml)
 
-**ACC Studio Desktop**은 Claude Code, Codex, Antigravity를 한 창에서 사용하고 대화별 작업 이력을 관리하는 Windows 앱입니다. [웹판](https://github.com/timmy518/acc-studio)과 별도로 이 저장소의 `main`에서 Windows 앱과 내장 서버를 함께 빌드합니다.
+**Agent Chat & Code Studio Desktop(ACC Studio Desktop)**은 Claude Code, Codex, Antigravity를 한 창에서 사용하고 대화별 작업 이력을 관리하는 Windows 앱입니다. [웹판](https://github.com/timmy518/acc-studio)과 별도로 이 저장소의 `main`에서 Windows 앱과 내장 서버를 함께 빌드합니다.
 
 [English](README.md) | **한국어**
 

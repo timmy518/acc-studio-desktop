@@ -1,8 +1,8 @@
-# ACC Studio Desktop
+# ACC Studio Desktop — Agent Chat & Code
 
 [![CI](https://github.com/timmy518/acc-studio-desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/timmy518/acc-studio-desktop/actions/workflows/ci.yml)
 
-**ACC Studio Desktop** brings Claude Code, Codex and Antigravity into one Windows app and keeps a work history for each conversation. This repository builds the app and bundled server from `main`. The [web edition](https://github.com/timmy518/acc-studio) has its own repository.
+**Agent Chat & Code Studio Desktop (ACC Studio Desktop)** brings Claude Code, Codex and Antigravity into one Windows app and keeps a work history for each conversation. This repository builds the app and bundled server from `main`. The [web edition](https://github.com/timmy518/acc-studio) has its own repository.
 
 **English** | [한국어](README.ko.md)
 
