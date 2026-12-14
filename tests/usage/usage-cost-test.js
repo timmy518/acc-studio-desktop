@@ -39,6 +39,10 @@ const LEDGER = [
   rec({ ts: ago(2), session_id: S2, input: 100, cached: 20000, cache_write: 50000, output: 2000, cost: 0.4444 }),
   // the helper's Haiku run (fresh session each time)
   rec({ ts: ago(1), session_id: S3, model: 'claude-haiku-5-5', kind: 'helper', input: 2, cached: 9427, cache_write: 10467, output: 175, cost: 0.00227537 }),
+  // An aggregate-only Astra row and one with an observed long request.
+  rec({ ts: ago(3), agent: 'codex', model: 'gpt-6.3-astra', input: 10000, cached: 20000, cache_write: 2000, output: 500 }),
+  rec({ ts: ago(2), agent: 'codex', model: 'gpt-6.3-astra', input: 72001, cached: 200000, cache_write: 20000, output: 5000,
+    long_context: { input: 72001, cached: 200000, cache_write: 20000, output: 5000 } }),
   // Antigravity: one model at three levels, and a record from 40 days ago that the 14-day table must leave out
   { ts: ago(3), agent: 'antigravity', model: 'gemini-4-neon-xhigh', effort: '', kind: 'chat', ok: true, ms: 1, api_ms: 0, turns: 1, input: 1000, cached: 0, cache_write: 0, output: 100, cost: 0 },
   { ts: ago(2), agent: 'antigravity', model: 'gemini-4-neon-xhigh', effort: '', kind: 'chat', ok: true, ms: 1, api_ms: 0, turns: 1, input: 1000, cached: 0, cache_write: 0, output: 100, cost: 0 },
@@ -61,6 +65,10 @@ const LEDGER = [
   try {
     const u = (await call('GET', '/api/usage?days=14')).json || {};
     const wk = (u.totals || {}).week || {};
+    const astra = u.models.find(m => m.agent === 'codex' && m.model === 'gpt-6.3-astra');
+    check('Astra historical and long-context requests contribute to weekly and per-model USD amounts',
+      astra?.priced === 2 && wk.codex.priced === 2 && near(astra.cost, 1.804016, 1e-9) && near(wk.codex.cost, astra.cost, 1e-9),
+      JSON.stringify([astra, wk.codex]));
     const firstEst = opusEst(4, 547053, 462608, 13119);
     const want = firstEst + (361.2140 - 360.9947) + (361.5 - 361.214) + (361.7 - 361.5) + 0.4444;
     check('Claude: each turn is charged what its session total grew by; a first turn carrying earlier turns is charged its tokens', near(wk.claude.cost, want, 0.002), `week ${wk.claude && wk.claude.cost} want ${want.toFixed(4)} (first turn at list price ${firstEst.toFixed(4)})`);

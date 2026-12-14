@@ -264,9 +264,9 @@ async function seed(st) {
   await post('/api/name', { root: C.rounding, name: N.rounding });
 
   log('seed: conversation 3 (Codex README, auto review by Claude)');
-  id = await send('codex', REQ.readme, { mode: 'auto', resume: false }); await waitDone([id]); C.readme = rootOfJob(id);
+  id = await send('codex', REQ.readme, { model: 'gpt-6.3-astra', mode: 'auto', resume: false }); await waitDone([id]); C.readme = rootOfJob(id);
   await post('/api/review', { root: C.readme, mode: 'claude', perm: 'readonly' });
-  id = await send('codex', REQ.readme2, { mode: 'auto', sessionId: C.readme }); await waitDone([id]); await waitIdle();
+  id = await send('codex', REQ.readme2, { model: 'gpt-6.3-astra', mode: 'auto', sessionId: C.readme }); await waitDone([id]); await waitIdle();
   await post('/api/name', { root: C.readme, name: N.readme });
 
   log('seed: conversation 4 (Antigravity)');

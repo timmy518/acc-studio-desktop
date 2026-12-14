@@ -74,7 +74,7 @@ Node.js 24, jj, Dolt와 Windows용 node-pty를 포함합니다. 전용 서버는
 
 ### Chrome 확장 사용
 
-0.3.0부터 설치 EXE와 MSI, ZIP에 **ACC Studio for Chrome**이 포함됩니다. 설치했다면 `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension`을 Chrome에서 한 번 로드하세요. ZIP판은 `ACC Studio.exe` 옆의 같은 폴더를 선택합니다. 이미 웹판에서 확장을 추가했다면 그대로 사용할 수 있습니다. 독립 실행에는 서버 1.9.0이 포함됩니다. 기존 서버는 1.9.0 이상으로 업데이트하세요. 원격 연결에서는 서버 PC의 로컬 창에서 연결하고 그 PC의 Chrome에서 승인합니다. [연결 단계](side-pane.md#chrome-탭-연결)
+0.3.0부터 설치 EXE와 MSI, ZIP에 **ACC Studio for Chrome**이 포함됩니다. 설치했다면 `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension`을 Chrome에서 한 번 로드하세요. ZIP판은 `ACC Studio.exe` 옆의 같은 폴더를 선택합니다. 이미 웹판에서 확장을 추가했다면 그대로 사용할 수 있습니다. 0.3.1의 독립 실행에는 [GPT-6.3 Astra 비용 환산](operations.md#사용량-탭의-환산액)을 지원하는 서버 1.9.1이 포함됩니다. 기존 서버는 1.9.0 이상으로 업데이트하세요. 원격 연결에서는 서버 PC의 로컬 창에서 연결하고 그 PC의 Chrome에서 승인합니다. [연결 단계](side-pane.md#chrome-탭-연결)
 
 이용할 모델의 CLI는 **서버 PC**에 설치하고 구독 계정으로 로그인하세요. 「＋ 새 대화」를 누르고 모델을 고른 다음 첫 메시지를 보내세요. [설치 안내](../../README.ko.md)와 [지휘 모드](lead-mode.md)를 참고하세요.
 

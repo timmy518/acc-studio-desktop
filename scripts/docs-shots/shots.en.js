@@ -231,7 +231,7 @@ module.exports = {
   },
   'chat-panel-usage': {
     title: 'Usage panel',
-    desc: 'Usage: the period (14 days), subscription limits per model (5-hour and weekly usage with reset times and where the values come from), the "Turns · tokens" table (today, 7 days, all; the "└ Subagents etc." row under Claude and the "└ Helper threads" row under Codex count subagents and threads in the Turns column), "API-equivalent cost, last 7 days · USD estimate" (Claude incl. helper and subagents), turns per day as bars, totals by model (turns, input, output, time, cost; a model the subagents used has a "Subagents etc." row of its own) and the "Subagents · by day" table.'
+    desc: 'Usage: including an API estimate for GPT-6.3 Astra, the period (14 days), subscription limits per model (5-hour and weekly usage with reset times and where the values come from), the "Turns · tokens" table (today, 7 days, all; the "└ Subagents etc." row under Claude and the "└ Helper threads" row under Codex count subagents and threads in the Turns column), "API-equivalent cost, last 7 days · USD estimate" (Claude incl. helper and subagents), turns per day as bars, totals by model (turns, input, output, time, cost; a model the subagents used has a "Subagents etc." row of its own) and the "Subagents · by day" table.'
   },
   'chat-panel-schedule': {
     title: 'Schedules panel',

@@ -44,6 +44,13 @@ const answer = rec => { const t = rec.texts.find(x => x.startsWith('ANSWER ')); 
   check('context: the latest call of this thread (input 50 + output 5), not the sub-agent\'s', r.finish.usage.ctx === 55, JSON.stringify(r.finish.usage));
   check('context: reported after each call of this thread with the model\'s window', JSON.stringify(r.contexts) === JSON.stringify([{ used: 105, window: 258400 }, { used: 55, window: 258400 }]), JSON.stringify(r.contexts));
 
+  r = await run('astra', 'readonly', { model: 'gpt-6.3-astra' });
+  const usage = r.finish.usage;
+  check('Astra: classify calls, ignore replayed usage and keep cache reads separate',
+    usage?.turns === 2 && usage.input === 20 && usage.cached === 543981 && usage.output === 10 &&
+    usage.long_context?.input === 10 && usage.long_context.cached === 271991 && usage.long_context.output === 5,
+    JSON.stringify(usage));
+
   // a message from another model into the running turn (agent-messages.js) goes in through turn/steer on the active turn
   r = await run('steer', 'safe', { steerAfter: 300, steerText: '[질문 #1 · 시험] 지금 어디까지 했어?' });
   const steered = r.texts.find(x => x.startsWith('STEER ')); const sp = steered ? JSON.parse(steered.slice(6)) : null;

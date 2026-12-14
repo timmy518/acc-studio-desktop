@@ -70,6 +70,16 @@ test('reports retain identifiers, elapsed time, cache tokens and subagent usage 
   assert.deepEqual(f.load().getUsageLog(), rows);
 });
 
+test('Codex long-context counts survive a restart without including any prompt or unrelated metadata', t => {
+  const f = fixture(t);
+  const long = { input: 100000, cached: 200000, cache_write: 15000, output: 1500 };
+  f.load().recordUsage({ agent: 'codex', model: 'gpt-6.3-astra' }, {
+    ...long, input: 101000, long_context: { ...long, prompt: 'omit' }
+  });
+  assert.deepEqual(f.load().getUsageLog()[0].long_context, long);
+  assert.deepEqual(f.events[0][1].long_context, long);
+});
+
 test('defaults apply only to missing fields and invalid token numbers', t => {
   const { recordUsage, getUsageLog } = fixture(t).load();
   recordUsage({ agent: 'claude', model: 'm', startedAt: '2026-02-02', finishedAt: '2026-02-01' },

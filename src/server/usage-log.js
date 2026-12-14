@@ -60,6 +60,10 @@ function createUsageLog({ STATE_DIR, USAGE_FILE, CODEX_SESSIONS, readHead, num, 
       input: num(u.input), cached: num(u.cached), cache_write: num(u.cache_write),
       output: num(u.output), cost: Number(u.cost) || 0,
       ...(u.cw5m != null ? { cw5m: num(u.cw5m) } : {}),
+      ...(job.agent === 'codex' && u.long_context ? { long_context: {
+        input: num(u.long_context.input), cached: num(u.long_context.cached),
+        cache_write: num(u.long_context.cache_write), output: num(u.long_context.output),
+      } } : {}),
       ...(u.sub ? { sub: u.sub } : {}),
     };
     usageLog.push(rec);

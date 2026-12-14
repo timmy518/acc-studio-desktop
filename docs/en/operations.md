@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/operations.md)
 
-> As of 2026-12-15 · v1.9.0
+> As of 2026-12-15 · v1.9.1
 
 This document covers how to keep the server running, when to use **Apply live** and **Restart server**, how the Claude CLI auto-update and the limit numbers are read, billing cautions, where to look at logs, a troubleshooting table, and how to run the tests. The repository has no autostart tool, so it describes the author's setup in general terms.
 
@@ -241,10 +241,23 @@ The amounts in the **Usage** panel are not actual charges but an estimate of "wh
 
 - **Claude:** the `total_cost_usd` the CLI gives is the running total of the whole session, not of that turn. So the increase over the previous entry of the same session counts as that turn's amount. For a first entry that carries a total built up outside the window (a session handed over from the desktop app, a fork and so on), if the total is larger than 1.5 times the value computed from the tokens plus $0.05, the tokens multiplied by the official rates (as of 2026-12-08) are used instead. Cache writes are counted at the 1-hour rate Claude Code uses (twice the input rate). Before 2026-12-08 the totals were added as they were, and a week of use of about $85 showed as $9,088. The total covers the subagents too. Since 1.6.0 the tables move the tokens of subagents etc. at the official rates onto the **Subagents etc.** row (the two rows still add up to the same), and a first entry priced by its tokens counts the subagents' tokens as well. Before, a new session's first turn that used subagents had a total far above its token price, was taken for "a total built up outside the window", and lost the subagents' share.
 - **Subagents etc. and helper threads:** the tokens a Claude turn used outside its main conversation are the per-model usage the CLI gives at the end of the turn (`model_usage_since_last_result`) less the main conversation's own usage (`usage`), kept as `sub` in the ledger. A thread Codex started by itself in this window's turns is priced at Codex rates from the last running total in its record (`total_token_usage` of `token_count`).
-- **Codex (GPT):** the recorded tokens are multiplied by the standard text rates (short context) as of 2026-12-06. Codex reports cache reads as part of the input, so cache reads are subtracted from the input when recording. Cache writes are counted at 1.25 times the input rate. Tool fees are not included.
+- **Codex (GPT)** includes cache reads and writes in input. The ledger subtracts reads, then the estimate separates writes from ordinary input. Each write counts once in the displayed input. Estimates exclude tool fees and speed-tier adjustments.
 - **Antigravity:** it already reports plain input and cache reads separately, so the cache is not subtracted from the input. Entries before 2026-12-08 often have an input of 0 (the cache was subtracted once more back then). Gemini models use Gemini rates, and Claude models reached through Antigravity use Claude rates.
 - Models not in the rate table and turns that cannot be converted are left out of the total.
 - The per-model table follows the period picker at the top of the panel (7, 14, 30 days). Antigravity models are grouped into one row regardless of effort, with the number of turns per effort beside it.
+
+For **GPT-6.3 Astra**, ACC Studio uses [OpenAI standard text rates](https://developers.openai.com/api/docs/models/gpt-6.3-astra), checked on 2026-12-15. Prices are in US dollars per million tokens.
+
+| Input tokens per request | Ordinary input | Cache read | Cache write (30 min) | Output |
+|---|---:|---:|---:|---:|
+| Up to 272,000 | $8 | $0.40 | $10 | $40 |
+| Over 272,000 | $16 | $0.80 | $20 | $60 |
+
+A request with 8,000 ordinary input tokens, 20,000 cache reads, 2,000 cache writes and 500 output tokens costs an estimated $0.112. The window rounds this to $0.11 and shows 30,000 input tokens.
+
+When the Codex app server reports individual calls, the total input for each call, including cache reads and writes, determines its rate. In a turn with several calls, the long rate applies only to long calls. Starting with 1.9.1, `long_context` in `usage.jsonl` stores their token subtotals. This field contains no prompt text.
+
+Older records without a breakdown, `codex exec` aggregates and cumulative helper-thread totals use the short rate. The server calculates the estimate when you open the report, leaving the original records intact. Codex records lack a retention interval, so the estimate assumes [30-minute cache writes](https://developers.openai.com/api/docs/guides/prompt-caching). Long calls or 12-hour writes in these totals may make the estimate too low. Other GPT models retain their existing reference rates.
 
 The rates are in the code (`apiRates` and `claudeRates` in `src/server/usage.js`). They do not follow rate changes automatically.
 

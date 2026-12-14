@@ -8,10 +8,16 @@ function kstDay(ts) {
   const date = new Date(ts);
   return Number.isNaN(date.getTime()) ? date.toString() : kstCalendar.format(date);
 }
-// USD per million text tokens, Standard short context, 2026-12-06.
+// Standard USD per million text tokens. GPT-6.3 Astra checked 2026-12-15:
+// https://developers.openai.com/api/docs/models/gpt-6.3-astra
+// Other models use the 2026-12-06 short-context prices.
 // https://developers.openai.com/api/docs/pricing and https://ai.google.dev/gemini-api/docs/pricing
 // Rates are ordinary input, cached input, output. Historical usage uses the same reference rates.
+const astra63 = 'gpt-6.3-astra';
+const longAstraRates = [16, 0.8, 60];
+const astraThreshold = 272000;
 const apiRates = new Map(Object.entries({
+  [astra63]: [8, 0.4, 40],
   'gpt-6.2-astra': [8, 0.4, 40], 'gpt-6.2-sol': [2, 0.1, 10],
   'gpt-6-astra': [10, 1, 50], 'gpt-6.1-sol': [2, 0.1, 10],
   'gpt-6.1-terra': [1, 0.05, 5], 'gpt-6-luna': [0.1, 0.01, 0.5],
@@ -21,6 +27,23 @@ const apiRates = new Map(Object.entries({
   'gemini-4-argon': [4, 0.2, 20], 'gemini-4-hydrogen': [1.5, 0.075, 7.5],
   'gemini-3.8-flash': [0.75, 0.075, 3.75]
 }));
+// The app server reports one request at a time. Keep just the long-request
+// subtotal, so prices can be recomputed without storing a list of prompts.
+// Counts here exclude cache reads. Cache writes remain a subset of input.
+function addCodexCall(totals, model, call) {
+  const input = num(call.inputTokens), cached = num(call.cachedInputTokens);
+  const write = num(call.cacheWriteInputTokens), output = num(call.outputTokens);
+  function add(bucket) {
+    bucket.input += Math.max(0, input - cached);
+    bucket.cached += cached;
+    bucket.cache_write += write;
+    bucket.output += output;
+  }
+  add(totals);
+  if (String(model).toLowerCase() === astra63 && input > astraThreshold)
+    add(totals.long_context ||= { input: 0, cached: 0, cache_write: 0, output: 0 });
+}
+
 // Claude list prices, USD per million tokens, 2026-12-08 (https://platform.claude.com/docs/en/about-claude/pricing): base input,
 // 1-hour cache write, cache read, output. Claude Code writes its cache for one hour (2x input): the session totals it reported grew by
 // exactly that for consecutive Opus 5.5 turns, and the helper's Haiku runs match it to the last digit. A 5-minute write is 1.25x input
@@ -106,10 +129,22 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
     const { input, cached, output, cache_write = 0 } = r;
     if (![input, cached, output, cache_write].every(n => Number.isSafeInteger(n) && n >= 0)) return null;
     if (!input && !cached && !output) return null;
-    // Codex input already excludes cached reads, but includes cache writes (default 30 minutes).
+    // A turn may contain many short calls. Without a per-request split (old
+    // records, exec, helper totals), keep the existing short-context estimate.
+    // Cache writes default to 30 minutes at 1.25x ordinary input.
     if (cache_write > input || (cache_write && r.agent !== 'codex')) return null;
-    return ((input - cache_write) * rates[0] + cache_write * rates[0] * 1.25 +
-      cached * rates[1] + output * rates[2]) / 1e6;
+    function price(i, c, w, o, [ordinary, read, out]) {
+      return ((i - w) * ordinary + w * ordinary * 1.25 + c * read + o * out) / 1e6;
+    }
+    if (model !== astra63 || r.long_context == null)
+      return price(input, cached, cache_write, output, rates);
+    const long = r.long_context;
+    if (!['input', 'cached', 'cache_write', 'output'].every(k =>
+      Number.isSafeInteger(long[k]) && long[k] >= 0 && long[k] <= (r[k] ?? 0)) ||
+        long.input + long.cached <= astraThreshold || long.cache_write > long.input ||
+        cache_write - long.cache_write > input - long.input) return null;
+    return price(input - long.input, cached - long.cached, cache_write - long.cache_write, output - long.output, rates)
+      + price(long.input, long.cached, long.cache_write, long.output, longAstraRates);
   }
   function usageReport(days) {
     const n = Math.min(Math.max(Number(days) || 7, 1), 90);
@@ -156,4 +191,4 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
   return { claudeUsage, codexUsage, agyUsage, claudeTokenCost, subTokenCost, claudeEstimate, claudeTurnCosts, apiEquivalent, usageReport };
 }
 
-module.exports = { num, kstDay, createUsage };
+module.exports = { num, kstDay, addCodexCall, createUsage };

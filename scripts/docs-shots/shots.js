@@ -42,6 +42,10 @@
 //   how      a note for the catalog's 「만든 방법」 column (재현 …)
 const openTools = [{ click: '#toolsBtn' }];
 const panel = btn => [{ click: '#toolsBtn' }, { click: btn, wait: 900 }];
+const usagePanel = () => [...panel('#usageBtn'), { eval: `(() => {
+  const row = [...document.querySelectorAll('#usagePanel table.u tr')].find(tr => tr.querySelector('th')?.textContent.includes('gpt-6.3-astra'));
+  if (!row || !row.lastElementChild.textContent.includes('$')) throw Error('Astra estimate missing from the usage panel');
+})()` }];
 // page scripts for shots that add projects for a moment: take their folders out and remove them again afterwards
 const PJ = `const h = { 'Content-Type': 'application/json', 'X-Agent-Chat': '1' }; const P = b => fetch('/api/projects', { method: 'POST', headers: h, body: JSON.stringify(b) }).then(r => r.json());`;
 const REMOVE_GROUPS = names => `(async () => { ${PJ} const d = await fetch('/api/projects').then(r => r.json());
@@ -172,7 +176,7 @@ return [
   // ---------------- 대화창 ----------------
   { name: 'chat-overview', title: '대화창 전체', url: '/#c=@fix',
     desc: '대화 「장바구니 합계 버그 수정」을 고르고 사용량 패널을 연 모습. 왼쪽 대화 목록, 가운데 대화, 아래 입력줄, 오른쪽 서랍 패널.',
-    prep: [{ scroll: '#scroll', to: 'bottom' }, ...panel('#usageBtn')] },
+    prep: [{ scroll: '#scroll', to: 'bottom' }, ...usagePanel()] },
   { name: 'chat-limits', title: '위쪽 줄 · 구독 한도 표시', url: '/', clip: '#limitBadge', pad: 6,
     desc: '모델마다 5시간 창과 주간 창의 사용률을 보여 주는 한도 표시. 시연 값(Claude 42%·18% 등)은 미리 넣어 둔 것입니다.', how: '재현: 한도 값은 시연용 파일(usage-limits.json)에 미리 넣음' },
   { name: 'chat-menu-tools', title: '「도구 ▾」 메뉴', url: '/', prep: openTools, clip: '#toolsBtn|#toolsBtn + .menu', pad: 6,
@@ -423,8 +427,8 @@ return [
     clip: [{ sel: '#settingsPanel > h3', text: ui('옆 패널') }, { sel: '#spTermRow' }, { sel: '#spBrowserRow' }], pad: 8,
     desc: '⚙ 설정의 「옆 패널」 묶음. 「다른 기기에서 터미널 입력 허용」과 「다른 기기에서 브라우저 조작 허용」(둘 다 기본 꺼짐)과 각 설명. 켤 때 한 번 묻고, 이 PC에서 연 창에서만 바꿀 수 있습니다. 이 PC에 터미널을 띄울 방법(node-pty나 Codex CLI)이 없으면 터미널 줄이, Chrome도 Chromium도 없으면 브라우저 줄이 나오지 않습니다.' },
   // taken late, after chat-steps-subagent: its subagent fills the subagent rows
-  { name: 'chat-panel-usage', title: '사용량 패널', url: '/', prep: panel('#usageBtn'), clip: '#drawer > .panel', pad: 0, height: 2000, late: true,
-    desc: '사용량: 기간 선택(14일), 모델별 구독 한도(5시간·주간 사용률과 리셋 시각, 값의 출처), 「턴 · 토큰」 표(오늘·7일·전체, Claude 아래 「└ 하위 에이전트 등」과 Codex 아래 「└ 하위 스레드」 줄은 턴 칸에 하위 에이전트·스레드 수), 「최근 7일 API 환산액 · USD 추정」(Claude는 보조·하위 에이전트 포함), 일별 턴 수 막대, 모델별 합계(턴·입력·출력·시간·환산, 하위 에이전트가 쓴 모델은 「하위 에이전트 등」 줄로 따로), 「하위 에이전트 · 일별」 표.' },
+  { name: 'chat-panel-usage', title: '사용량 패널', url: '/', prep: usagePanel(), clip: '#drawer > .panel', pad: 0, height: 2000, late: true,
+    desc: '사용량: 기간 선택(14일), 모델별 구독 한도(5시간·주간 사용률과 리셋 시각, 값의 출처), 「턴 · 토큰」 표(오늘·7일·전체, Claude 아래 「└ 하위 에이전트 등」과 Codex 아래 「└ 하위 스레드」 줄은 턴 칸에 하위 에이전트·스레드 수), 「최근 7일 API 환산액 · USD 추정」(Claude는 보조·하위 에이전트 포함), 일별 턴 수 막대, 모델별 합계(GPT-6.3 Astra의 API 환산액과 턴·입력·출력·시간, 하위 에이전트가 쓴 모델은 「하위 에이전트 등」 줄로 따로), 「하위 에이전트 · 일별」 표.' },
   { name: 'chat-panel-schedule', title: '예약 패널', url: '/', prep: panel('#schedBtn'), clip: '#drawer > .panel', pad: 0, height: 1300,
     desc: '예약: 정한 시각에 지시를 실행하는 예약(시연: 평일 09:00 「아침 테스트 점검」)과 하루 한 번 다이제스트.' },
   { name: 'chat-panel-team', title: '팀 패널', url: '/', prep: panel('#teamBtn'), clip: '#drawer > .panel', pad: 0, height: 1300,

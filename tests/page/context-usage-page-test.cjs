@@ -27,6 +27,13 @@ const CTX = {
     { agent: 'antigravity', session: 'g-1', model: 'gemini-4-hydrogen-xhigh', used: 120000, window: 1048576, percent: 11, estimated: true, windowSource: 'table', at: '2026-12-10T02:00:00Z', running: false }] }
 };
 const MODELS = { claude: [{ slug: 'opus', name: 'Opus 5.5' }], claudeEfforts: ['high'], codex: [{ slug: 'gpt-6.2-astra', name: 'GPT-6.2-Astra', levels: ['high'] }], codexLevels: ['high'], antigravity: [{ slug: 'gemini-4-hydrogen-xhigh', name: 'Gemini 4 Hydrogen (XHigh)' }] };
+// A real usage report for one simulated Astra turn. Codex writes belong
+// to input, so the model and turn rows must each show 30k tokens.
+const usage = require('../../src/server/usage').createUsage({
+  getUsageLog: () => [{ agent: 'codex', model: 'gpt-6.3-astra', ts: new Date().toISOString(),
+    input: 10000, cached: 20000, cache_write: 2000, output: 500, ms: 100 }],
+  asAgent: a => a, getLimitsReport: () => ({}), codexChildren: { children: new Map() }
+}).usageReport(14);
 const pre = `<script>
 window.testErrors=[];window.addEventListener('error',e=>testErrors.push(e.message));
 localStorage.clear();
@@ -37,6 +44,7 @@ window.EventSource=class {constructor(){this.handlers={}}addEventListener(name,f
 window.fetch=async(url,opts)=>{
  let data={};
  if(url==='/api/sessions')data={sessions:testConvs};
+ else if(url.startsWith('/api/usage?'))data=${JSON.stringify(usage)};
  else if(url==='/api/meta')data={folders:[],defaultCwd:'C:/work',settings:{},sessions:{},local:true,agy:true,models:${JSON.stringify(MODELS)}};
  else if(url.startsWith('/api/context-usage')){const r=decodeURIComponent((url.split('root=')[1]||''));ctxAsked.push(r);data=CTX[r]||{root:r,resetTokens:0,models:[]}}
  else if(url.startsWith('/api/entries'))data={entries:[]};
@@ -90,6 +98,15 @@ try{
  state.fresh=true;updateSess();await tick();
  check('a new conversation: —',$('#ctxPct').textContent==='—');
  state.fresh=false;
+ await loadUsage();
+ const usageRows=[...document.querySelectorAll('#usagePanel table.u tr')];
+ const astra=usageRows.find(tr=>tr.querySelector('th')?.textContent.includes('gpt-6.3-astra'));
+ const turn=usageRows.find(tr=>tr.cells[1]?.textContent==='gpt-6.3-astra');
+ check('Astra USD estimate in model and weekly tables',astra?.cells[5]?.textContent==='$0.11'&&
+   usageRows.some(tr=>tr.cells.length===3&&tr.cells[1].textContent==='$0.11'),astra?.textContent);
+ check('Codex cache writes counted once in model and recent rows',astra?.cells[2]?.textContent===fmtTok(30000)&&
+   turn?.cells[3]?.textContent===fmtTok(30000),[astra?.textContent,turn?.textContent]);
+ check('localized context pricing note',$('#usagePanel').textContent.includes(en?'272,000 input tokens':'272,000토큰'));
  check('no browser errors',testErrors.length===0,testErrors);
 }catch(e){results.push({name:W+'px: test exception',ok:false,info:String(e&&e.stack||e)})}
 parent.postMessage({width:W,results},'*');

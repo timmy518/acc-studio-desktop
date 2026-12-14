@@ -16,6 +16,7 @@
 const { spawn } = require('child_process');
 const { treeKillOn } = require('./kill-tree');
 const { cliCommand } = require('./cli-command');
+const { addCodexCall } = require('./usage');
 const { T } = require('./i18n');
 const path = require('path');
 
@@ -132,8 +133,7 @@ function createCodexAppServer(deps) {
     function finish(ok, error) {
       if (st.done) return; st.done = true;
       clearTimeout(timer); clearTimeout(st.deadTimer);
-      // input is stored without its cached part, like the other models' records (Codex counts cached tokens inside inputTokens)
-      const usage = st.calls ? { input: Math.max(0, st.usage.input - st.usage.cached), cached: st.usage.cached, cache_write: st.usage.cache_write, output: st.usage.output, cost: 0, api_ms: 0, turns: st.calls, ctx: st.lastCtx || 0, model: job.model || st.model || '' } : null;
+      const usage = st.calls ? { ...st.usage, cost: 0, api_ms: 0, turns: st.calls, ctx: st.lastCtx || 0, model: job.model || st.model || '' } : null;
       const result = { ok, error: ok ? null : (error || T('오류')), finalText: job.text_out || '', usage };
       // The job is reported finished once the process is gone, so the next turn of the same conversation never resumes the thread
       // while this process is still writing it (and Codex's stop hook has logged the turn). Closing stdin makes Codex shut down by
@@ -236,7 +236,8 @@ function createCodexAppServer(deps) {
         const u = p.tokenUsage && p.tokenUsage.last; if (!u) return;
         const inTok = Number(u.inputTokens) || 0, outTok = Number(u.outputTokens) || 0;
         if (!inTok && !outTok) return; // a snapshot with no model call behind it (Codex writes those too)
-        st.calls++; st.usage.input += inTok; st.usage.cached += Number(u.cachedInputTokens) || 0; st.usage.cache_write += Number(u.cacheWriteInputTokens) || 0; st.usage.output += outTok;
+        st.calls++;
+        addCodexCall(st.usage, job.model || st.model, u);
         // lastCtx: how much context the latest model call of this thread carried, counted as the Codex app does (totalTokens: input with
         // its cached part, and output); a sub-agent's call runs in a context of its own and is left out
         if (p.threadId === st.threadId) {

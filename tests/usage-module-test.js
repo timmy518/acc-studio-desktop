@@ -2,7 +2,7 @@
 // Pure module regressions: existing price fixtures, no server, model calls, files or network.
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { createUsage, num, kstDay } = require('../src/server/usage');
+const { createUsage, num, kstDay, addCodexCall } = require('../src/server/usage');
 
 const NOW = Date.parse('2026-01-15T15:30:00.000Z'); // January 16 in Seoul
 const TODAY = '2026-01-15T15:00:00.000Z';
@@ -127,6 +127,53 @@ test('API estimates preserve known model rates and reject unknown, empty or inva
   assert.equal(api.apiEquivalent(rec({ agent: 'codex', model: 'gpt-6.2-sol' })), null);
   assert.equal(api.apiEquivalent({ ...agy, cache_write: 1 }), null);
   assert.equal(api.apiEquivalent({ ...agy, agent: 'codex' }), null);
+});
+
+test('GPT-6.3 Astra prices historical usage and subthreads at the standard reference rates', () => atFixedTime(() => {
+  const { api, state, codexChildren } = fixture();
+  const row = rec({ agent: 'codex', model: 'gpt-6.3-astra', session_id: 'chat',
+    input: 1000000, cached: 1000000, cache_write: 200000, output: 1000000 });
+  // Ledger totals for several calls cannot indicate the length of any one call.
+  near(api.apiEquivalent(row), 48.8);
+  near(api.apiEquivalent({ ...row, model: 'GPT-6.3-ASTRA' }), 48.8);
+  assert.equal(api.apiEquivalent({ ...row, model: 'gpt-6.3-astra-unknown' }), null);
+  assert.equal(api.apiEquivalent({ ...row, agent: 'antigravity' }), null);
+  state.log = [row];
+  codexChildren.children.set('thread', { id: 'thread', last_ts: TODAY });
+  state.lineages.set('thread', { ancestor: 'chat' });
+  state.childTotals.set('thread', { model: row.model, input: 10000, cached: 20000, cache_write: 2000, output: 500 });
+  const report = api.usageReport(7);
+  for (const bucket of [report.days.at(-1), report.totals.today, report.totals.week, report.totals.all]) {
+    near(bucket.codex.cost, 48.8);
+    near(bucket.codex_sub.cost, 0.112);
+    assert.equal(bucket.codex.priced, 1);
+    assert.equal(bucket.codex_sub.priced, 1);
+  }
+  near(report.models.find(m => m.model === row.model && !m.sub).cost, 48.8);
+  near(report.models.find(m => m.model === row.model && m.sub).cost, 0.112);
+  assert.equal(row.cost, 0);
+}));
+
+test('Astra applies the long price only to individual calls above 272000 input tokens including reads', () => {
+  const { api } = fixture();
+  const row = rec({ agent: 'codex', model: 'gpt-6.3-astra' });
+  const call = inputTokens => addCodexCall(row, row.model, {
+    inputTokens, cachedInputTokens: 200000, cacheWriteInputTokens: 20000, outputTokens: 5000
+  });
+  call(272000);
+  call(272000);
+  assert.equal(row.long_context, undefined);
+  near(api.apiEquivalent(row), 2 * 0.896);
+  call(272001);
+  call(272001);
+  assert.deepEqual(row.long_context, { input: 144002, cached: 400000, cache_write: 40000, output: 10000 });
+  near(api.apiEquivalent(row), 2 * (0.896 + 1.692016));
+  for (const patch of [{ input: 1 }, { cached: -1 }, { cache_write: 300000 }, { output: 30000 }, { input: 280000, cache_write: 0 }])
+    assert.equal(api.apiEquivalent({ ...row, long_context: { ...row.long_context, ...patch } }), null);
+  const sol = rec({ agent: 'codex', model: 'gpt-6.2-sol' });
+  addCodexCall(sol, sol.model, { inputTokens: 300000, outputTokens: 1000 });
+  assert.equal(sol.long_context, undefined);
+  near(api.apiEquivalent(sol), 0.61);
 });
 
 test('Claude cumulative ledger handles imported totals, errors, resets and repeated totals', () => {
