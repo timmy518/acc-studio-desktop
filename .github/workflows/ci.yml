@@ -58,7 +58,7 @@ jobs:
 
   desktop:
     name: Windows desktop
-    if: ${{ github.ref == 'refs/heads/desktop-version' && github.event_name != 'pull_request' }}
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
     needs: test
     runs-on: windows-latest
     timeout-minutes: 30

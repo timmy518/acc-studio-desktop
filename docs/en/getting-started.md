@@ -6,6 +6,8 @@
 
 Follow this document from the top and you will get the program, send your first message and look at the work record. It also states plainly what a first-time user has to set up by hand (hook registration) and what you change only if you need to (the default working folder, pre-loading a project list). It then covers the four ways to run the server, connecting from other devices, updating and removing.
 
+For the **Windows app**, see [Desktop installation](desktop.md). This guide covers running the included server from source.
+
 ## Contents
 
 - [Requirements](#requirements)
@@ -77,8 +79,8 @@ The server looks first in the program folder's `tools\bin`, where `npm ci` insta
 ## Getting and installing
 
 ```bash
-git clone https://github.com/timmy518/acc-studio.git
-cd acc-studio
+git clone https://github.com/timmy518/acc-studio-desktop.git
+cd acc-studio-desktop
 npm ci
 ```
 
@@ -95,9 +97,9 @@ When `npm ci` (or `npm install`) ends, `scripts/install-tools.js` runs and puts 
 - **What the console shows** (example):
 
   ```
-  ACC Studio tools: Jujutsu (jj) 0.48.0, Dolt 2.8.0 into C:\…\acc-studio\tools\bin
+  ACC Studio tools: Jujutsu (jj) 0.48.0, Dolt 2.8.0 into C:\…\acc-studio-desktop\tools\bin
     jj: downloading jj-v0.48.0-x86_64-pc-windows-msvc.zip (10.9 MB)
-    jj: installed C:\…\acc-studio\tools\bin\jj.exe (jj 0.48.0-…)
+    jj: installed C:\…\acc-studio-desktop\tools\bin\jj.exe (jj 0.48.0-…)
     dolt: found at C:\…\dolt.exe; left alone (npm run tools -- --force installs ACC Studio's own copy)
   ```
 

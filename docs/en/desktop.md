@@ -4,7 +4,7 @@
 
 ## Install on Windows
 
-Sign in to GitHub and open the latest [desktop build](https://github.com/timmy518/acc-studio/actions/workflows/ci.yml?query=branch%3Adesktop-version) with a successful **Windows desktop** job. Check the version and file names under **Artifacts**. If a download expires, use a more recent build or follow the developer steps below to build it locally. These packages leave the web edition in place.
+Sign in to GitHub and open the latest [desktop build](https://github.com/timmy518/acc-studio-desktop/actions/workflows/ci.yml?query=branch%3Amain) with a successful **Windows desktop** job. Check the version and file names under **Artifacts**. If a download expires, use a more recent build or follow the developer steps below to build it locally. These packages leave the web edition in place.
 
 Use Windows 10 or 11 x64 with .NET Framework 4.8 or later. Install the CLIs for the models you use and sign in to the corresponding subscriptions on the PC running the server.
 
@@ -161,6 +161,20 @@ A lock prevents two dedicated servers from running on the same data directory. T
 
 ## Checks for developers
 
+The Windows app and installer build live on `main` in [acc-studio-desktop](https://github.com/timmy518/acc-studio-desktop). This repository includes the sources needed to build the bundled server. It shares history with the [web edition](https://github.com/timmy518/acc-studio). New commits in either repository do not sync automatically.
+
+On Windows x64, install Node.js 24 or later and Git, then run these commands.
+
+```sh
+git clone https://github.com/timmy518/acc-studio-desktop.git
+cd acc-studio-desktop
+npm ci
+npm run desktop:package
+npm run desktop:verify
+```
+
+When a push to `main` passes the initial checks, the **Windows desktop** job builds and tests the installer. Earlier `desktop-version` build logs remain in the web repository.
+
 The build adjusts the JavaScript cleanup in the bundled node-pty 1.1.0. After a shell exits normally and the last output arrives, the input pipe and output worker are released. The native files are unchanged. The desktop test runs a short command and checks that the bundled Node process exits on its own. It also interrupts an idle test server and checks that its replacement reads the conversation history.
 
 - `npm run desktop:build` creates `desktop/out/ACC Studio/ACC Studio.exe`. `npm run desktop:package` adds the single setup EXE, MSI, ZIP and `SHA256SUMS.txt` under `desktop/out`. Each build replaces this generated directory, so copy the app folder elsewhere before using it. Move older output aside if it has no build marker.
@@ -168,4 +182,4 @@ The build adjusts the JavaScript cleanup in the bundled node-pty 1.1.0. After a 
 - `npm run desktop:test` builds separately under `desktop/test-out` and checks requests and responses in a real Windows window with simulated CLIs. The remote test uses OpenSSL from Git for Windows or PATH to create a temporary certificate. Two local HTTPS ports exercise sign-in, reconnection and isolation of drafts and permissions. The test leaves the Windows certificate store unchanged.
 - On a temporary GitHub-hosted Windows runner, the build also calls the installation operation in the setup EXE. It reinstalls the same build using the MSI after the EXE and the EXE after the MSI, checking installed files and shortcuts. It verifies that the connection screen opens and a test file in the user profile survives reinstallation and removal. It then upgrades a small fixture representing an older installation, checks that obsolete files disappear, the server is replaced and shortcuts and user data survive, attempts a downgrade and verifies removal after the upgrade. Use `desktop:verify` on a personal PC.
 
-On Windows x64 with Node.js 24 or later and Git, run `npm ci` on this branch. Run `node --test tests/desktop/desktop-test.js` to check duplicate launches, restart refusal during a job, idle restarts, retained history and shutdown with a temporary profile and fake CLIs. Keep test profiles separate from real conversations.
+Run `node --test tests/desktop/desktop-test.js` to check duplicate launches, restart refusal during a job, idle restarts, retained history and shutdown with a temporary profile and fake CLIs. Keep test profiles separate from real conversations.

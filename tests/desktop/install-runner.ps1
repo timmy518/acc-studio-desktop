@@ -2,7 +2,7 @@
 # runner only. A developer machine should use npm run desktop:verify instead.
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:ACC_RUNNER -ne 'github-hosted' -or
-    $env:GITHUB_REF -ne 'refs/heads/desktop-version' -or $PSVersionTable.PSEdition -ne 'Desktop') {
+    $env:GITHUB_REF -ne 'refs/heads/main' -or $PSVersionTable.PSEdition -ne 'Desktop') {
     throw 'Requires the hosted Windows packaging job and Windows PowerShell.'
 }
 

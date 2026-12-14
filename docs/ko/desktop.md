@@ -4,7 +4,7 @@
 
 ## Windows에 설치하기
 
-GitHub에 로그인하고 [데스크톱 빌드](https://github.com/timmy518/acc-studio/actions/workflows/ci.yml?query=branch%3Adesktop-version) 중 **Windows desktop** 작업이 성공한 최신 실행을 여세요. **Artifacts**에서 버전과 이름을 확인하세요. 만료된 파일이 필요하면 보관 중인 새 빌드를 받거나 아래 개발자 확인 절차로 직접 만들 수 있습니다. 이 브랜치의 빌드는 웹판을 교체하지 않습니다.
+GitHub에 로그인하고 [데스크톱 빌드](https://github.com/timmy518/acc-studio-desktop/actions/workflows/ci.yml?query=branch%3Amain) 중 **Windows desktop** 작업이 성공한 최신 실행을 여세요. **Artifacts**에서 버전과 이름을 확인하세요. 만료된 파일이 필요하면 보관 중인 새 빌드를 받거나 아래 개발자 확인 절차로 직접 만들 수 있습니다. 기존 웹판은 설치 후에도 그대로 사용할 수 있습니다.
 
 Windows 10 또는 11 x64에서 .NET Framework 4.8 이상을 사용하세요. 서버가 실행되는 PC에는 사용할 모델의 CLI를 설치하고 구독 계정으로 로그인하세요.
 
@@ -161,6 +161,20 @@ Node.js 24, jj, Dolt와 Windows용 node-pty를 포함합니다. 전용 서버는
 
 ## 개발자 확인
 
+Windows 앱의 소스와 설치 빌드는 [acc-studio-desktop](https://github.com/timmy518/acc-studio-desktop)의 `main`에서 관리합니다. 이 저장소에는 내장 서버를 만드는 데 필요한 소스도 들어 있습니다. [웹판](https://github.com/timmy518/acc-studio)과 공통 이력을 유지하며, 두 저장소의 새 커밋은 자동으로 동기화되지 않습니다.
+
+Windows x64에서 Node.js 24 이상과 Git을 준비한 뒤 아래 명령을 실행하세요.
+
+```sh
+git clone https://github.com/timmy518/acc-studio-desktop.git
+cd acc-studio-desktop
+npm ci
+npm run desktop:package
+npm run desktop:verify
+```
+
+`main`에 푸시하면 기본 검사를 통과한 뒤 **Windows desktop** 작업에서 설치 파일을 만들고 시험합니다. 이전 웹 저장소의 `desktop-version` 빌드 기록은 그 저장소에 남아 있습니다.
+
 빌드할 때 포함된 node-pty 1.1.0의 자바스크립트 정리 절차를 보완합니다. 셸이 정상 종료하고 마지막 출력이 도착하면 입력 파이프와 출력 작업자를 해제합니다. 네이티브 파일은 그대로 둡니다. 데스크톱 시험은 짧은 명령을 실행한 뒤 함께 배포하는 Node 프로세스가 스스로 종료되는지 확인합니다. 유휴 상태인 시험 서버를 강제로 종료한 뒤 새로 뜬 서버가 대화 기록을 읽는지도 확인합니다.
 
 - `npm run desktop:build`는 `desktop/out/ACC Studio/ACC Studio.exe`를 만듭니다. `npm run desktop:package`는 `desktop/out`에 단일 설치 EXE, MSI, ZIP과 `SHA256SUMS.txt`를 추가합니다. 빌드는 매번 `desktop/out`을 다시 만들므로 프로그램은 다른 폴더로 복사해서 사용하세요. 이전 빌드에 생성 표식이 없으면 먼저 폴더를 옮기세요.
@@ -168,4 +182,4 @@ Node.js 24, jj, Dolt와 Windows용 node-pty를 포함합니다. 전용 서버는
 - `npm run desktop:test`는 `desktop/test-out`에 따로 빌드하고 실제 Windows 창에서 가짜 CLI로 요청과 응답을 확인합니다. 원격 시험은 Git for Windows에 포함된 OpenSSL 또는 PATH의 OpenSSL로 임시 인증서를 만들고 두 개의 로컬 HTTPS 포트로 로그인, 재접속, 초안과 권한 분리를 확인합니다. Windows 인증서 저장소는 변경하지 않습니다.
 - GitHub의 임시 Windows 환경에서는 먼저 설치 EXE의 실제 설치 절차를 호출합니다. 같은 빌드를 EXE 다음에 MSI로, MSI 다음에 EXE로 재설치하고 파일과 바로 가기를 검사합니다. 연결 창이 열리는지, 재설치와 제거 후에도 사용자 데이터용 확인 파일이 남는지 확인합니다. 이어서 작은 구버전 시험 패키지 위에 새 버전을 설치합니다. 예전 파일 정리, 서버 파일 교체, 바로 가기와 사용자 데이터 유지, 구버전 덮어쓰기 차단, 업데이트 후 제거를 확인합니다. 개인 PC에서는 `desktop:verify`를 사용하세요.
 
-Windows x64에서 Node.js 24 이상과 Git을 준비하고 이 브랜치에서 `npm ci`를 실행하세요. `node --test tests/desktop/desktop-test.js`는 임시 프로필과 가짜 CLI로 중복 기동, 사용 중 재시작 거절, 유휴 재시작, 기록 유지와 종료를 확인합니다. 기존 대화의 데이터 경로로 시험하지 마세요.
+`node --test tests/desktop/desktop-test.js`는 임시 프로필과 가짜 CLI로 중복 기동, 사용 중 재시작 거절, 유휴 재시작, 기록 유지와 종료를 확인합니다. 기존 대화의 데이터 경로로 시험하지 마세요.

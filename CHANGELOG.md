@@ -4,6 +4,10 @@
 
 The server version is in `package.json` and the Windows app version is in `desktop/release.json`. The newest changes appear first.
 
+## Separate desktop repository — 2026-12-15
+
+Windows development and builds moved to `main` in [acc-studio-desktop](https://github.com/timmy518/acc-studio-desktop), preserving the history of `desktop-version`. If you already have 0.2.0 installed, you can keep using it. [Get the installer](docs/en/desktop.md)
+
 ## Desktop 0.2.0 — 2026-12-15
 
 Choose Standalone, Existing local server or Remote server at startup. Sign in to another computer over HTTPS to continue a conversation and run tasks there. Each remote server address has its own sign-in, drafts, last conversation and permissions. Upgrades keep your saved connection. [Three ways to connect](docs/en/desktop.md)

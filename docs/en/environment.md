@@ -20,7 +20,7 @@ This document describes, as it is, the setup the person who made ACC Studio uses
 - [NAS](#nas)
 - [Access from outside the home](#access-from-outside-the-home)
 - [Backup](#backup)
-- [Two repositories](#two-repositories)
+- [Web and desktop repositories](#web-and-desktop-repositories)
 - [How it differs from a single PC without a NAS](#how-it-differs-from-a-single-pc-without-a-nas)
 - [What was not checked in this setup](#what-was-not-checked-in-this-setup)
 - [Related documents](#related-documents)
@@ -193,9 +193,10 @@ Details are in [security.md](security.md).
 
 Details are in [backup.md](backup.md).
 
-## Two repositories
+## Web and desktop repositories
 
-- **Public repository (`timmy518/acc-studio`)** — the auto-push target of the development folder. The development repository folder is registered as a project, so when a turn in that folder ends, the changed files are committed automatically and pushed to this repository ([projects.md](projects.md#7-auto-push)). This project allows **Push to public repositories too** in `/cluster`, and every push goes through the public push check ([projects.md](projects.md#78-secret-check-before-pushing)). The privacy check with the same rules can also be run with `npm run check` ([security.md](security.md#check-before-pushing)).
+- **[Desktop repository](https://github.com/timmy518/acc-studio-desktop)** — This repository maintains the Windows app and the bundled server. The [Windows installer](desktop.md) is built from `main`.
+- **Public web repository (`timmy518/acc-studio`)** — the auto-push target of the development folder. The development repository folder is registered as a project, so when a turn in that folder ends, the changed files are committed automatically and pushed to this repository ([projects.md](projects.md#7-auto-push)). This project allows **Push to public repositories too** in `/cluster`, and every push goes through the public push check ([projects.md](projects.md#78-secret-check-before-pushing)). The privacy check with the same rules can also be run with `npm run check` ([security.md](security.md#check-before-pushing)).
 - **Private archive repository** — a separate private repository that only keeps the history from before going public (82 commits). Nothing is pushed to it any more.
 
 ## How it differs from a single PC without a NAS

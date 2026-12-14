@@ -4,6 +4,10 @@
 
 서버 버전은 `package.json`에, Windows 프로그램 버전은 `desktop/release.json`에 기록합니다. 아래는 최신 변경 순입니다.
 
+## 데스크톱 저장소 분리 — 2026-12-15
+
+Windows 앱의 개발과 빌드를 [acc-studio-desktop](https://github.com/timmy518/acc-studio-desktop)의 `main`으로 옮겼습니다. 이전 `desktop-version`의 커밋 이력을 유지했습니다. 0.2.0을 이미 설치했다면 다시 설치할 필요가 없습니다. [설치 파일 받기](docs/ko/desktop.md)
+
 ## Desktop 0.2.0 — 2026-12-15
 
 처음 실행할 때 독립 실행, 기존 로컬 서버 연결, 원격 서버 연결 중에서 선택합니다. 다른 PC의 HTTPS 서버에 로그인하면 그 서버에서 대화를 이어 가고 작업을 실행합니다. 원격 서버 주소별로 로그인, 초안, 마지막 대화와 권한을 분리했습니다. 기존 설치판의 연결 설정은 유지합니다. [세 가지 연결 방식](docs/ko/desktop.md)

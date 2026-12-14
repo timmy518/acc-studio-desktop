@@ -31,7 +31,7 @@ The compose file `deploy/docker-compose.yml` has its build context at `..` (the 
 
 ## 2. Build and run in Synology Container Manager
 
-1. Put the repository at `/volume1/docker/agentchat-vcs` on the NAS (for example `git clone https://github.com/timmy518/acc-studio.git /volume1/docker/agentchat-vcs`, or copy it from a PC through the shared folder).
+1. Put the repository at `/volume1/docker/agentchat-vcs` on the NAS (for example `git clone https://github.com/timmy518/acc-studio-desktop.git /volume1/docker/agentchat-vcs`, or copy it from a PC through the shared folder).
 2. **Create the master key first.** The compose file mounts `../agentchat-secrets` read-only, so without a key the container cannot create one at first start: it fails while saving the cluster token and, because of `restart: always`, keeps restarting (from reading the code). On a PC with Node 24, connect the NAS share and run the following from the repository copy folder. The key file format is one line holding 32 bytes in base64 (or 64 hex characters).
 
    ```powershell

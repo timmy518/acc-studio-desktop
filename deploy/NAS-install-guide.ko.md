@@ -31,7 +31,7 @@
 
 ## 2. Synology Container Manager에서 빌드·실행
 
-1. 저장소를 NAS의 `/volume1/docker/agentchat-vcs`에 둡니다(예: `git clone https://github.com/timmy518/acc-studio.git /volume1/docker/agentchat-vcs`, 또는 PC에서 공유 폴더로 복사).
+1. 저장소를 NAS의 `/volume1/docker/agentchat-vcs`에 둡니다(예: `git clone https://github.com/timmy518/acc-studio-desktop.git /volume1/docker/agentchat-vcs`, 또는 PC에서 공유 폴더로 복사).
 2. **마스터 키를 먼저 만듭니다.** 구성 파일이 `../agentchat-secrets`를 읽기 전용으로 붙이므로, 키가 없으면 컨테이너가 첫 시작 때 키를 만들지 못해 클러스터 토큰을 저장하다 오류로 끝나고, `restart: always` 때문에 다시 시작하기를 되풀이합니다(코드로 본 결과). Node 24가 있는 PC에서 NAS 공유를 연결하고, 저장소 사본 폴더에서 다음을 실행합니다. 키 파일 형식은 32바이트를 base64(또는 16진수 64자)로 적은 한 줄입니다.
 
    ```powershell

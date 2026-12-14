@@ -4,9 +4,11 @@
 
 > As of 2026-12-11 · v1.6.1
 
-These are the 20 detailed docs of ACC Studio. The Korean edition with the same content and structure is in the [Korean detailed docs](../ko/README.md) under the same file names. To go back to the top-level README, open the [English README](../../README.md) or the [Korean README](../../README.ko.md). The list of screenshots used in the docs is in the [screenshot list](../images/en/catalog.md) (the window has a single theme, so the screenshots have a single look).
+These guides cover ACC Studio Desktop and its bundled server. The Korean edition with the same content and structure is in the [Korean detailed docs](../ko/README.md) under the same file names. To go back to the top-level README, open the [English README](../../README.md) or the [Korean README](../../README.ko.md). The list of screenshots used in the docs is in the [screenshot list](../images/en/catalog.md) (the window has a single theme, so the screenshots have a single look).
 
 ## If you are new, read them in this order
+
+For Windows installation or connecting to an existing server, start with the [desktop guide](desktop.md). To operate a server yourself, follow the list below.
 
 1. [environment.md](environment.md) — first see how the author actually uses it.
 2. [getting-started.md](getting-started.md) — install it and send your first conversation. Be sure to register the hooks.
@@ -19,6 +21,7 @@ After that, pick the docs you need from the list below.
 
 ## Getting started
 
+- [desktop.md](desktop.md) — Windows installation, three connection modes and build verification.
 - [environment.md](environment.md) — The author's actual setup. One PC + NAS, what lives where, what has not been verified in this setup.
 - [getting-started.md](getting-started.md) — Installation and initial setup. Requirements, first run, what a first-time user must adjust, hook registration, four ways to run, updating and removing.
 - [how-it-works.md](how-it-works.md) — How it works. How one request becomes an answer and a record, the shared record and the hooks, where data is kept, URL list.

@@ -1,12 +1,12 @@
-# ACC Studio — Agent Chat & Code
+# ACC Studio Desktop
 
-[![CI](https://github.com/timmy518/acc-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/timmy518/acc-studio/actions/workflows/ci.yml)
+[![CI](https://github.com/timmy518/acc-studio-desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/timmy518/acc-studio-desktop/actions/workflows/ci.yml)
 
-**Agent Chat & Code Studio(ACC Studio)**는 Claude Code · Codex · Antigravity 세 CLI를 한 브라우저 창에서 쓰고, 턴마다 작업 기록을 남기는 셀프호스팅 프로그램입니다.
+**ACC Studio Desktop**은 Claude Code, Codex, Antigravity를 한 창에서 사용하고 대화별 작업 이력을 관리하는 Windows 앱입니다. [웹판](https://github.com/timmy518/acc-studio)과 별도로 이 저장소의 `main`에서 Windows 앱과 내장 서버를 함께 빌드합니다.
 
 [English](README.md) | **한국어**
 
-**Windows 데스크톱 0.2.0** · [데스크톱 빌드](https://github.com/timmy518/acc-studio/actions/workflows/ci.yml?query=branch%3Adesktop-version)의 성공한 실행에서 `-Setup.exe` 파일 하나를 받으세요. WebView2가 없으면 함께 설치합니다. [연결 방식 선택](docs/ko/desktop.md)에서 **독립 실행**으로 내장 서버를 시작하거나, **기존 로컬 서버 연결**로 이 PC의 웹판을 이어 쓰거나, **원격 서버 연결**로 다른 PC의 HTTPS 주소에 로그인하세요. 원격 모드에서는 서버 PC에만 모델 CLI와 구독 로그인이 필요합니다. 업데이트 전에는 트레이에서 「프로그램 종료」를 선택하세요.
+**Windows 데스크톱 0.2.0** · [데스크톱 빌드](https://github.com/timmy518/acc-studio-desktop/actions/workflows/ci.yml?query=branch%3Amain)의 성공한 실행에서 `-Setup.exe` 파일 하나를 받으세요. WebView2가 없으면 함께 설치합니다. [연결 방식 선택](docs/ko/desktop.md)에서 **독립 실행**으로 내장 서버를 시작하거나, **기존 로컬 서버 연결**로 이 PC의 웹판을 이어 쓰거나, **원격 서버 연결**로 다른 PC의 HTTPS 주소에 로그인하세요. 원격 모드에서는 서버 PC에만 모델 CLI와 구독 로그인이 필요합니다. 업데이트 전에는 트레이에서 「프로그램 종료」를 선택하세요.
 
 <p align="center">
   <img src="docs/images/ko/dark/chat-overview.png" alt="대화창 전체: 강조색 머리줄, 왼쪽 대화 목록, 가운데 대화, 아래 두 줄 입력줄, 오른쪽 사용량 패널" width="100%">
@@ -82,6 +82,8 @@ Node 서버 하나가 이 PC에 설치된 CLI(`claude`, `codex`, `agy`)를 프�
 
 ## 빠른 시작
 
+**Windows 앱 사용자**는 [설치 파일 받기와 연결 방식 선택](docs/ko/desktop.md)을 따라 하세요. 아래 순서는 소스에서 서버를 직접 실행할 때 사용합니다.
+
 > **확인한 환경은 Windows 11 PC 한 대뿐입니다.** macOS·Linux에서는 서버를 돌려 본 적이 없고, Safari·Firefox에서도 화면을 확인하지 않았습니다. 확인하지 못한 것의 목록은 [작성자의 사용 환경](#작성자의-사용-환경)에 있습니다.
 
 자세한 순서와 설명은 [설치와 초기 설정](docs/ko/getting-started.md)에 있습니다.
@@ -102,8 +104,8 @@ Node 서버 하나가 이 PC에 설치된 CLI(`claude`, `codex`, `agy`)를 프�
 ### 2. 설치
 
 ```bash
-git clone https://github.com/timmy518/acc-studio.git
-cd acc-studio
+git clone https://github.com/timmy518/acc-studio-desktop.git
+cd acc-studio-desktop
 npm ci
 ```
 
@@ -240,6 +242,7 @@ npm start
 
 | 폴더 | 내용 |
 |---|---|
+| [`desktop/`](desktop/) | Windows 앱, 내장 서버 시작 코드, 설치 프로그램과 패키지 빌드 |
 | `bin/` | 실행 명령: `server.js`(`npm start`), `option-a.js`(`start:pc`), `lab.js`(`lab`), `worker.js`(`worker`), `backup.js`(`backup`), `ops-health.js`(저장소 정리), `gateway.js`(시험용 게이트웨이) |
 | `hooks/` | CLI 훅 `handoff.js`·`handoff-agy.js`·`handoff-project.js`와 MCP 서버 `agentchat-mcp.js`·`approval-mcp.js`·`claude-mcp.js` |
 | `src/server/` | 서버 진입점 [`live-view.js`](src/server/live-view.js)는 환경 설정을 읽고 서비스를 연결합니다. [`server-timers.js`](src/server/server-timers.js)가 시작 후 작업을 예약하고 [`server-listeners.js`](src/server/server-listeners.js)가 포트를 엽니다. |

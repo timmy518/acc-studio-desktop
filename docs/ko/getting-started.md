@@ -6,6 +6,8 @@
 
 이 문서를 처음부터 따라 하면 프로그램을 받아 첫 대화를 보내고 작업 기록을 보는 데까지 갑니다. 처음 쓰는 사람이 직접 손봐야 하는 부분(훅 등록)과 필요하면 바꾸는 것(기본 작업 폴더, 프로젝트 목록 미리 넣기)도 숨기지 않고 적습니다. 실행 방식 네 가지의 차이와 다른 기기에서 접속하는 방법, 업데이트와 삭제도 다룹니다.
 
+**Windows 앱** 설치는 [데스크톱 안내](desktop.md)를 참고하세요. 이 문서는 데스크톱 저장소에 포함된 서버를 소스에서 실행하는 방법을 설명합니다.
+
 ## 목차
 
 - [준비물](#준비물)
@@ -77,8 +79,8 @@
 ## 받기와 설치
 
 ```bash
-git clone https://github.com/timmy518/acc-studio.git
-cd acc-studio
+git clone https://github.com/timmy518/acc-studio-desktop.git
+cd acc-studio-desktop
 npm ci
 ```
 
@@ -95,9 +97,9 @@ npm ci
 - **콘솔에 찍히는 것** (예):
 
   ```
-  ACC Studio tools: Jujutsu (jj) 0.48.0, Dolt 2.8.0 into C:\…\acc-studio\tools\bin
+  ACC Studio tools: Jujutsu (jj) 0.48.0, Dolt 2.8.0 into C:\…\acc-studio-desktop\tools\bin
     jj: downloading jj-v0.48.0-x86_64-pc-windows-msvc.zip (10.9 MB)
-    jj: installed C:\…\acc-studio\tools\bin\jj.exe (jj 0.48.0-…)
+    jj: installed C:\…\acc-studio-desktop\tools\bin\jj.exe (jj 0.48.0-…)
     dolt: found at C:\…\dolt.exe; left alone (npm run tools -- --force installs ACC Studio's own copy)
   ```
 

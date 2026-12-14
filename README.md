@@ -1,12 +1,12 @@
-# ACC Studio — Agent Chat & Code
+# ACC Studio Desktop
 
-[![CI](https://github.com/timmy518/acc-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/timmy518/acc-studio/actions/workflows/ci.yml)
+[![CI](https://github.com/timmy518/acc-studio-desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/timmy518/acc-studio-desktop/actions/workflows/ci.yml)
 
-**Agent Chat & Code Studio (ACC Studio)** is a self-hosted program that runs three CLIs — Claude Code, Codex and Antigravity — in one browser window and keeps a work record for every turn.
+**ACC Studio Desktop** brings Claude Code, Codex and Antigravity into one Windows app and keeps a work history for each conversation. This repository builds the app and bundled server from `main`. The [web edition](https://github.com/timmy518/acc-studio) has its own repository.
 
 **English** | [한국어](README.ko.md)
 
-**Windows desktop 0.2.0** · Download the single `-Setup.exe` file from a successful [desktop build](https://github.com/timmy518/acc-studio/actions/workflows/ci.yml?query=branch%3Adesktop-version). It installs WebView2 if needed. [Choose a connection](docs/en/desktop.md). **Standalone** starts the bundled server. **Existing local server** continues your web session on this PC. **Remote server** signs in to another computer over HTTPS. Only the server PC needs the model CLIs and subscription logins. Choose **Quit** in the tray before updating.
+**Windows desktop 0.2.0** · Download the single `-Setup.exe` file from a successful [desktop build](https://github.com/timmy518/acc-studio-desktop/actions/workflows/ci.yml?query=branch%3Amain). It installs WebView2 if needed. [Choose a connection](docs/en/desktop.md). **Standalone** starts the bundled server. **Existing local server** continues your web session on this PC. **Remote server** signs in to another computer over HTTPS. Only the server PC needs the model CLIs and subscription logins. Choose **Quit** in the tray before updating.
 
 <p align="center">
   <img src="docs/images/en/dark/chat-overview.png" alt="The whole chat window: the accent-coloured top bar, conversation list on the left, conversation in the middle, the two-line composer at the bottom, usage panel on the right" width="100%">
@@ -82,6 +82,8 @@ This is the setup the author uses every day. All measured values in the docs (ba
 
 ## Quick start
 
+**Windows app users** can go straight to [installation and connection options](docs/en/desktop.md). Follow the steps below to run the server from source.
+
 > **It has been checked on a single Windows 11 PC only.** The server has never been run on macOS or Linux, and the screens have not been checked in Safari or Firefox. The list of what has not been checked is in [The author's setup](#the-authors-setup).
 
 The full steps and explanations are in [Installation and initial setup](docs/en/getting-started.md).
@@ -102,8 +104,8 @@ The full steps and explanations are in [Installation and initial setup](docs/en/
 ### 2. Install
 
 ```bash
-git clone https://github.com/timmy518/acc-studio.git
-cd acc-studio
+git clone https://github.com/timmy518/acc-studio-desktop.git
+cd acc-studio-desktop
 npm ci
 ```
 
@@ -240,6 +242,7 @@ The old human workspace screen (`/versions/studio`) is closed and returns 404 (i
 
 | Folder | Contents |
 |---|---|
+| [`desktop/`](desktop/) | Windows app, bundled server launcher, installer and package build |
 | `bin/` | Run commands: `server.js` (`npm start`), `option-a.js` (`start:pc`), `lab.js` (`lab`), `worker.js` (`worker`), `backup.js` (`backup`), `ops-health.js` (store cleanup), `gateway.js` (test gateway) |
 | `hooks/` | CLI hooks `handoff.js`, `handoff-agy.js`, `handoff-project.js` and MCP servers `agentchat-mcp.js`, `approval-mcp.js`, `claude-mcp.js` |
 | `src/server/` | The entry point [`live-view.js`](src/server/live-view.js) reads configuration and connects services. [`server-timers.js`](src/server/server-timers.js) schedules startup tasks and [`server-listeners.js`](src/server/server-listeners.js) opens the ports. |

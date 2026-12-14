@@ -4,9 +4,11 @@
 
 > 기준: 2026-12-11 · 1.6.1
 
-ACC Studio의 상세 문서 20개입니다. 같은 내용과 구조의 영어판은 [영어판 상세 문서](../en/README.md)에 같은 파일 이름으로 있습니다. 저장소 맨 위 README로 돌아가려면 [한국어 README](../../README.ko.md) 또는 [English README](../../README.md)를 여세요. 문서에 들어간 화면 그림의 목록은 [그림 목록](../images/ko/catalog.md)에 있습니다(화면 테마는 하나라 그림도 한 가지 모양입니다).
+ACC Studio Desktop과 내장 서버의 사용 방법을 안내합니다. 같은 내용과 구조의 영어판은 [영어판 상세 문서](../en/README.md)에 같은 파일 이름으로 있습니다. 저장소 맨 위 README로 돌아가려면 [한국어 README](../../README.ko.md) 또는 [English README](../../README.md)를 여세요. 문서에 들어간 화면 그림의 목록은 [그림 목록](../images/ko/catalog.md)에 있습니다(화면 테마는 하나라 그림도 한 가지 모양입니다).
 
 ## 처음이라면 이 순서로 읽으세요
+
+Windows 앱을 설치하거나 기존 서버에 접속하려면 [데스크톱 안내](desktop.md)부터 읽으세요. 아래 순서는 서버를 직접 운영할 때 참고하세요.
 
 1. [environment.md](environment.md) — 작성자가 실제로 어떻게 쓰는지 먼저 봅니다.
 2. [getting-started.md](getting-started.md) — 설치하고 첫 대화를 보냅니다. 훅 등록을 꼭 합니다.
@@ -19,6 +21,7 @@ ACC Studio의 상세 문서 20개입니다. 같은 내용과 구조의 영어판
 
 ## 시작하기
 
+- [desktop.md](desktop.md) — Windows 앱 설치, 세 가지 연결 방식과 빌드 검증.
 - [environment.md](environment.md) — 작성자의 실제 사용 환경. PC 한 대 + NAS 구성, 무엇이 어디에 있는지, 이 환경에서 확인하지 못한 것.
 - [getting-started.md](getting-started.md) — 설치와 초기 설정. 준비물, 첫 실행, 처음 쓰는 사람이 손봐야 하는 것, 훅 등록, 실행 방식 네 가지, 업데이트와 삭제.
 - [how-it-works.md](how-it-works.md) — 동작 원리. 요청 하나가 답과 기록이 되기까지의 순서, 공유 기록과 훅, 자료가 저장되는 곳, 주소 목록.
