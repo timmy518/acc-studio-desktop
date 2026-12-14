@@ -441,4 +441,4 @@ npm start
 
 ## 라이선스
 
-ACC Studio는 [Apache License 2.0](LICENSE)을 따릅니다. 저작권은 손명기(`@timmy518`)에게 있습니다([NOTICE](NOTICE)).
+ACC Studio는 [Apache License 2.0](LICENSE)을 따릅니다. [저작권 고지](NOTICE)는 **Copyright 2026 timmy518**입니다.

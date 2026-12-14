@@ -441,4 +441,4 @@ The history from before this repository went public (82 commits, 2026-12-07 to 2
 
 ## License
 
-ACC Studio is licensed under the [Apache License 2.0](LICENSE). Copyright 2026 손명기 (`@timmy518`); see [NOTICE](NOTICE).
+ACC Studio is licensed under the [Apache License 2.0](LICENSE). [NOTICE](NOTICE) lists **Copyright 2026 timmy518**.
