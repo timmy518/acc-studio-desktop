@@ -2,7 +2,7 @@
 
 [English](../en/settings-env.md) | **한국어**
 
-> 2026-12-14 기준 · 1.8.1
+> 2026-12-15 기준 · 1.9.0
 
 화면에 없는 설정을 모았습니다. 서버를 띄우는 명령과 인수, 코드가 읽는 환경변수 전부, 프로그램이 만들고 읽는 설정 파일과 상태 파일의 위치를 적었습니다. 화면에서 바꾸는 설정은 [settings.md](settings.md)에 있습니다.
 
@@ -304,7 +304,7 @@ Docker 이미지와 Compose 파일의 나머지 값(포트 매핑, 볼륨)은 [c
 | `AGENT_CHAT_TERM_MAX` | 8 | 사용자 셸과 모델 명령을 합쳐 동시에 돌 수 있는 터미널 수 | 서버 | 없음 |
 | `AGENT_CHAT_TERM_BUFFER` | 262144 | 터미널마다 기억하는 최근 출력(글자 수) | 서버 | 없음 |
 | `AGENTCHAT_BROWSER` | 없음(켬) | `off`·`0`·`false`·`no`이면 브라우저 탭과 모델의 `browser` 도구를 끕니다 | 서버 | 이 값이 끄면 `AGENTCHAT_BROWSER_BIN`도 무시 |
-| `AGENTCHAT_BROWSER_BIN` | 없음(자동으로 찾음) | 쓸 브라우저 실행 파일 경로(Edge·Chrome·Chromium). 정했는데 파일이 없으면 기능이 꺼집니다. 없으면 Edge, 그다음 Chrome의 흔한 설치 위치를 찾습니다 | 서버 | 없음 |
+| `AGENTCHAT_BROWSER_BIN` | 없음(자동으로 찾음) | 쓸 브라우저 실행 파일 경로(Chrome·Chromium 등). 정했는데 파일이 없으면 기능이 꺼집니다. 지정하지 않으면 Chrome을 먼저 찾고 지원하는 환경에서는 Chromium도 찾습니다 | 서버 | 없음 |
 | `AGENTCHAT_BROWSER_MAX_TABS` | 6 | 브라우저 탭을 몇 개까지 열지 | 서버 | 없음 |
 | `AGENTCHAT_BROWSER_FPS` | 25 | 화면 그림을 초당 최대 몇 장 보낼지(2~60) | 서버 | 없음 |
 | `AGENTCHAT_BROWSER_QUALITY` | 60 | 화면 그림의 JPEG 품질(20~95) | 서버 | 없음 |
@@ -333,7 +333,7 @@ Docker 이미지와 Compose 파일의 나머지 값(포트 매핑, 볼륨)은 [c
 | `AGENTS_HANDOFF_SKIP` | `1` | 훅 | 제목·요약·한도 확인 같은 보조 호출과 워커 실행에서는 기록하지 않게 합니다 |
 | `AGENT_CHAT_SETTINGS` | `1` | MCP | 모델에게 `settings` 도구를 보여 줍니다(사용자가 보낸 턴만) |
 | `AGENT_CHAT_TERMINAL` | `1` | MCP | 모델에게 `terminal` 도구를 보여 줍니다(`settings`와 같은 턴, 이 PC에 터미널을 띄울 방법이 있을 때만) |
-| `AGENT_CHAT_BROWSER` | `1` | MCP | 모델에게 `browser` 도구를 보여 줍니다(`settings`와 같은 턴, 이 PC에 Edge나 Chrome이 있을 때만) |
+| `AGENT_CHAT_BROWSER` | `1` | MCP | 모델에게 `browser` 도구를 보여 줍니다(`settings`와 같은 턴, 이 PC에 Chrome 또는 Chromium이 있을 때만) |
 | `AGENT_CHAT_TURN_CONTEXT` | `1` | MCP | `turn_context` 도구를 보여 줍니다 |
 | `WORK_CONTEXT_INDEX` | `1` | MCP | 작업 기록이 켜진 폴더에서 `context_index` 도구를 보여 줍니다 |
 | `WORK_BRANCH_KEY` | 무작위 키 | MCP | `work_branch` 도구를 열고 서버 요청에 붙입니다 |
@@ -417,7 +417,7 @@ Docker 이미지와 Compose 파일의 나머지 값(포트 매핑, 볼륨)은 [c
 | `records-migration-report.md` | 지난 작업 기록 정정 결과 | 포함 |
 | `turn-context.sqlite`, `projects.sqlite` | 작업 기록 기능이 꺼져 있을 때만 생기는 턴 문맥·프로젝트 저장소 | 제외(그때는 자동 백업도 꺼짐) |
 | `isolated-imports/` | `WORK_ISOLATE_IMPORTS=1`일 때 대신 쓰는 빈 세션 폴더 | 제외 |
-| `browser-profile/` | 옆 패널 브라우저의 전용 프로필(로그인·쿠키). 서버가 띄우는 Edge·Chrome이 씁니다 | 제외 |
+| `browser-profile-chrome/` | 옆 패널에서 실행한 Chrome의 전용 프로필입니다. 기존 `browser-profile/`은 보존하며 기존 Edge 로그인은 가져오지 않습니다 | 제외 |
 
 "백업" 칸은 자동 백업이 대화 기록으로 담는지입니다. 코드 규칙: 상태 폴더 바로 아래의 `.json`·`.jsonl`·`.md`·`.txt` 파일과 `steps/`를 담고, 이름이 `webchat-logins.json`, `login-auth.json`, `secrets.enc.json`, `master.key`, `webchat-token.txt`, `password.txt`, `비밀번호.txt`(1.3.0까지의 이름)인 파일은 뺍니다. 기록 폴더에서는 `handoff.jsonl`, `uploads/`, `digests/`, `imported/`를 담습니다(`turn-files.jsonl`, `skipped.log`, `helper/`는 담지 않습니다). 작업 기록 DB는 따로 담깁니다. 자세한 내용은 [backup.md](backup.md)를 보세요.
 

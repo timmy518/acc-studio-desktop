@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ACC Studio for Chrome</title>
+  <link rel="stylesheet" href="panel.css">
+  <script defer src="panel.js"></script>
+</head>
+<body>
+  <header><img src="icon32.png" alt="" width="28" height="28"><b>ACC Studio for Chrome</b>
+    <select id="lang" aria-label="Language"><option value="en">EN</option><option value="ko">KO</option></select>
+  </header>
+  <main>
+    <div id="site"></div>
+    <div id="conversation"></div>
+    <section role="status"><h1 id="title"></h1><p id="detail"></p></section>
+    <form hidden autocomplete="off">
+      <label for="code"></label>
+      <input id="code" type="password" required autocomplete="new-password" placeholder="ACC1:…" spellcheck="false">
+      <button id="connect" type="submit" disabled></button>
+    </form>
+    <section id="review" hidden>
+      <strong id="operation"></strong>
+      <p id="target"></p>
+      <pre id="text" hidden></pre>
+      <div class="actions"><button id="reject"></button><button id="allow"></button></div>
+    </section>
+    <button id="stop" hidden></button>
+    <p id="note"></p>
+  </main>
+</body>
+</html>

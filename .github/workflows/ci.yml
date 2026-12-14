@@ -55,6 +55,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:all
+      - run: node node_modules/playwright-core/cli.js install chromium --no-shell
+      - run: npm run test:chrome
 
   desktop:
     name: Windows desktop

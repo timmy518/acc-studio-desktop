@@ -417,11 +417,11 @@ return [
   { name: 'chat-panel-settings-commit', title: '⚙ 설정 · 커밋 표기', url: '/', prep: [{ click: '#settingsBtn', wait: 800 }], height: 2300,
     clip: [{ sel: '#settingsPanel > h3', text: ui('커밋 표기') }, { sel: '#settingsPanel > .row:has(#cmOwner)' }], pad: 8,
     desc: '⚙ 설정의 「커밋 표기」 묶음. 작성자(사용자 — 모델은 공동 작성자 / 모델 — 사용자는 커미터·공동 작성자), 「모델을 공동 작성자로 적기」, 커밋 주인(비우면 저장소의 git 설정)과 각 설명.' },
-  // the rows show once the page knows the server can start a terminal (/api/terms) and has Edge or Chrome (/api/browser/tabs)
+  // the rows show once the page knows the server can start a terminal (/api/terms) and has Chrome or Chromium (/api/browser/tabs)
   { name: 'chat-panel-settings-side-pane', title: '⚙ 설정 · 옆 패널', url: '/', height: 2300,
     prep: [{ click: '#settingsBtn', wait: 800 }, { waitFor: '#spTermRow', ms: 8000, wait: 0 }, { waitFor: '#spBrowserRow', ms: 8000 }],
     clip: [{ sel: '#settingsPanel > h3', text: ui('옆 패널') }, { sel: '#spTermRow' }, { sel: '#spBrowserRow' }], pad: 8,
-    desc: '⚙ 설정의 「옆 패널」 묶음. 「다른 기기에서 터미널 입력 허용」과 「다른 기기에서 브라우저 조작 허용」(둘 다 기본 꺼짐)과 각 설명. 켤 때 한 번 묻고, 이 PC에서 연 창에서만 바꿀 수 있습니다. 이 PC에 터미널을 띄울 방법(node-pty나 Codex CLI)이 없으면 터미널 줄이, Edge도 Chrome도 없으면 브라우저 줄이 나오지 않습니다.' },
+    desc: '⚙ 설정의 「옆 패널」 묶음. 「다른 기기에서 터미널 입력 허용」과 「다른 기기에서 브라우저 조작 허용」(둘 다 기본 꺼짐)과 각 설명. 켤 때 한 번 묻고, 이 PC에서 연 창에서만 바꿀 수 있습니다. 이 PC에 터미널을 띄울 방법(node-pty나 Codex CLI)이 없으면 터미널 줄이, Chrome도 Chromium도 없으면 브라우저 줄이 나오지 않습니다.' },
   // taken late, after chat-steps-subagent: its subagent fills the subagent rows
   { name: 'chat-panel-usage', title: '사용량 패널', url: '/', prep: panel('#usageBtn'), clip: '#drawer > .panel', pad: 0, height: 2000, late: true,
     desc: '사용량: 기간 선택(14일), 모델별 구독 한도(5시간·주간 사용률과 리셋 시각, 값의 출처), 「턴 · 토큰」 표(오늘·7일·전체, Claude 아래 「└ 하위 에이전트 등」과 Codex 아래 「└ 하위 스레드」 줄은 턴 칸에 하위 에이전트·스레드 수), 「최근 7일 API 환산액 · USD 추정」(Claude는 보조·하위 에이전트 포함), 일별 턴 수 막대, 모델별 합계(턴·입력·출력·시간·환산, 하위 에이전트가 쓴 모델은 「하위 에이전트 등」 줄로 따로), 「하위 에이전트 · 일별」 표.' },
@@ -442,7 +442,7 @@ return [
   { name: 'chat-panel-codex', title: 'Codex 승인 패널', url: '/',
     // the demo runs Codex in exec mode (its fake CLI does not speak app-server); the panel is shown with the default the window ships with
     prep: [{ post: '/api/setting', body: { codexRunner: 'appserver' } }, { eval: 'location.reload()', wait: 2500 }, ...panel('#codexBtn')], after: [{ post: '/api/setting', body: { codexRunner: 'exec' } }], clip: '#drawer > .panel', pad: 0, height: 1000,
-    desc: 'Codex 승인: Codex가 승인을 물을 때 카드로 받을지(이 창의 카드로 받기)와 설명, 「항상 허용한 항목」 목록(시연: 「Computer Use · Microsoft Edge」 하나)과 「허용 취소」.',
+    desc: 'Codex 승인: Codex가 승인을 물을 때 카드로 받을지(이 창의 카드로 받기)와 설명, 「항상 허용한 항목」 목록(시연: 「Computer Use · Google Chrome」 하나)과 「허용 취소」.',
     how: '재현: 「항상 허용」 항목 하나는 시연 설정 파일(webchat-sessions.json)에 미리 넣음' },
   { name: 'chat-panel-access', title: '접속 패널', url: '/', prep: panel('#accessBtn'), clip: '#drawer > .panel', pad: 0, height: 1000,
     desc: '다른 기기 접속(평문 비밀번호 방식, 프록시 모드로 띄운 서버): 다른 기기가 넣을 비밀번호(시연 값)와 「복사」, 로그인된 기기 수, 비밀번호 파일 위치(프로그램 폴더의 access\\password.txt. 시연에서는 W:\\acc-studio\\access\\password.txt), 외부 프록시 모드 안내, 「비밀번호 새로 만들기 (모든 기기 로그아웃)」, 「무중단 적용」, 「서버 다시 시작」. (--lan으로 띄우면 같은 네트워크 주소 줄이 더 나옵니다.)', how: '실제(비밀번호는 시연 값, 비밀번호 폴더는 시연 드라이브의 W:\\acc-studio\\access)' },
@@ -471,7 +471,7 @@ return [
   // ---------------- 옆 패널 (web/side-pane.js) ----------------
   // The tabs are opened as a click on a file link would open them (sidePane / paneFile above). The terminal shots run on the
   // demo server's scripted terminal (demo-pty.js, pty.json from world.js); the browser shot opens the demo site (capture.js
-  // startSite) in the Edge the demo server starts. Each closes what it opened afterwards, so no other shot shows those tabs.
+  // startSite) in the Chrome instance the demo server starts. Each closes what it opened afterwards, so no other shot shows those tabs.
   { name: 'side-pane-file', title: '옆 패널 · 파일 원문', url: '/#c=@fix', height: 620, prep: paneFile('src/cart.js'), clip: '#sidePanel', pad: 0,
     desc: '대화 「장바구니 합계 버그 수정」에서 src/cart.js를 옆 패널에 연 모습. 머리의 「옆 패널」·「파일 ▾」·⤢ 넓게 보기·「닫기」, 탭 줄(❐ cart.js), 파일 경로, 「줄 바꿈」·「복사」·「경로 복사」·⟳ 새로 읽기, 줄 번호가 붙은 원문(주석·문자열·숫자·예약어를 색으로 구분). 이 턴들이 고친 두 줄(수량을 곱하는 합계, 0원 하한)이 들어 있습니다.' },
   { name: 'side-pane-preview', title: '옆 패널 · 마크다운 미리보기', url: '/#c=@fix', height: 620, prep: paneFile('docs/rounding.md'), clip: '#sidePanel', pad: 0,
@@ -521,14 +521,26 @@ return [
     clip: '#sidePanel', pad: 0,
     desc: '대화 「README 설치 안내」에서 Codex가 실행하고 있는 npm test의 출력을 연 「실행 출력: …」 탭. 머리에 「● 실행 중 · Codex가 실행한 명령 · 읽기 전용」이 있고, 화면에는 지금까지 온 출력(테스트 이름이 한 줄씩)이 보이며 입력은 받지 않습니다. 작업 과정의 그 명령 줄에 생기는 ▤ 단추로 엽니다.',
     how: '재현: app-server 방식(codexRunner appserver)으로 돈 가짜 Codex가 명령 출력을 조각으로 보내는 동안 찍음' },
+  { name: 'chrome-connect', title: 'Chrome 확장 · 탭 연결', chromePanel: 'connect', width: 442, height: 498, settle: 200,
+    desc: '확장 아이콘을 누른 탭의 사이트와 코드 입력란.', how: '실제 확장 화면에 예시 사이트 표시' },
+  { name: 'chrome-review', title: 'Chrome 확장 · 요청 확인', chromePanel: 'review', width: 442, height: 516, settle: 200,
+    desc: '대화와 요청 내용을 보고 한 번 허용하거나 거절하는 화면.', how: '실제 확장 화면에 모의 요청 표시' },
+  { name: 'side-pane-chrome-menu', title: '옆 패널 · 새 탭 메뉴', url: '/#c=@fix', height: 990,
+    prep: [{ waitFor: '#banner .bn', ms: 10000 }, ...paneFile('src/cart.js'), { click: '#sidePaneMenuBtn', wait: 850 }],
+    clip: '#sidePaneMenuBtn|#sidePaneMenu', pad: 6,
+    desc: '「파일 ▾」 메뉴의 「새 탭」에서 새 브라우저 탭을 열거나 로그인한 Chrome 탭을 연결합니다.' },
+  { name: 'side-pane-chrome', title: '옆 패널 · Chrome 탭 연결', url: '/#c=@fix', height: 680,
+    prep: [{ waitFor: '#banner .bn', ms: 10000 }, ...sidePane('chrome', {}, '.sb-chrome-actions')],
+    clip: '#sidePanel', pad: 0,
+    desc: '선택한 대화에 Chrome 탭을 연결하는 안내와 일회용 코드 발급 버튼입니다.', how: '실제 연결 화면. 코드는 발급하지 않음' },
   { name: 'side-pane-browser', title: '옆 패널 · 브라우저', url: '/#c=@fix', height: 780,
     // the tab belongs to the conversation on screen, so the selection from the address has to be there before it opens
     prep: [{ waitFor: '#banner .bn', ms: 10000 }, { browserOpen: '/', wait: 800 },
       ...sidePane('browser', { id: '@browser' }, '.sb-img', { readyJs: BROWSER_DRAWN(D.term.site), ms: 20000, wait: 1500 })],
     after: [{ browserClose: true }],
     clip: '#sidePanel', pad: 0,
-    desc: '「파일 ▾ → 새 탭 → 새 브라우저 탭」의 브라우저 탭에 시연 프로젝트의 개발 서버 미리보기(http://localhost:5173/, 장바구니 페이지)를 연 모습. 탭 이름은 페이지 제목이고, 위에 ←·→·⟳ 단추와 주소창, 아래에 서버가 이 PC의 Edge로 그린 페이지 화면이 있습니다. 이 화면을 눌러 클릭·스크롤·입력합니다.',
-    how: '실제(서버가 띄운 Edge가 그린 화면. 페이지는 그림 도구가 이 PC 안에서 낸 시연 페이지)' },
+    desc: '「파일 ▾ → 새 탭 → 새 브라우저 탭」의 브라우저 탭에 시연 프로젝트의 개발 서버 미리보기(http://localhost:5173/, 장바구니 페이지)를 연 모습. 탭 이름은 페이지 제목이고, 위에 ←·→·⟳ 단추와 주소창, 아래에 서버가 이 PC의 Chrome으로 그린 페이지 화면이 있습니다. 이 화면을 눌러 클릭·스크롤·입력합니다.',
+    how: '실제(서버가 띄운 Chrome이 그린 화면. 페이지는 그림 도구가 이 PC 안에서 낸 시연 페이지)' },
 
   // ---------------- 휴대폰 · 로그인 ----------------
   { name: 'chat-mobile', title: '휴대폰 폭 대화창', url: '/#c=@fix', width: 375, height: 760, prep: [{ scroll: '#scroll', to: 'bottom' }],

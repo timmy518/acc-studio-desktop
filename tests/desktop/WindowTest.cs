@@ -29,6 +29,18 @@ namespace AccStudio
             }
             throw new Exception(label + " " + message);
         }
+        async Task CheckChromePairing(string mode)
+        {
+            await Ui(workspace, "window.SideBrowser && SideBrowser.state.chromeRegistered && state.sel && state.sel.root", mode + " Chrome extension available");
+            await workspace.ExecuteScriptAsync("window.pairTab=SidePane.open('chrome',{});");
+            await Ui(workspace, "pairTab.conv===state.sel.root && pairTab.host.querySelector('.sb-chrome .sb-go')", mode + " Chrome connection belongs to this conversation");
+            await workspace.ExecuteScriptAsync("pairTab.host.querySelector('.sb-chrome .sb-go').click()");
+            await Ui(workspace, "pairTab.host.querySelector('.sb-chrome input').value.startsWith('ACC1:')", mode + " one-time Chrome code issued");
+            await workspace.ExecuteScriptAsync("pairTab.host.querySelector('.sb-chrome-actions button:last-child').click()");
+            await Ui(workspace, "!pairTab.host.querySelector('.sb-chrome .sb-go').hidden && !pairTab.host.querySelector('.sb-chrome input').value", mode + " Chrome code revoked");
+            await workspace.ExecuteScriptAsync("pairTab.close();SidePane.hide();delete window.pairTab");
+        }
+
         Task Ui(WebView2 browser, string condition, string label) =>
             WaitFor(async () => await browser.ExecuteScriptAsync("Boolean(" + condition + ")") == "true", label);
 
@@ -176,6 +188,7 @@ namespace AccStudio
                 }
                 await workspace.ExecuteScriptAsync("fetch('/api/terms').then(r=>r.json()).then(v=>window.termProvider=v.provider)");
                 await Ui(workspace, "window.termProvider === 'node-pty'", "dedicated terminal available");
+                await CheckChromePairing("standalone");
                 await panel.ExecuteScriptAsync("el('settingsBtn').click()");
                 await WaitFor(() => Task.FromResult(expanded && !workspace.Visible), "show settings");
                 await panel.ExecuteScriptAsync("el('resume').click()");
@@ -236,6 +249,7 @@ namespace AccStudio
                 await Ui(workspace, "composerRouteReady() && location.hash===" + fragment +
                     " && ['desktop-ui-test','claude의 답','codex의 답','antigravity의 답'].every(t=>document.querySelector('#scroll').innerText.includes(t))",
                     "all recorded turns open in the attached workspace");
+                await CheckChromePairing("existing server");
                 await workspace.ExecuteScriptAsync("document.querySelector('#text').value='Attached draft';document.querySelector('#text').dispatchEvent(new Event('input'))");
                 await Ui(workspace, "localStorage.getItem(draftKey())==='Attached draft'", "attached profile keeps its own draft");
                 await workspace.ExecuteScriptAsync("document.querySelector('#workHistoryLink').click()");

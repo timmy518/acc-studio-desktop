@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/agent-tools.md)
 
-> As of 2026-12-14 · v1.8.0
+> As of 2026-12-15 · v1.9.0
 
 Apart from the buttons people press, the model in a turn sent from this window (Claude, Codex, Antigravity) can call tools the window attaches for it. This document describes those tools one by one: what each does, its arguments, what it returns, which turns get it, what each permission blocks, and how long it waits. What you can ask the models to do, from the user's point of view, is collected separately in [What you can hand to the agents](agent-settings.md).
 
@@ -55,7 +55,7 @@ All the tools live in one MCP server called `agentchat` (`hooks/agentchat-mcp.js
 | `reply` | Answers a question received while working | Always |
 | `settings` | Reads and changes this window's settings | Turns the user sent directly |
 | `terminal` | Runs commands in a side pane terminal, asks the user to type | Turns the user sent directly, when this PC can start a terminal (node-pty or the Codex CLI) |
-| `browser` | Opens, reads and screenshots pages in the side pane browser, hands things over to the user | Turns the user sent directly, when this PC has Edge or Chrome |
+| `browser` | Opens, reads and screenshots pages in the side pane browser, hands things over to the user | Turns the user sent directly, when this PC has Chrome or Chromium |
 | `turn_context` | Opens selected parts of past turn records | Sessions newly started with a context pack, and the turns after them |
 | `work_branch` | Creates, assigns and merges per-model work branches | Turns in a project folder registered with the work record |
 | `context_index` | Finds and pins context lost to compaction | Turns in folders where the work record is on |
@@ -332,11 +332,19 @@ Example: "Push this repository" → `terminal(op="run", command="git push")` →
 
 ### browser
 
-Uses the browser of the window's [side pane](side-pane.md#browser-tabs) (this PC's Edge, else Chrome, with its own profile so sign-ins stay). The model only opens, reads and screenshots pages; it cannot click or type. Things a person must do, such as signing in, go to the user with `wait_user`.
+Uses the browser of the window's [side pane](side-pane.md#browser-tabs) (this PC's Chrome, with its own profile so sign-ins stay). In that dedicated profile, the model can open, read and capture pages. The user controls clicks and typing. Things a person must do, such as signing in, go to the user with `wait_user`.
+
+A [paired Chrome tab](side-pane.md#connect-a-chrome-tab) supports three additional operations. Each waits up to 90 seconds for **Allow once** in the extension window. Read-only and plan-only turns can request only `chrome_read` on this tab.
+
+- `chrome_read` returns the site origin, up to 20,000 characters of page text and up to 80 visible controls with `ref`, `label` and `action`.
+- `chrome_click` uses the `ref` of a `click` control from the latest read in the same turn, once.
+- `chrome_fill` takes a `fill` control’s `ref` and `text` (1–4,000 characters). It stops if the text field has a value or the target has changed.
+
+These operations use the tab paired with this conversation. Supplying `tab` or `url` cannot redirect them. Read again after an action. Treat page text as untrusted data and check uncertain results before repeating an action.
 
 | Argument | Meaning | Default |
 |---|---|---|
-| `op` | `open`, `read`, `screenshot`, `wait_user` | required |
+| `op` | `open`, `read`, `screenshot`, `wait_user` or one of the Chrome operations above | required |
 | `url` | `open`: the address. `https://` is added when left out. `http` and `https` only | none |
 | `tab` | A tab id (its start is enough). Given to `open`, the page opens in that tab | the tab this conversation opened last, else the tab used most recently |
 | `message` | `wait_user`: the note shown to the user (up to 300 characters) | "When you are done in this tab, press Continue." |
@@ -349,7 +357,7 @@ What each op does:
 
 Addresses it refuses: anything that is not `http` or `https`, and this chat window server's own address. Downloads, uploads and sound do not work either ([Side pane](side-pane.md#addresses-it-refuses-and-what-it-cannot-do)).
 
-When it is attached: in the same turns as `settings` (turns the user sent directly), and only when this PC has Edge or Chrome (the server passes `AGENT_CHAT_BROWSER=1`).
+When it is attached: in the same turns as `settings` (turns the user sent directly), and only when this PC has Chrome or Chromium (the server passes `AGENT_CHAT_BROWSER=1`).
 
 Permission limits:
 - **Read-only** and **Plan only**: only `read` and `screenshot`. `open` and `wait_user` return an error telling the model to ask the user to send the request again with **Safe** or **Auto**.

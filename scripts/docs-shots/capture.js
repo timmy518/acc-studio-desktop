@@ -2,7 +2,7 @@
 // Makes the screenshots of the documentation and their tables from scratch, in Korean and English: docs/images/<lang>/dark/
 // <name>.png and docs/images/<lang>/catalog.md. The window has one theme since 1.4.0; the folder keeps the name "dark" from the
 // time there were two, because the docs' links use it. For each language: a demo server with fake CLIs in a temporary folder on
-// port 47881, in that language, with demo conversations and records written in it; a headless Edge driven over CDP takes every
+// port 47881, in that language, with demo conversations and records written in it; a headless Chrome driven over CDP takes every
 // shot; then everything is stopped. No model is called and nothing of this PC's own records is read.
 //   node scripts/docs-shots/capture.js                 every shot, both languages
 //   node scripts/docs-shots/capture.js --lang en       one language (ko | en | all, default all)
@@ -165,7 +165,7 @@ function writeDemoFiles(st, project) {
     { id: 'digest', kind: 'digest', name: W.D.digest, time: '22:00', days: [], enabled: true, missed: 'run', lastRun: at }
   ];
   fs.writeFileSync(path.join(st, 'state', 'webchat-sessions.json'), JSON.stringify({ byFolder: {}, schedules, settings: { autoName: false, snapshots: true, codexRunner: 'exec', parallel: 4, lang: LANG,
-    codexAllow: { 'DEMO-PC': { 'computer-use:msedge': { label: 'Computer Use · Microsoft Edge', at: iso(-26 * 3600e3) } } } } }));
+    codexAllow: { 'DEMO-PC': { 'computer-use:chrome': { label: 'Computer Use · Google Chrome', at: iso(-26 * 3600e3) } } } } }));
   // the sources are written in Korean, as the server itself writes them (live-view.js); the page shows them in its language
   fs.writeFileSync(path.join(st, 'state', 'usage-limits.json'), JSON.stringify({
     claude: { at, windows: { five_hour: { pct: 42, resetsAt: iso(2.5 * 3600e3), status: 'allowed', at }, seven_day: { pct: 18, resetsAt: iso(4 * 86400e3), status: 'allowed', at } }, status: 'allowed', source: '이 창의 Claude 턴' },
@@ -422,7 +422,7 @@ function removeHelpers() { for (const f of helperFiles) { try { fs.unlinkSync(f)
 
 // ---------- the demo site (what the side pane's browser tab opens) ----------
 // A page such as the demo project's dev server would show (world.js sitePage, in the run's language), served on localhost by this
-// process. The demo server's own Edge opens it (POST /api/browser/open), so its address bar reads http://localhost:5173/; another
+// process. The demo server's own Chrome opens it (POST /api/browser/open), so its address bar reads http://localhost:5173/; another
 // port is taken when 5173 is busy. Only loopback addresses listen.
 let site = null, SITE_PORT = 0;
 async function startSite() {
@@ -510,7 +510,7 @@ async function runPrep(page, steps) {
       while (Date.now() - t0 < (s.ms || 8000)) { ok = await page.evaluate(`!!([...document.querySelectorAll(${JSON.stringify(s.waitFor)})].filter(e => e.getClientRects().length).find(${textTest(s)}))`); if (ok) break; await sleep(150); }
       if (!ok && !s.optional) log('  ! prep waitFor timed out:', s.waitFor, what(s));
     } else if (s.scroll) {
-      // scroll a scrolling box inside the page (scrolling the top-level window gives black shots in headless Edge)
+      // scroll a scrolling box inside the page (scrolling the top-level window gives black shots in headless Chrome)
       await page.evaluate(`(() => { const sc = document.querySelector(${JSON.stringify(s.scroll)}); if (!sc) return; ${s.to === 'bottom' ? 'sc.scrollTop = sc.scrollHeight;' : s.to === 'top' ? 'sc.scrollTop = 0;' : `const el = [...sc.querySelectorAll(${JSON.stringify(s.to)})].filter(e => e.getClientRects().length).find(${textTest(s)}); if (el) sc.scrollTop += el.getBoundingClientRect().top - sc.getBoundingClientRect().top - ${s.offset ?? 12};`} })()`);
     } else if (s.hover || s.tap) {
       // a real mouse: buttons that only appear while the pointer is over a row need it
@@ -530,7 +530,7 @@ async function runPrep(page, steps) {
 // newest running terminal of that kind (shell | run | exec) and '@browser' the server tab the last { browserOpen } made (both read
 // from the demo server). Then the step waits until the tab's own area shows `ready` (a selector inside the visible tab, default:
 // anything but the 「불러오는 중…」 note) and, when given, `readyJs` is true (an expression; `h` is the visible tab's area). A kind
-// that is not registered (its feature is off on this PC: no Codex or node-pty for terminals, no Edge or Chrome for the browser)
+// that is not registered (its feature is off on this PC: no Codex or node-pty for terminals, no Chrome or Chromium for the browser)
 // fails the step loudly.
 async function openPaneTab(page, s) {
   const args = {};
@@ -545,7 +545,7 @@ async function openPaneTab(page, s) {
     const a = {}; for (const [k, v] of Object.entries(${JSON.stringify(args)})) a[k] = sub(v);
     try { const t = SidePane.open(${JSON.stringify(s.pane)}, a, { focus: true, show: true }); return t ? 'ok' : 'no tab'; } catch (e) { return String(e && e.message || e); }
   })()`);
-  if (r !== 'ok') { log('  ! pane: could not open a', s.pane, 'tab:', r, '(is that kind of tab on in this demo? terminals need the scripted terminal, the browser needs Edge or Chrome)'); return; }
+  if (r !== 'ok') { log('  ! pane: could not open a', s.pane, 'tab:', r, '(is that kind of tab on in this demo? terminals need the scripted terminal, the browser needs Chrome or Chromium)'); return; }
   const ready = s.ready || ':scope > :not(.sp-bar):not(:empty)';
   const t0 = Date.now(); let ok = false;
   while (Date.now() - t0 < (s.ms || 8000)) {
@@ -627,7 +627,22 @@ async function shoot(page, st, shot) {
     await page.go(BASE + '/api/meta');
     await page.evaluate(`try { localStorage.clear(); sessionStorage.clear(); ${shot.storage ? Object.entries(shot.storage).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('') : ''} } catch (e) {}`);
     dbg('open', shot.url || '/');
-    await page.go(resolveUrl(shot.url || '/'));
+    if (shot.chromePanel) {
+      // Use the shipping extension page with a fictional site and no connection.
+      await page.go(require('node:url').pathToFileURL(path.resolve(__dirname, '../../chrome-extension/panel.html')).href);
+      const sample = { type: 'chrome_read', agent: 'Codex' };
+      await page.evaluate(`(() => {
+        lang.value = ${JSON.stringify(LANG)};
+        closed = false;
+        document.querySelector('#site').textContent = 'https://example.com';
+        if (${shot.chromePanel === 'review'}) {
+          ws = {};
+          pending = ${JSON.stringify(sample)};
+          document.querySelector('#conversation').textContent = lang.value === 'ko' ? '장바구니 검토' : 'Review the cart';
+          render('review');
+        } else render('enter');
+      })()`);
+    } else await page.go(resolveUrl(shot.url || '/'));
   }
   await sleep(shot.settle ?? (shot.desktop ? 300 : 2200));
   // the text cursor blinks, and the "↓ 맨 아래로" button follows the scrolling: neither belongs in a picture

@@ -2,14 +2,14 @@
 
 **English** | [한국어](README.ko.md)
 
-`node scripts/docs-shots/capture.js --only desktop-*` opens the embedded Korean and English connection screens in Edge. Connection details are examples. For the installation and completion pictures the .NET Framework C# compiler builds just the native Windows dialog and the capture code. The preview contains no installation logic or payload. The tool checks visible labels before saving the picture. Selecting only these shots skips the chat server and demo drive.
+`node scripts/docs-shots/capture.js --only desktop-*` opens the embedded Korean and English connection screens in Chrome. Connection details are examples. For the installation and completion pictures the .NET Framework C# compiler builds just the native Windows dialog and the capture code. The preview contains no installation logic or payload. The tool checks visible labels before saving the picture. Selecting only these shots skips the chat server and demo drive.
 
 This tool makes the screenshots in the docs, `docs/images/<ko|en>/dark/<name>.png`, and the screenshot catalog of each language, `docs/images/<ko|en>/catalog.md`, from scratch. It shoots the Korean and the English window. The window has one theme (since 1.4.0), so there is one picture per name; the folder keeps its old name `dark` because the docs' links use that path. It calls no real model and reads none of this PC's own conversation records.
 
 ## Requirements
 
 - Windows 10/11
-- Microsoft Edge (`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`; set the `EDGE_BIN` environment variable if it is elsewhere)
+- Google Chrome (`C:\Program Files\Google\Chrome\Application\chrome.exe`; set the `CHROME_BIN` environment variable if it is elsewhere)
 - Node 24 or later (for the built-in WebSocket and `node:sqlite`; no outside packages are needed)
 - `git` on the PATH (the demo project is made a git repository, and snapshots use git trees)
 - Port 47881 free
@@ -36,7 +36,7 @@ node scripts/docs-shots/capture.js --lang-report      take every picture even wh
 - When a preparation step finds nothing or a wait runs out of time, a `  !` line is printed, and such shots are listed at the end as "with warnings". The picture was taken, but it may not show what it should: open it.
 - `--reuse` shoots only in the language of the running server (a different `--lang` is refused). The hashed-password shots (`server: 'hash'`) need a server restart and cannot be taken with `--reuse`.
 - `--catalog-only` follows `--lang` and `--out` too.
-- At the end the server and Edge are stopped and the drive letter and temporary folder are removed. The exit code is 2 if any shot failed (a picture that failed its language check counts as failed).
+- At the end the server and Chrome are stopped and the drive letter and temporary folder are removed. The exit code is 2 if any shot failed (a picture that failed its language check counts as failed).
 - While a server started with `--keep` runs, you can open `http://127.0.0.1:47881` in a browser and look around.
 
 ## What it does
@@ -49,7 +49,7 @@ For each language, in order:
 4. `seed()` in `capture.js` makes the demo conversations through the server API: a Claude bug fix, coupon tests and a delegation to Codex; a question sent to three models at once, with notes (the context usage shot takes its values from these turns); a Codex README edit with an automatic review by Claude; an Antigravity dependency check; a failed Codex turn; a pinned conversation, with a turn in it stopped with "Stop" while it worked (the fake Claude sends part of its answer, then `/api/stop`); a hidden conversation; a conversation in a folder that is not a registered project (`W:\shop-docs`, with a long command output and a note left in another conversation); pinned instructions, schedules, a team and a project group.
    `demo-cli.js` (fake claude/codex/agy) plays what the models do from the scenarios in `world.js`. File edits, command output, approval requests, settings changes, delegations and notes all go through the server's real paths. It also answers `claude -p /context`, which the server runs to read a Claude model's context window, without calling a model.
    The data of the helper session shots (`chat-child-sessions`, `chat-child-log`) is made just before those shots, not by `seed()`: the prep step `{ helpers: 'readme' }` writes the Codex session files (rollouts) of three helper sessions under the Codex session of "README install guide" into `W:\_demo\home\.codex\sessions`, and `{ helpers: null }` removes them after the shot (names and texts from `D.helpers` in `world.js`). So no other picture shows helper sessions.
-5. It drives a headless Edge over the DevTools protocol (CDP) and takes the shots of `shots.js` one by one. Each shot starts from a clean page with the browser storage cleared, goes through its preparation steps, and is taken.
+5. It drives a headless Chrome over the DevTools protocol (CDP) and takes the shots of `shots.js` one by one. Each shot starts from a clean page with the browser storage cleared, goes through its preparation steps, and is taken.
 6. Shots that need something still at work, such as approval cards or a running card (`live: true`), are taken later, with turns started that wait. After them come the shots marked `late: true`, which add a turn of their own to a demo conversation that no other picture should show (the side pane's terminal input request, another conversation's wait for input, and Codex command output); the waiting turns are let go first.
 7. Shots with `server: 'hash'` (hashed-password login) are taken last. Before them, a demo password is stored as a hash (`login-auth.json`) and the server is restarted once.
 8. It writes that language's catalog, stops the server, removes the drive letter and temporary folder, and moves on to the next language.
@@ -118,11 +118,11 @@ prep: sidePane('termout', { id: '@term:exec' }, TERM_READY, { readyJs: termShows
 
 The terminal shots (`side-pane-terminal`, `side-pane-terminal-ask`, `side-pane-terminal-output`) need no shell, node-pty or Codex on this PC: `capture.js` points the demo server's `AGENT_CHAT_TERMINAL_PROVIDER` at `demo-pty.js`, a scripted terminal that starts no process. It looks like PowerShell (`PS W:\shop-cart> `) and prints what `world.js` puts in `PTY` (written to `W:\_demo\pty.json`): `git status -s` and `npm test` for a shell the user opened, and the prompts of `git push origin main` for a command a model runs. The steps `{ termInput }`, `{ waitTerm }` and `{ closeTerms }` type into a terminal, wait for its output and close every terminal after the shot (a terminal that is still running would come back as a tab in later side pane shots). The input request is an auto turn of the fake Claude that calls the window's terminal tool (`{ terminal: 'run' | 'ask_user' }` in a scenario, the real `/api/agent/terminal` path); the "Command output" tab is a Codex turn run through app-server (`codexRunner: 'appserver'` for that shot only), where `demo-cli.js` answers as `codex app-server` and sends the command's output line by line, then waits until the shot's `{ release: 'termout' }`.
 
-The browser shot (`side-pane-browser`) needs Microsoft Edge or Google Chrome, which the demo server itself starts headless with its own profile under `W:\_demo\state\browser-profile` (the home folder `W:\_demo\home` does not stop it). The page is a demo site that `capture.js` serves on loopback only (`startSite`, the cart page of `world.js` `sitePage()` in the run's language), on port 5173 so that the address bar reads `http://localhost:5173/`; if that port is busy another one is used and a `  !` line says so. The shot waits until the picture stream sends frames at the tab's own width with the page's title, then 1.5 seconds more, and closes the server tab afterwards (`{ browserClose: true }`), since server tabs show in every window. `{ browserOpen }` opens the tab for the conversation picked on screen at that moment (the side pane shows tabs per conversation).
+The browser shot (`side-pane-browser`) needs Google Chrome or Chromium, which the demo server itself starts headless with its own profile under `W:\_demo\state\browser-profile` (the home folder `W:\_demo\home` does not stop it). The page is a demo site that `capture.js` serves on loopback only (`startSite`, the cart page of `world.js` `sitePage()` in the run's language), on port 5173 so that the address bar reads `http://localhost:5173/`; if that port is busy another one is used and a `  !` line says so. The shot waits until the picture stream sends frames at the tab's own width with the page's title, then 1.5 seconds more, and closes the server tab afterwards (`{ browserClose: true }`), since server tabs show in every window. `{ browserOpen }` opens the tab for the conversation picked on screen at that moment (the side pane shows tabs per conversation).
 
 ## Pitfalls
 
-- A headless Edge window narrower than 500 px is laid out at 500 px and then cut. The width is set with `Emulation.setDeviceMetricsOverride` (`cdp.js`).
+- A headless Chrome window narrower than 500 px is laid out at 500 px and then cut. The width is set with `Emulation.setDeviceMetricsOverride` (`cdp.js`).
 - Shooting after scrolling the top-level window gives black pictures. Scroll a scrolling area inside the page instead (`#scroll` and so on; the `scroll` step of `prep`).
 - Going from `/#c=a` to `/#c=b` changes only the hash and does not reload the page. `cdp.js` opens a blank page in between every time.
 - The window language is one value per server, so one demo server cannot shoot both languages. That is why each language gets new demo records and its own server.
@@ -156,4 +156,4 @@ npm run docs:check                       check the structure, links and pictures
 | `lang-scan.js` | The language check of a picture (run in the page before the shot) and what its result means for a run language |
 | `demo-cli.js` | Fake claude/codex/agy (plays scenarios in the real CLIs' output formats) |
 | `demo-server.js` | Wrapper that sets neutral machine facts and blocks the registry seed, then starts the server |
-| `cdp.js` | Headless Edge and the DevTools protocol |
+| `cdp.js` | Headless Chrome and the DevTools protocol |

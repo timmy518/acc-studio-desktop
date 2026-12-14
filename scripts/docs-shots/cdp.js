@@ -1,15 +1,16 @@
 'use strict';
-// A headless Edge driven over the DevTools protocol (CDP), with Node 24's built-in WebSocket. One tab, a throwaway profile.
+// A headless Chrome driven over the DevTools protocol (CDP), with Node 24's built-in WebSocket. One tab, a throwaway profile.
 const { spawn } = require('node:child_process');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-const EDGE = process.env.EDGE_BIN || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+const CHROME = process.env.CHROME_BIN || require('../../src/server/browser-pane').findBrowser()?.bin;
+if (!CHROME) throw Error('Set CHROME_BIN to a Chrome executable.');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function launch(lang = 'ko') {
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-shots-edge-'));
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-shots-chrome-'));
   // The window is sized larger than any shot; the page size itself is set with Emulation.setDeviceMetricsOverride (a headless
   // window narrower than ~500 px is laid out at 500 px and then cut).
-  const edge = spawn(EDGE, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
+  const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
     '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--window-size=1600,1200', `--lang=${lang === 'en' ? 'en-US' : 'ko-KR'}`, 'about:blank'], { stdio: 'ignore' });
   let wsUrl = null;
   for (let i = 0; i < 100 && !wsUrl; i++) {
@@ -20,7 +21,7 @@ async function launch(lang = 'ko') {
     } catch (e) { /* not up yet */ }
     if (!wsUrl) await sleep(200);
   }
-  if (!wsUrl) { try { edge.kill(); } catch (e) { /* gone */ } throw Error('Edge did not start'); }
+  if (!wsUrl) { try { chrome.kill(); } catch (e) { /* gone */ } throw Error('Chrome did not start'); }
   const ws = new WebSocket(wsUrl);
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
   let seq = 0; const waiting = new Map(); const listeners = [];
@@ -47,7 +48,7 @@ async function launch(lang = 'ko') {
   await send('Inspector.enable');
   // native confirm()/alert() would block the page: answer them at once (the shots never need one open)
   listeners.push(d => { if (d.method === 'Page.javascriptDialogOpening') send('Page.handleJavaScriptDialog', { accept: false }); });
-  listeners.push(d => { if (d.method === 'Inspector.targetCrashed') console.log('  ! the page crashed in Edge'); });
+  listeners.push(d => { if (d.method === 'Inspector.targetCrashed') console.log('  ! the page crashed in Chrome'); });
   return {
     send, evaluate, sleep,
     listen(fn) { listeners.push(fn); },
@@ -76,11 +77,11 @@ async function launch(lang = 'ko') {
     async close() {
       await Promise.race([send('Browser.close'), sleep(2000)]);
       try { ws.close(); } catch (e) { /* closed */ }
-      try { require('node:child_process').spawnSync('taskkill', ['/PID', String(edge.pid), '/T', '/F'], { stdio: 'ignore' }); } catch (e) { /* gone */ }
+      try { require('node:child_process').spawnSync('taskkill', ['/PID', String(chrome.pid), '/T', '/F'], { stdio: 'ignore' }); } catch (e) { /* gone */ }
       await sleep(800);
       try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch (e) { /* still locked: left in the temp folder */ }
     },
-    pid: edge.pid
+    pid: chrome.pid
   };
 }
 module.exports = { launch };

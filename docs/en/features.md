@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/features.md)
 
-> As of 2026-12-14 · v1.8.0
+> As of 2026-12-15 · v1.9.0
 
 This document collects every feature a person can use in the chat window (address `/`). For each feature it says what it is, where on the screen you find it, what happens when you use it, and what to keep in mind. The screen layout itself is covered in detail by the [screen guide](screens.md), and permissions and approval cards by [Permissions and approval cards](permissions.md).
 
@@ -719,11 +719,12 @@ These features work only on Windows. The server uses `cmd.exe`, `start`, Windows
 
 ### 13.6 Side pane
 
-- **What**: a panel on the right of the conversation, with three kinds of tab.
+- **What**: a panel on the right of the conversation.
   - **File** (❐): opens files as tabs to show their text (line numbers, highlighting), a Markdown preview, pictures and the turn's change.
   - **Terminal** (❯): opens a shell (PowerShell on Windows) in the conversation's working folder for you to type in. Commands a model runs with its `terminal` tool show here live too, and when a model asks for input (**Input needed**) you type it in that tab. The output of commands Codex runs shows in read-only **Command output** (▤) tabs.
-  - **Browser** (◎): runs this PC's Edge (Chrome when there is no Edge) without a window, shows its picture in the tab and hands back clicks, the wheel and keys. It has its own profile, so sign-ins stay. A model opens and reads pages with its `browser` tool and hands things a person must do, such as signing in, over with **The model is waiting: …** and **Continue**.
-- **Where**: it opens by itself when you click a file link in an answer or a file name under **Changed files**. **Tools ▾** → **Side pane** opens it too. Terminals and browser tabs open from the pane's **Files ▾** → **New tab** → **New terminal** / **New browser tab**.
+  - **Browser** (◎): runs this PC's Chrome without a window, shows its picture in the tab and hands back clicks, the wheel and keys. It has its own profile, so sign-ins stay. A model opens and reads pages with its `browser` tool and hands things a person must do, such as signing in, over with **The model is waiting: …** and **Continue**.
+  - **[Connect a Chrome tab](side-pane.md#connect-a-chrome-tab)** (◉) pairs one signed-in tab on this computer with the current conversation. Review each request in the extension window. You can allow or deny reading the page, clicking a control or filling an empty field.
+- **Where**: it opens by itself when you click a file link in an answer or a file name under **Changed files**. **Tools ▾** → **Side pane** opens it too. Under **Files ▾** → **New tab**, choose **New terminal**, **New browser tab** or **Connect a Chrome tab**.
 - **Keep in mind**:
   - File tabs open only files in the conversation's working folders or a registered project folder, or files its turn records name. They never open the server's password or state folder, and a file whose name suggests secrets opens only after a confirmation in a window opened on this PC. After a reload the file tabs left open come back per conversation (this browser remembers them).
   - Terminals exist only with `node-pty` (an optional install) or the Codex CLI. Running through the Codex CLI calls no model and uses no limit. Up to 8 at once.

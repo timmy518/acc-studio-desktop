@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/how-it-works.md)
 
-> As of 2026-12-11 · v1.6.1
+> As of 2026-12-15 · v1.9.0
 
 ACC Studio is a program in which one Node server (`src/server/live-view.js`) starts the Claude Code, Codex and Antigravity CLIs installed on this PC as processes, runs them, and passes their output to the browser in real time. It never calls a model API directly, so it uses the subscription you are signed in to in each CLI as it is. This document explains what happens, and in what order, from the moment a request comes in until it is left behind as an answer and a record, and which files the results end up in.
 
@@ -436,7 +436,8 @@ The default locations in the table below are for starting with `npm start` (`bin
 | Secret vault | `<state folder>/secrets.enc.json`, master key in `<parent of the state folder>/agentchat-secrets/master.key` | Server |
 | Backup settings | `<state folder>/backup-settings.json` | Server |
 | Context window per model (what context usage divides by) | `<state folder>/context-windows.json` | Server |
-| The side pane browser's own profile (sign-ins, cookies) | `<state folder>/browser-profile` | The Edge or Chrome the server starts |
+| The side pane browser's own profile (sign-ins, cookies) | `<state folder>/browser-profile-chrome` | The Chrome or Chromium the server starts |
+| Paired Chrome tab | The connection lives in server memory and the extension window. Approved page content may appear in the work record | Server and Chrome extension |
 | Screenshots taken by the models' `browser` tool | `acc-studio-browser\` in the temp folder (deleted after an hour) | Server |
 | Side pane terminal output | Server memory only (the last 256K characters per terminal, up to 30 finished ones). Gone after a server restart | Server |
 | Other state | `snapshots.json`, `claude-models.json`, `worker-models-cache.json`, `merge-log.jsonl`, `records-migration-report.md` | Server |
@@ -485,6 +486,7 @@ API groups (not a complete list).
 | Settings | `/api/setting`, `/api/instructions`, `/api/projects`, `/api/project-folder` | Settings, fixed instructions, project registry |
 | Side pane terminal | `GET /api/terms[?conv=]`, `GET /api/term?id=`, `POST /api/term/open`, `input`, `resize`, `kill`, `done`, `close` | The terminal list and feature state, the kept output, opening, typing, resizing, ending, **Input done**, closing. POST only from a window on this PC (or a device ⚙ allows) |
 | Side pane browser | `GET /api/browser/tabs`, `GET /api/browser/stream?tab=`, `frame?tab=`, `POST /api/browser/open`, `nav`, `input`, `resize`, `close`, `dialog`, `continue`, `copy` | Tab list, the picture (JPEG stream or one frame), opening an address, back, forward and reload, clicks and keys, size, closing, answering the page's questions, **Continue**, copying the selected text. POST only from a window on this PC (or a device ⚙ allows) |
+| [Connect a Chrome tab](side-pane.md#connect-a-chrome-tab) | `POST /api/browser/chrome-pair`, `chrome-status`, `chrome-close` | Only windows on the server computer can pair, check or disconnect a tab for a conversation. Only the first response includes a code. The extension window uses it to connect to `/tab` on a temporary loopback port |
 | Models only | `/api/agent/*` | Window tools called by the MCP servers (the side pane's `terminal` and `browser` included) |
 | Work record | `/api/work-versions/*` | Work record, project registration, backup, auto-push status, vault status |
 | Cluster | `/api/cluster/status`, `/api/cluster/dispatch`, `/api/cluster/fanout`, `/api/cluster/dispatch-agent`, and for workers `register`, `heartbeat`, `poll`, `stream`, `approval`, `complete`, `unregister` | [cluster.md](cluster.md) |
@@ -503,7 +505,7 @@ The shape of a few lookup APIs:
 - `GET /api/context-usage?root=<conversation>`: `{root, resetTokens, models: [{agent, session, model, used, window, percent, estimated, windowSource, at, running}]}`. One entry per company; `resetTokens` is the new-session threshold (0 means off), and `used` is `null` when there is no value yet. How it is computed is in [settings.md](settings.md#2-2-context-usage).
 - `GET /api/file?conv=<conversation>&path=<file>[&cwd=…][&reveal=1]` and `GET /api/file/raw`: how the side pane reads one file. The answer is JSON whose `kind` is `text`, `image` or `binary`; a refusal has a `code` of `bad`, `missing`, `folder`, `outside`, `blocked`, `secret` or `cross-site`. The scope and the refusal rules are in [security.md](security.md#side-pane-file-view).
 - `terminal` in `GET /api/meta`: `{on, provider, canInput, remoteInput, max}`. `on` says whether the terminal feature is on, `provider` is `node-pty` or `codex`, `canInput` whether this window may type (a window on this PC, or allowed in ⚙), and `max` how many can run at once (8). `GET /api/terms` gives the same values plus `terms` (for each terminal `id`, `kind` (`shell`, `run`, `exec`), `by`, `conv`, `cwd`, `title`, `command`, `status`, `exitCode`, `ask` and so on).
-- `browser` in `GET /api/meta`: `{available, name, control, remote}`. `available` says whether Edge or Chrome is there, `name` is `Edge` or `Chrome`, `control` whether this window may drive it, and `remote` whether ⚙ **Allow driving the browser from other devices** is on.
+- `browser` in `GET /api/meta`: `{available, name, control, remote}`. `available` says whether Chrome or Chromium is there, `name` is `Chrome` or `Chromium` by default, `control` whether this window may drive it, and `remote` whether ⚙ **Allow driving the browser from other devices** is on.
 
 What to keep in mind when calling it directly on this PC:
 
@@ -681,6 +683,7 @@ flowchart TB
 - `src/server/file-view.js` — `createFileView`, `secretName`, `decodeText`
 - `src/server/terminals.js` — `createTerminals`, `pickProvider`, `shellEnv`
 - `src/server/browser-pane.js` — `createBrowserPane`, `findBrowser`, `checkUrl`
+- `src/server/chrome-tab.js`, `chrome-extension/` — Chrome pairing and per-request approval for each conversation
 
 ### Related files
 

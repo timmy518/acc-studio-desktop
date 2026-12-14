@@ -57,7 +57,7 @@ const SUITES = [
   ['login-trust', 'window', s('tests/login-trust/login-trust-test.js')],
   ['file-view', 'window', s('tests/file-view/file-view-test.js')],
   ['terminal', 'window', s('tests/terminal/terminal-test.js')],
-  ['browser-pane', 'window', s('tests/browser-pane/browser-pane-test.js')], // this PC's Edge or Chrome; skips itself without one
+  ['browser-pane', 'window', s('tests/browser-pane/browser-pane-test.js')], // this PC's Chrome or Chromium; skips itself without one
   ['token-files', 'window', s('tests/token-files/server-test.js')],
   ['limits/claude', 'window', s('tests/limits/claude-limits-test.js')],
   ['claude-cli', 'window', s('tests/claude-cli/claude-cli-test.js')],
@@ -107,6 +107,7 @@ function missing(needs) {
 
 // Files under tests/ that are not suites, or that this runner leaves out on purpose (the files stay).
 const LEFT_OUT = {
+  'tests/browser-pane/chrome-extension.js': 'npm run test:chrome with disposable Chrome for Testing',
   'tests/shared-conversation/fake-cli.js': 'helper: the fake claude / codex / agy CLI the window suites start',
   'tests/shared-conversation/instance.js': 'helper: starts a test server instance',
   'tests/codex-appserver/fake/app-server': 'helper: the scripted stand-in for `codex app-server`',

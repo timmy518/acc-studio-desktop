@@ -2,7 +2,7 @@
 
 [English](../en/how-it-works.md) | **한국어**
 
-> 기준: 2026-12-11 · 1.6.1
+> 2026-12-15 기준 · 1.9.0
 
 ACC Studio는 Node 서버 하나(`src/server/live-view.js`)가 이 PC에 설치된 Claude Code·Codex·Antigravity CLI를 프로세스로 띄워 돌리고, 그 출력을 브라우저에 실시간으로 넘기는 프로그램입니다. 모델 API를 직접 부르지 않으므로 각 CLI에 로그인해 둔 구독을 그대로 씁니다. 이 문서는 요청 하나가 들어와서 답과 기록으로 남기까지 무엇이 어떤 순서로 일어나는지, 그리고 그 결과가 어느 파일에 남는지를 설명합니다.
 
@@ -436,7 +436,8 @@ CLI가 결과를 보내거나 프로세스가 종료되면 서버는 `src/server
 | 암호 금고 | `<상태 폴더>/secrets.enc.json`, 마스터 키 `<상태 폴더의 부모>/agentchat-secrets/master.key` | 서버 |
 | 백업 설정 | `<상태 폴더>/backup-settings.json` | 서버 |
 | 모델별 컨텍스트 창 크기(컨텍스트 사용률의 분모) | `<상태 폴더>/context-windows.json` | 서버 |
-| 옆 패널 브라우저의 전용 프로필(로그인·쿠키) | `<상태 폴더>/browser-profile` | 서버가 띄운 Edge·Chrome |
+| 옆 패널 브라우저의 전용 프로필(로그인·쿠키) | `<상태 폴더>/browser-profile-chrome` | 서버가 띄운 Chrome·Chromium |
+| 개인 Chrome 탭 연결 | 서버 메모리와 확장 창에만 유지합니다. 승인한 페이지 내용은 모델의 작업 기록에 남을 수 있습니다 | 서버와 Chrome 확장 |
 | 모델의 `browser` 도구가 찍은 화면 | 임시 폴더의 `acc-studio-browser\` (1시간 뒤 지움) | 서버 |
 | 옆 패널 터미널의 출력 | 서버 메모리만(터미널마다 최근 256K자, 끝난 것은 30개까지). 서버를 다시 시작하면 사라짐 | 서버 |
 | 그 밖의 상태 | `snapshots.json`, `claude-models.json`, `worker-models-cache.json`, `merge-log.jsonl`, `records-migration-report.md` | 서버 |
@@ -485,6 +486,7 @@ API 묶음입니다(전부 나열하지 않았습니다).
 | 설정 | `/api/setting`, `/api/instructions`, `/api/projects`, `/api/project-folder` | 설정, 고정 지시문, 프로젝트 등록부 |
 | 옆 패널 터미널 | `GET /api/terms[?conv=]`, `GET /api/term?id=`, `POST /api/term/open`·`input`·`resize`·`kill`·`done`·`close` | 터미널 목록과 기능 상태, 기억한 출력, 열기·입력·크기·끝내기·「입력 끝」·닫기. POST는 이 PC의 창(또는 ⚙에서 허용한 기기)만 |
 | 옆 패널 브라우저 | `GET /api/browser/tabs`, `GET /api/browser/stream?tab=`·`frame?tab=`, `POST /api/browser/open`·`nav`·`input`·`resize`·`close`·`dialog`·`continue`·`copy` | 탭 목록, 화면 그림(JPEG 스트림·한 장), 주소 열기, 뒤로·앞으로·새로 고침, 클릭·키, 크기, 닫기, 페이지 질문에 답하기, 「계속」, 고른 글 복사. POST는 이 PC의 창(또는 ⚙에서 허용한 기기)만 |
+| [Chrome 탭 연결](side-pane.md#chrome-탭-연결) | `POST /api/browser/chrome-pair`, `chrome-status`, `chrome-close` | 서버 PC에서만 대화별로 발급, 조회, 해제합니다. 코드는 발급 응답에만 포함됩니다. 확장 창은 일회용 코드로 임시 루프백 포트의 `/tab`에 연결합니다 |
 | 모델 전용 | `/api/agent/*` | MCP 서버가 부르는 창 도구(옆 패널의 `terminal`·`browser` 포함) |
 | 작업 기록 | `/api/work-versions/*` | 작업 기록, 프로젝트 등록, 백업, 자동 푸시 상태, 금고 상태 |
 | 클러스터 | `/api/cluster/status`, `/api/cluster/dispatch`, `/api/cluster/fanout`, `/api/cluster/dispatch-agent`, 워커용 `register`·`heartbeat`·`poll`·`stream`·`approval`·`complete`·`unregister` | [cluster.md](cluster.md) |
@@ -503,7 +505,7 @@ API 묶음입니다(전부 나열하지 않았습니다).
 - `GET /api/context-usage?root=<대화>`: `{root, resetTokens, models: [{agent, session, model, used, window, percent, estimated, windowSource, at, running}]}`. 회사마다 한 줄이고, `resetTokens`는 새 세션 기준(0이면 끔), `used`가 `null`이면 아직 값이 없습니다. 계산은 [settings.md](settings.md#2-2-컨텍스트-사용률)에 있습니다.
 - `GET /api/file?conv=<대화>&path=<파일>[&cwd=…][&reveal=1]`과 `GET /api/file/raw`: 옆 패널이 파일 하나를 읽는 길입니다. 답은 `kind`가 `text`·`image`·`binary`인 JSON이고, 거절하면 `code`가 `bad`·`missing`·`folder`·`outside`·`blocked`·`secret`·`cross-site` 중 하나입니다. 범위와 거절 규칙은 [security.md](security.md#옆-패널의-파일-보기)에 있습니다.
 - `GET /api/meta`의 `terminal`: `{on, provider, canInput, remoteInput, max}`. `on`은 터미널 기능이 켜졌는지, `provider`는 `node-pty`·`codex`, `canInput`은 이 창이 입력할 수 있는지(이 PC의 창이거나 ⚙에서 허용), `max`는 동시에 돌 수 있는 수(8)입니다. `GET /api/terms`는 같은 값에 `terms`(터미널마다 `id`, `kind`(`shell`·`run`·`exec`), `by`, `conv`, `cwd`, `title`, `command`, `status`, `exitCode`, `ask` 등)를 더해 줍니다.
-- `GET /api/meta`의 `browser`: `{available, name, control, remote}`. `available`은 Edge·Chrome이 있는지, `name`은 `Edge`·`Chrome`, `control`은 이 창이 조작할 수 있는지, `remote`는 ⚙ 「다른 기기에서 브라우저 조작 허용」이 켜졌는지입니다.
+- `GET /api/meta`의 `browser`: `{available, name, control, remote}`. `available`은 Chrome·Chromium이 있는지, `name`은 기본으로 `Chrome`·`Chromium`, `control`은 이 창이 조작할 수 있는지, `remote`는 ⚙ 「다른 기기에서 브라우저 조작 허용」이 켜졌는지입니다.
 
 로컬에서 직접 부를 때 지켜야 할 것:
 
@@ -681,6 +683,7 @@ flowchart TB
 - `src/server/file-view.js` — `createFileView`, `secretName`, `decodeText`
 - `src/server/terminals.js` — `createTerminals`, `pickProvider`, `shellEnv`
 - `src/server/browser-pane.js` — `createBrowserPane`, `findBrowser`, `checkUrl`
+- `src/server/chrome-tab.js`, `chrome-extension/` — 대화별 Chrome 탭 연결과 사용자 승인
 
 ### 함께 쓰는 파일
 

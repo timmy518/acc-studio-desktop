@@ -2,14 +2,14 @@
 
 [English](README.md) | **한국어**
 
-`node scripts/docs-shots/capture.js --only desktop-*`는 데스크톱 실행 파일에 내장하는 한영 연결 화면을 Edge에서 엽니다. 연결 정보는 시연용입니다. 설치 전과 완료 화면은 .NET Framework의 C# 컴파일러로 실제 Windows 창과 촬영 코드만 빌드해 찍습니다. 설치 기능과 배포 파일은 포함하지 않습니다. 화면의 글자를 검사한 뒤에만 그림을 기록합니다. 이 항목들만 찍으면 시연용 대화 서버와 가상 드라이브를 만들지 않습니다.
+`node scripts/docs-shots/capture.js --only desktop-*`는 데스크톱 실행 파일에 내장하는 한영 연결 화면을 Chrome에서 엽니다. 연결 정보는 시연용입니다. 설치 전과 완료 화면은 .NET Framework의 C# 컴파일러로 실제 Windows 창과 촬영 코드만 빌드해 찍습니다. 설치 기능과 배포 파일은 포함하지 않습니다. 화면의 글자를 검사한 뒤에만 그림을 기록합니다. 이 항목들만 찍으면 시연용 대화 서버와 가상 드라이브를 만들지 않습니다.
 
 문서에 넣는 화면 그림 `docs/images/<ko|en>/dark/<이름>.png`와 언어별 그림 목록 `docs/images/<ko|en>/catalog.md`를 처음부터 다시 만드는 도구입니다. 한국어 화면과 영어 화면을 각각 찍습니다. 창의 화면 테마는 하나(1.4.0부터)라서 그림도 이름마다 한 장이고, 폴더 이름 `dark`는 문서의 링크가 그 경로를 쓰기 때문에 예전 그대로 둡니다. 실제 모델을 부르지 않고, 이 PC의 실제 대화 기록도 읽지 않습니다.
 
 ## 전제
 
 - Windows 10/11
-- Microsoft Edge (`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`, 다른 곳이면 환경변수 `EDGE_BIN`)
+- Google Chrome (`C:\Program Files\Google\Chrome\Application\chrome.exe`, 다른 곳이면 환경변수 `CHROME_BIN`)
 - Node 24 이상 (내장 WebSocket과 `node:sqlite`를 씁니다. 외부 패키지는 필요 없습니다)
 - `git`이 PATH에 있을 것 (시연 프로젝트를 git 저장소로 만들고, 스냅샷이 git 트리를 씁니다)
 - 포트 47881이 비어 있을 것
@@ -36,7 +36,7 @@ node scripts/docs-shots/capture.js --lang-report      언어 검사에 떨어진
 - 준비 단계가 무언가를 찾지 못하거나 기다림이 시간을 넘기면 `  !` 줄을 찍고, 끝에 그런 그림을 「with warnings」로 모아 알려 줍니다. 그림은 찍혔어도 뜻이 달라졌을 수 있으니 열어 봅니다.
 - `--reuse`는 띄워 둔 서버와 같은 언어로만 찍습니다(`--lang`을 다르게 주면 거절합니다). 해시 비밀번호 그림(`server: 'hash'`)은 서버를 다시 띄워야 해서 `--reuse`로는 찍을 수 없습니다.
 - `--catalog-only`도 `--lang`과 `--out`을 따릅니다.
-- 끝나면 서버와 Edge를 끄고, 드라이브 문자와 임시 폴더를 지웁니다. 실패한 그림이 있으면 종료 코드 2입니다(언어 검사에 떨어진 그림도 실패로 셉니다).
+- 끝나면 서버와 Chrome을 끄고, 드라이브 문자와 임시 폴더를 지웁니다. 실패한 그림이 있으면 종료 코드 2입니다(언어 검사에 떨어진 그림도 실패로 셉니다).
 - `--keep`으로 띄운 서버는 브라우저로 `http://127.0.0.1:47881`을 열어 직접 둘러볼 수 있습니다.
 
 ## 무엇을 하는가
@@ -49,7 +49,7 @@ node scripts/docs-shots/capture.js --lang-report      언어 검사에 떨어진
 4. `capture.js`의 `seed()`가 서버 API로 시연 대화를 만듭니다: Claude 버그 수정·쿠폰 테스트·Codex에게 위임, 세 모델에 함께 보낸 질문과 알림(컨텍스트 사용률 그림의 값이 이 대화의 턴들에서 나옵니다), Codex README 수정과 Claude 자동 검토, Antigravity 의존성 점검, 실패한 Codex 턴, 고정한 대화와 그 대화에서 작업 중에 「중단」으로 멈춘 턴(가짜 Claude가 답 일부를 보낸 뒤 `/api/stop`), 숨긴 대화, 등록하지 않은 폴더(`W:\shop-docs`)의 대화(긴 명령 출력, 다른 대화에 남긴 알림), 고정 지시문, 예약, 팀, 프로젝트 묶음.
    모델의 행동은 `world.js`의 시나리오대로 `demo-cli.js`(가짜 claude/codex/agy)가 흉내 냅니다. 파일 수정·명령 출력·승인 요청·설정 변경·위임·알림이 실제 서버 경로로 들어갑니다. 서버가 Claude 모델의 컨텍스트 창 크기를 읽는 `claude -p /context`에도 모델 호출 없이 답합니다.
    보조 세션 그림(`chat-child-sessions`, `chat-child-log`)의 자료는 `seed()`가 아니라 찍기 직전에 만듭니다. 준비 단계 `{ helpers: 'readme' }`가 「README 설치 안내」의 Codex 세션 아래에 보조 세션 세 개의 Codex 세션 파일(rollout)을 `W:\_demo\home\.codex\sessions`에 쓰고, `{ helpers: null }`이 찍은 뒤 지웁니다(이름과 글은 `world.js`의 `D.helpers`). 그래서 다른 그림에는 보조 세션이 나오지 않습니다.
-5. 헤드리스 Edge를 DevTools 프로토콜(CDP)로 몰아 `shots.js`의 그림을 차례로 찍습니다. 그림마다 브라우저 저장소를 비운 깨끗한 페이지에서 준비 단계를 거친 뒤 찍습니다.
+5. 헤드리스 Chrome을 DevTools 프로토콜(CDP)로 몰아 `shots.js`의 그림을 차례로 찍습니다. 그림마다 브라우저 저장소를 비운 깨끗한 페이지에서 준비 단계를 거친 뒤 찍습니다.
 6. 승인 카드·실행 중 카드처럼 「지금 진행 중」이어야 하는 그림(`live: true`)은 뒤쪽에 찍고, 그때 기다리는 턴을 띄웁니다. 그다음에 `late: true`인 그림을 찍습니다. 다른 그림에 나오면 안 되는 턴을 시연 대화에 더하는 그림(옆 패널의 터미널 입력 요청, 다른 대화의 입력 대기, Codex 실행 출력)이고, 찍기 전에 기다리던 턴을 먼저 끝냅니다.
 7. `server: 'hash'`인 그림(해시 비밀번호 로그인)은 맨 끝에 찍습니다. 그 전에 시연 비밀번호를 해시(`login-auth.json`)로 저장하고 서버를 한 번 다시 띄웁니다.
 8. 그 언어의 그림 목록을 쓰고, 서버를 끄고 드라이브 문자와 임시 폴더를 지운 뒤 다음 언어로 넘어갑니다.
@@ -118,11 +118,11 @@ prep: sidePane('termout', { id: '@term:exec' }, TERM_READY, { readyJs: termShows
 
 터미널 그림(`side-pane-terminal`, `side-pane-terminal-ask`, `side-pane-terminal-output`)은 이 PC에 셸·node-pty·Codex가 없어도 찍힙니다. `capture.js`가 시연 서버의 `AGENT_CHAT_TERMINAL_PROVIDER`를 `demo-pty.js`로 정하기 때문입니다. 이것은 프로세스를 띄우지 않고 정해진 글만 내는 가짜 터미널로, PowerShell처럼 보이고(`PS W:\shop-cart> `) `world.js`의 `PTY`(`W:\_demo\pty.json`에 씀)대로 출력합니다. 사용자가 연 셸에서는 `git status -s`와 `npm test`, 모델이 실행한 명령으로는 `git push origin main`의 프롬프트입니다. 단계 `{ termInput }`·`{ waitTerm }`·`{ closeTerms }`가 터미널에 입력하고, 출력을 기다리고, 찍은 뒤 모든 터미널을 닫습니다(실행 중인 터미널이 남으면 뒤의 옆 패널 그림에 탭으로 다시 나옵니다). 입력 요청 그림은 가짜 Claude의 자동 턴이 창의 터미널 도구를 부르는 장면이고(시나리오의 `{ terminal: 'run' | 'ask_user' }`, 실제 `/api/agent/terminal` 경로), 「실행 출력」 그림은 app-server 방식으로 돈 Codex 턴입니다(그 그림에서만 `codexRunner: 'appserver'`). 이때 `demo-cli.js`가 `codex app-server`처럼 답하며 명령 출력을 한 줄씩 보내고, 그림의 `{ release: 'termout' }`까지 기다립니다.
 
-브라우저 그림(`side-pane-browser`)에는 Microsoft Edge나 Google Chrome이 있어야 합니다. 시연 서버가 직접 화면 없이 띄우고, 프로필은 `W:\_demo\state\browser-profile`에 따로 둡니다(홈 폴더를 `W:\_demo\home`으로 돌려도 지장이 없습니다). 여는 페이지는 `capture.js`가 이 PC 안에서만(루프백) 내는 시연 사이트(`startSite`, `world.js` `sitePage()`의 장바구니 페이지, 실행 언어)이고, 주소창이 `http://localhost:5173/`로 보이도록 포트 5173을 씁니다. 그 포트가 쓰이고 있으면 다른 포트를 쓰고 `  !` 줄로 알립니다. 그림은 그림 스트림이 탭 폭 그대로의 화면을 보내고 페이지 제목이 들어온 뒤 1.5초를 더 기다려 찍고, 서버 탭은 모든 창에 보이므로 찍은 뒤 닫습니다(`{ browserClose: true }`). `{ browserOpen }`은 그때 화면에 고른 대화의 탭으로 엽니다(옆 패널은 탭을 대화마다 따로 보여 줍니다).
+브라우저 그림(`side-pane-browser`)에는 Google Chrome 또는 Chromium이 있어야 합니다. 시연 서버가 직접 화면 없이 띄우고, 프로필은 `W:\_demo\state\browser-profile`에 따로 둡니다(홈 폴더를 `W:\_demo\home`으로 돌려도 지장이 없습니다). 여는 페이지는 `capture.js`가 이 PC 안에서만(루프백) 내는 시연 사이트(`startSite`, `world.js` `sitePage()`의 장바구니 페이지, 실행 언어)이고, 주소창이 `http://localhost:5173/`로 보이도록 포트 5173을 씁니다. 그 포트가 쓰이고 있으면 다른 포트를 쓰고 `  !` 줄로 알립니다. 그림은 그림 스트림이 탭 폭 그대로의 화면을 보내고 페이지 제목이 들어온 뒤 1.5초를 더 기다려 찍고, 서버 탭은 모든 창에 보이므로 찍은 뒤 닫습니다(`{ browserClose: true }`). `{ browserOpen }`은 그때 화면에 고른 대화의 탭으로 엽니다(옆 패널은 탭을 대화마다 따로 보여 줍니다).
 
 ## 알아 둘 함정
 
-- 헤드리스 Edge는 창 폭이 500px보다 좁으면 500px로 그린 뒤 자릅니다. 폭은 `Emulation.setDeviceMetricsOverride`로 정합니다(`cdp.js`).
+- 헤드리스 Chrome은 창 폭이 500px보다 좁으면 500px로 그린 뒤 자릅니다. 폭은 `Emulation.setDeviceMetricsOverride`로 정합니다(`cdp.js`).
 - 최상위 창을 스크롤한 뒤 찍으면 검게 나옵니다. 페이지 안의 스크롤 영역(`#scroll` 등)을 스크롤합니다(`prep`의 `scroll`).
 - `/#c=a`에서 `/#c=b`로 가면 해시만 바뀌어 페이지가 다시 읽히지 않습니다. `cdp.js`는 매번 빈 페이지를 거쳐 엽니다.
 - 화면 언어는 서버 하나에 한 값이라, 한 시연 서버에서 두 언어를 섞어 찍을 수 없습니다. 그래서 언어마다 시연 자료를 새로 만들고 서버를 따로 띄웁니다.
@@ -156,4 +156,4 @@ npm run docs:check                       두 언어판의 구조·링크·그림
 | `lang-scan.js` | 그림의 언어 검사(찍기 전에 페이지 안에서 돎)와 그 결과가 실행 언어에서 뜻하는 것 |
 | `demo-cli.js` | 가짜 claude/codex/agy (시나리오를 실제 CLI 출력 형식으로 흉내) |
 | `demo-server.js` | 컴퓨터 이름 등을 중립값으로 바꾸고 등록부 시드를 막은 뒤 서버를 띄우는 래퍼 |
-| `cdp.js` | 헤드리스 Edge와 DevTools 프로토콜 |
+| `cdp.js` | 헤드리스 Chrome과 DevTools 프로토콜 |

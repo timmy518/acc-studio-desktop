@@ -1,6 +1,6 @@
 'use strict';
 // The side pane's 「브라우저」 tabs (web/side-browser.js) in headless Chrome: the real page and its styles, the browser's API faked
-// (the picture is a real multipart stream of one PNG frame from this script's server), no model turns, no Edge.
+// (the picture is a real multipart stream of one PNG frame from this script's server), no model turns, no Chrome.
 // Runs the page in iframes: 1366, 1000 and 390 px in Korean on a window of this PC, 1366 and 390 px as another device (view only),
 // and 1366 px in English. It checks:
 //   - the pane's menu offers 「새 브라우저 탭」; an address typed into the tab and Enter opens it (POST /api/browser/open with the
@@ -44,9 +44,9 @@ window.fetch=async(url,opts)=>{
  let data={},status=200;const body=opts&&opts.body?JSON.parse(opts.body):null;
  if(opts&&opts.method==='POST')posts.push({url,body});
  if(url==='/api/sessions')data={sessions:testConvs};
- else if(url==='/api/meta')data={folders:[],defaultCwd:'C:/work',settings:testSettings,sessions:{},local:${local},agy:true,models:{claude:[{slug:'',name:'기본'}],claudeEfforts:[],codex:[],codexLevels:[],antigravity:[]},browser:{available:${avail},name:'Edge',control:${local},remote:false}};
+ else if(url==='/api/meta')data={folders:[],defaultCwd:'C:/work',settings:testSettings,sessions:{},local:${local},agy:true,models:{claude:[{slug:'',name:'기본'}],claudeEfforts:[],codex:[],codexLevels:[],antigravity:[]},browser:{available:${avail},name:'Chrome',control:${local},remote:false}};
  else if(url.startsWith('/api/entries'))data={entries:testEntries};
- else if(url.startsWith('/api/browser/tabs'))data={available:${avail},name:'Edge',control:${local},remote:!!(testSettings.sidePane&&testSettings.sidePane.remoteBrowser),max:6,tabs:fakeTabs};
+ else if(url.startsWith('/api/browser/tabs'))data={available:${avail},name:'Chrome',control:${local},remote:!!(testSettings.sidePane&&testSettings.sidePane.remoteBrowser),max:6,tabs:fakeTabs};
  else if(url==='/api/browser/open'){if(!${local}){status=403;data={ok:false,code:'view-only',error:'보기 전용'}}else{const t={id:'b'+(fakeTabs.length+1),url:'https://example.com/',title:'',loading:true,canBack:false,canForward:false,w:800,h:600,req:body.req||'',conv:body.conv||'',sleeping:false};fakeTabs.push(t);data={ok:true,url:t.url,tab:t}}}
  else if(url==='/api/browser/close'){window.fakeTabs=fakeTabs.filter(t=>t.id!==body.tab);data={ok:true}}
  else if(url.startsWith('/api/browser/'))data={ok:true};

@@ -1,0 +1,4 @@
+{
+  "description": {"message": "선택한 Chrome 탭을 ACC Studio 대화 하나에 연결합니다. 각 동작을 실행 전에 직접 확인하세요."},
+  "action": {"message": "이 탭을 ACC Studio에 연결"}
+}

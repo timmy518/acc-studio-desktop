@@ -217,9 +217,16 @@ const terminals = require('./terminals').createTerminals({
   holdWork: why => holdWork(why), defaultCwd: () => defaultCwd(), approve: (job, card) => approvalAsk(job, card), jobRoot: j => jobRoot(j),
   note: (job, note) => broadcast('job.note', { jobId: job.id, note })
 });
-// The side pane's browser (src/server/browser-pane.js): this PC's Edge (or Chrome) without a window, shown in a 「브라우저」 tab and
-// driven from windows opened on this PC (or every signed-in device with ⚙ sidePane.remoteBrowser). Its profile is <state>/browser-profile.
+// The side pane's browser (src/server/browser-pane.js): this PC's Chrome without a window, shown in a 「브라우저」 tab and
+// driven from windows opened on this PC (or every signed-in device with ⚙ sidePane.remoteBrowser). Its profile is <state>/browser-profile-chrome.
 const browserPane = require('./browser-pane').createBrowserPane({
+  conversation: root => {
+    const c = findConversation(root);
+    if (c) return c.name || c.root;
+    // A first turn gets its root before its first entry reaches the history log.
+    for (const j of jobs.values()) if (j.status === 'running' && jobRoot(j) === root) return root;
+    return null;
+  },
   stateDir: STATE_DIR, port: PORT, tunnelPort: TUNNEL_PORT, isLocal: req => isLoopback(req), lang: () => i18n.current(), log: m => console.log(m),
   allowRemote: () => !!(sessions.settings.sidePane && sessions.settings.sidePane.remoteBrowser), broadcast: (ev, data) => broadcast(ev, data)
 });

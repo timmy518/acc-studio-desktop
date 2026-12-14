@@ -138,13 +138,13 @@ function build() {
     copy(path.join(webview2, 'lib/net462', name), name);
   copy(path.join(webview2, 'build/native/x64/WebView2Loader.dll'), 'WebView2Loader.dll');
   for (const file of ['LICENSE', 'NOTICE']) copy(path.join(root, file), file + '.txt');
-  const shared = execFileSync('git', ['ls-files','-z','--','src','web','bin','hooks'], { cwd: root, encoding: 'utf8' })
+  const shared = execFileSync('git', ['ls-files','-z','--','src','web','bin','hooks','chrome-extension'], { cwd: root, encoding: 'utf8' })
     .split('\0').filter(Boolean);
   for (const rel of [...shared, 'package.json', 'package-lock.json', 'desktop/engine.js']) {
     const src = path.join(root, rel);
     if (!fs.lstatSync(src).isFile() || /(?:^|\/)\.|\.local\.|\.private\.|\.(?:log|pem|key|db|sqlite)$/i.test(rel))
       throw Error('Unexpected file in package: ' + rel);
-    copy(src, 'server/' + rel);
+    copy(src, rel.startsWith('chrome-extension/') ? rel : 'server/' + rel);
   }
   const npm = process.env.npm_execpath || path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
   run(process.execPath, [npm, 'ci', '--ignore-scripts', '--omit=dev', '--no-audit', '--no-fund', '--no-bin-links'], path.join(app,'server'));

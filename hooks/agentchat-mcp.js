@@ -64,9 +64,9 @@ if (process.env.AGENT_CHAT_SETTINGS === '1') TOOLS.push({ name: 'settings', desc
 if (process.env.AGENT_CHAT_TERMINAL === '1') TOOLS.push({ name: 'terminal', description: '창 옆 패널의 터미널에서 명령 실행(사용자가 실시간으로 봄). 오래 걸리거나 사용자 입력(로그인·비밀번호 등)이 필요할 수 있는 명령에 쓴다. op: run(command, cwd) · read(id: 새 출력) · wait(id) · write(id, text: \\n은 Enter) · kill(id) · ask_user(id, message: 사용자가 직접 입력할 때까지 기다림) · list. 읽기 전용 턴은 read·list만, 안전은 run·write·kill마다 승인.',
   inputSchema: { type: 'object', properties: { op: { type: 'string', enum: ['run', 'read', 'wait', 'write', 'kill', 'ask_user', 'list'] }, command: { type: 'string' }, cwd: { type: 'string' }, id: { type: 'string' }, text: { type: 'string' }, message: { type: 'string' }, timeout_sec: { type: 'number' } }, required: ['op'] } });
 // The side pane's browser (live-view.js /api/agent/browser, src/server/browser-pane.js): offered with the settings tool, when this PC
-// has Edge or Chrome (the server sets AGENT_CHAT_BROWSER). The model opens and reads pages; clicking and typing stay with the user.
-if (process.env.AGENT_CHAT_BROWSER === '1') TOOLS.push({ name: 'browser', description: '사용자 옆 패널의 브라우저(이 PC의 Edge, 로그인 유지). op: open(url을 새 탭에) · read(주소·제목·보이는 글) · screenshot(PNG 파일 경로) · wait_user(message: 로그인처럼 사용자가 할 일을 알리고 「계속」까지 대기). tab: 탭 id(비우면 이 대화가 연 마지막 탭). 클릭·입력은 못 한다. 읽기 전용 턴은 read·screenshot만, 안전은 사이트마다 승인.',
-  inputSchema: { type: 'object', properties: { op: { type: 'string', enum: ['open', 'read', 'screenshot', 'wait_user'] }, url: { type: 'string' }, tab: { type: 'string' }, message: { type: 'string' } }, required: ['op'] } });
+// has Chrome or Chromium. Personal tabs require explicit selection and a separate confirmation for every action.
+if (process.env.AGENT_CHAT_BROWSER === '1') TOOLS.push({ name: 'browser', description: '옆 패널 전용 Chrome. open(url) · read(주소·제목·글) · screenshot(PNG 경로) · wait_user(message로 로그인 등 요청 후 대기). tab 생략 시 이 대화의 마지막 탭. 사용자가 확장으로 연결한 탭은 매번 승인 후 chrome_read(글·조작 ref) · chrome_click(ref) · chrome_fill(ref,text로 빈 칸 입력). ref는 같은 턴에 한 번만. 비밀값을 요구·입력하지 마라. 읽기 전용은 read·screenshot·chrome_read만, 안전은 사이트별 승인.',
+  inputSchema: { type: 'object', properties: { op: { type: 'string', enum: ['open', 'read', 'screenshot', 'wait_user', 'chrome_read', 'chrome_click', 'chrome_fill'] }, ref: { type: 'string' }, text: { type: 'string' }, url: { type: 'string' }, tab: { type: 'string' }, message: { type: 'string' } }, required: ['op'] } });
 
 // Branches for several models on one project (live-view.js /api/work-branch): offered only to turns in a tracked project folder,
 // which the server gives a key of their own (WORK_BRANCH_KEY).
@@ -167,8 +167,8 @@ async function run(name, a) {
       long ? (MAX_WAIT ? (MAX_WAIT + 30) * 1000 : 27 * 60000) : 30000); // run, write and kill may also wait for an approval card
   }
   if (name === 'browser') { // open may wait for the approval card and wait_user for the user's 「계속」; a host that cuts tool calls short says how long it waits
-    const long = a.op === 'open' || a.op === 'wait_user';
-    return call('browser', { op: a.op, url: a.url, tab: a.tab, message: a.message, max_wait: MAX_WAIT || undefined }, long ? (MAX_WAIT ? (MAX_WAIT + 30) * 1000 : 11 * 60000) : 60000);
+    const long = a.op === 'open' || a.op === 'wait_user' || String(a.op).startsWith('chrome_');
+    return call('browser', { op: a.op, ref: a.ref, text: a.text, url: a.url, tab: a.tab, message: a.message, max_wait: MAX_WAIT || undefined }, long ? (MAX_WAIT ? (MAX_WAIT + 30) * 1000 : 11 * 60000) : 60000);
   }
   if (name === 'list_conversations') return call('conversations', { query: a.query || '', limit: a.limit || 30 });
   if (name === 'conversation_status') return call('status', { conversation: a.conversation });

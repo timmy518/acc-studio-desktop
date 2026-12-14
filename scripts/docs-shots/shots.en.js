@@ -223,7 +223,7 @@ module.exports = {
   },
   'chat-panel-settings-side-pane': {
     title: '⚙ Settings · Side pane',
-    desc: 'The "Side pane" group of ⚙ Settings: "Allow terminal input from other devices" and "Allow driving the browser from other devices" (both off by default), each with its explanation. Turning one on asks once, and only a window opened on this PC can change them. The terminal row is missing when this PC has no way to start a terminal (node-pty or the Codex CLI), the browser row when it has neither Edge nor Chrome.'
+    desc: 'The "Side pane" group of ⚙ Settings: "Allow terminal input from other devices" and "Allow driving the browser from other devices" (both off by default), each with its explanation. Turning one on asks once, and only a window opened on this PC can change them. The terminal row is missing when this PC has no way to start a terminal (node-pty or the Codex CLI), the browser row when it has neither Chrome nor Chromium.'
   },
   'chat-panel-settings-commit': {
     title: '⚙ Settings · Commit credit',
@@ -256,7 +256,7 @@ module.exports = {
   },
   'chat-panel-codex': {
     title: 'Codex approvals panel',
-    desc: 'Codex approvals: "When Codex asks for approval" (Show a card in this window) with its explanation, and the "Always allowed" list (demo: one item, "Computer Use · Microsoft Edge") with "Revoke".',
+    desc: 'Codex approvals: "When Codex asks for approval" (Show a card in this window) with its explanation, and the "Always allowed" list (demo: one item, "Computer Use · Google Chrome") with "Revoke".',
     how: 'Staged: the one "always allow" item was put into the demo\'s settings file (webchat-sessions.json) beforehand'
   },
   'chat-panel-access': {
@@ -334,10 +334,25 @@ module.exports = {
     desc: 'The "Output: …" tab with the output of npm test that Codex is running in the conversation "README install guide". At its head "● Running · Command run by Codex · read only"; the screen shows the output so far (one test name per line) and takes no input. It opens from the ▤ button on that command\'s row in the turn\'s steps.',
     how: 'Staged: taken while a fake Codex run through app-server (codexRunner appserver) sends the command\'s output in pieces'
   },
+  'chrome-connect': {
+    title: 'Chrome extension · pairing', desc: 'The selected site and the pairing code field.', how: 'Real extension window with a sample site'
+  },
+  'chrome-review': {
+    title: 'Chrome extension · review', desc: 'Check the conversation and request, then allow once or deny.', how: 'Real extension window with a simulated request'
+  },
+  'side-pane-chrome-menu': {
+    title: 'Side pane · new tab menu',
+    desc: 'Under New tab in the Files menu, open a new browser tab or connect a signed-in Chrome tab.'
+  },
+  'side-pane-chrome': {
+    title: 'Side pane · connect a Chrome tab',
+    desc: 'Steps for pairing a Chrome tab with this conversation and the button to generate a one-time code.',
+    how: 'Real pairing screen before generating a code'
+  },
   'side-pane-browser': {
     title: 'Side pane · browser',
-    desc: 'A browser tab ("Files ▾ → New tab → New browser tab") with the demo project\'s dev server preview open (http://localhost:5173/, a cart page). The tab is named after the page title; on top ←, → and ⟳ and the address bar, below the page as the server\'s Edge on this PC draws it. Click, scroll and type on that picture.',
-    how: 'Real (drawn by the Edge the server started; the page is a demo page the screenshot tool serves on this PC)'
+    desc: 'A browser tab ("Files ▾ → New tab → New browser tab") with the demo project\'s dev server preview open (http://localhost:5173/, a cart page). The tab is named after the page title; on top ←, → and ⟳ and the address bar, below the page as the server\'s Chrome on this PC draws it. Click, scroll and type on that picture.',
+    how: 'Real (drawn by Chrome on this PC; the page is a demo page the screenshot tool serves on this PC)'
   },
   'side-pane-mobile': {
     title: 'Side pane · phone width',

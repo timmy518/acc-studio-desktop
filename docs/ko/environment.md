@@ -2,7 +2,7 @@
 
 [English](../en/environment.md) | **한국어**
 
-> 기준: 2026-12-10 · 1.4.0
+> 2026-12-15 기준 · 1.9.0
 
 이 문서는 ACC Studio를 만든 사람이 날마다 쓰는 구성을 그대로 적습니다. PC 한 대에서 서버와 세 CLI가 돌고, NAS는 프로그램 사본·대화 기록·자료와 추가 백업을 맡습니다. 다른 문서에 나오는 측정값(백업 시간·크기 등)은 모두 이 PC 기준입니다.
 
@@ -107,7 +107,7 @@ flowchart LR
 | Python | 3.14.2 |
 | Tailscale | 1.104.5 |
 
-옆 패널의 터미널 탭은 `node-pty`가 설치되어 있지 않아 Codex CLI의 `codex app-server`로 돌고, 브라우저 탭은 이 PC의 Microsoft Edge를 씁니다([옆 패널](side-pane.md)).
+옆 패널의 터미널 탭은 `node-pty`가 설치되어 있지 않아 Codex CLI의 `codex app-server`로 돌고, 브라우저 탭은 이 PC의 Google Chrome을 씁니다([옆 패널](side-pane.md)).
 
 jj와 Dolt는 PATH에 없지만 서버가 사용자 설치 폴더(WinGet 패키지 폴더 등)를 따로 찾아 씁니다. 위 버전은 서버의 도구 탐지 코드(`src/studio/ops/studio-bins.js`)로 읽은 값입니다.
 

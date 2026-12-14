@@ -20,7 +20,7 @@ const CHECKED_MODULES = Object.freeze([
   'shared-log.js', 'turn-files.js', 'conversation-helpers.js', 'conversation-batches.js',
   'context-continuation.js', 'auto-review.js', 'model-catalog.js', 'codex-models.js',
   'open-session.js', 'work-branch.js', 'restart-guard.js', 'model-choices.js',
-  'server-timers.js', 'live-reload.js',
+  'server-timers.js', 'live-reload.js', 'chrome-tab.js',
 ]);
 
 function loopIsAlive() {

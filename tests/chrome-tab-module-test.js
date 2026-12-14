@@ -1,0 +1,107 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { once } = require('node:events');
+const { setTimeout: delay } = require('node:timers/promises');
+const { randomUUID } = require('node:crypto');
+const { WebSocket } = require('ws');
+const { createChromeTabs } = require('../src/server/chrome-tab');
+const { findBrowser } = require('../src/server/browser-pane');
+const manifest = require('../chrome-extension/manifest.json');
+
+const origin = 'chrome-extension://' + 'b'.repeat(32);
+const conv = 'first';
+const ctx = { root: conv, running: () => true };
+const user = { agent: 'codex' };
+async function setup(t, opts) {
+  const service = createChromeTabs({ conversation: id => id === conv && 'Demo', ...opts });
+  t.after(() => service.close());
+  const open = () => service.route('chrome-pair', { conv });
+  const status = () => service.route('chrome-status', { conv });
+  const invite = await open();
+  const [, port, token] = invite.code.split(':');
+  const connect = (source = origin) => new WebSocket('ws://127.0.0.1:' + port + '/tab', { origin: source });
+  const pair = async (patch = {}) => {
+    const ws = connect();
+    await once(ws, 'open');
+    ws.send(JSON.stringify({ type: 'hello', origin: 'https://example.com', token, ...patch }));
+    return ws;
+  };
+  return { service, invite, open, status, connect, pair };
+}
+const receive = async ws => JSON.parse((await once(ws, 'message', { signal: AbortSignal.timeout(3000) }))[0]);
+
+test('Chrome is selected explicitly, the extension has no standing site or cookie access', () => {
+  assert.equal(findBrowser({ AGENTCHAT_BROWSER: 'off' }), null);
+  assert.equal(findBrowser({ AGENTCHAT_BROWSER_BIN: 'nonexistent-browser-for-test' }), null);
+  assert.notEqual(findBrowser({})?.name, 'Edge');
+  assert.equal(manifest.manifest_version, 3);
+  assert.deepEqual(manifest.permissions, ['activeTab', 'scripting']);
+  assert.match(manifest.content_security_policy.extension_pages, /connect-src ws:\/\/127\.0\.0\.1:\*;/);
+  for (const key of ['host_permissions', 'content_scripts', 'externally_connectable','web_accessible_resources']) assert(!(key in manifest));
+});
+test('single-use invites reject ordinary web pages, invalid codes and private origins', async t => {
+  const { service, open, pair, status, invite, connect } = await setup(t);
+  assert.equal((await status()).code, undefined);
+  assert.equal((await service.route('chrome-status', { conv: 'other' })).state, 'idle');
+  await assert.rejects(open());
+  await once(connect('https://example.com'), 'error');
+  for (const patch of [{ token: 'invalid' }, { origin: 'http://example.com' }, { origin: 'https://127.0.0.1' },
+    { origin: 'https://machine.local' }, { origin: 'https://example.com/private' }]) {
+    await once(await pair(patch), 'close');
+    assert.equal((await status()).state, 'waiting');
+  }
+  const ws = await pair();
+  assert.equal((await receive(ws)).type, 'paired');
+  await once(connect(), 'error');
+  const state = await status();
+  assert.equal(state.state, 'connected');
+  assert.equal(state.origin, 'https://example.com');
+  assert.equal((await service.route('chrome-close', { conv, id: 'stale' })).state, 'connected');
+  assert.equal((await service.route('chrome-close', { conv, id: invite.id })).state, 'idle');
+});
+test('expired and replaced connections cannot accept old invitations', async t => {
+  const { service, status, open, invite } = await setup(t, { ttl: 90 });
+  await delay(140);
+  assert.equal((await status()).state, 'idle');
+  const second = await open();
+  assert.notEqual(second.code, invite.code);
+  assert.equal((await service.route('chrome-close', { conv, id: invite.id })).id, second.id);
+});
+test('only approved controls from this conversation and turn are valid, and only once', async t => {
+  const { service, pair } = await setup(t);
+  const ws = await pair();
+  await receive(ws);
+  const tool = (b, extra = {}, me = user) => service.tool(me, b, { ...ctx, ...extra });
+  const read = { op: 'chrome_read' };
+  assert((await tool(read, { root: 'other' })).error);
+  const pending = tool(read);
+  const task = await receive(ws);
+  assert((await tool(read)).error);
+  const ref = randomUUID();
+  ws.send(JSON.stringify({ type: 'result', id: randomUUID(), text: 'stale', controls: [] }));
+  ws.send(JSON.stringify({ type: 'result', id: task.id, text: 'OK', controls: [{ ref, label: 'Next', action: 'click', other: 'ignored' }] }));
+  const result = await pending;
+  assert.equal(result.text, 'OK');
+  assert.equal(result.controls[0].other, undefined);
+  const click = { op: 'chrome_click', ref };
+  assert((await tool(click, { readOnly: true })).error);
+  assert((await tool(click, {}, { agent: 'codex' })).error);
+  assert((await tool({ op: 'chrome_fill', ref, text: 'x' })).error);
+  const action = tool(click);
+  const { id } = await receive(ws);
+  ws.send(JSON.stringify({ type: 'error', id }));
+  assert((await action).error);
+  assert((await tool(click)).error);
+  const latest = tool(read);
+  await receive(ws);
+  ws.close();
+  assert((await latest).error);
+});
+test('a connected tab expires even if the extension window stays open', async t => {
+  const { status, pair } = await setup(t, { lifetime: 150 });
+  const ws = await pair();
+  await receive(ws);
+  await once(ws, 'close', { signal: AbortSignal.timeout(3000) });
+  assert.equal((await status()).state, 'idle');
+});

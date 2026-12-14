@@ -70,7 +70,11 @@ Choose **Standalone** and click **Start server**. The app creates the data folde
 
 Switching the desktop language keeps the ports and checkbox choices on screen. If a connection fails, correct the port and try again. Changing the language alone cannot save the failed port or connection type, or turn automatic reconnection back on.
 
-The build includes Node.js 24, jj, Dolt and node-pty for Windows. The dedicated server can open a terminal in the side pane without extra setup. Connections to existing servers use their terminal providers. Browser tabs require Edge or Chrome. WebView2 hosts the app window separately from the browser in the side pane.
+The build includes Node.js 24, jj, Dolt and node-pty for Windows. The dedicated server can open a terminal in the side pane without extra setup. Connections to existing servers use their terminal providers. Browser tabs require Chrome or Chromium. WebView2 hosts the app window separately from the browser in the side pane.
+
+### Use the Chrome extension
+
+Starting with 0.3.0, the setup EXE, MSI and ZIP include **ACC Studio for Chrome**. Load `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension` in Chrome once, or use the folder beside `ACC Studio.exe` in the ZIP. If you already use the web edition’s extension, keep that copy. Standalone includes server 1.9.0. Update existing servers to 1.9.0 or later. For remote connections, pair in a local window on the server PC and approve in Chrome there. [Connection steps](side-pane.md#connect-a-chrome-tab)
 
 Install the CLIs you want on the **server PC** and sign in using your subscriptions. Choose **＋ New conversation**, select a model and send your first message. See [setup](../../README.md) and [lead mode](lead-mode.md).
 

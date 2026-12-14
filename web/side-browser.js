@@ -1,11 +1,11 @@
 'use strict';
-/* The side pane's 「브라우저」 tabs (a kind of web/side-pane.js). The server runs this PC's Edge without a window
+/* The side pane's 「브라우저」 tabs (a kind of web/side-pane.js). The server runs this PC's Chrome without a window
    (src/server/browser-pane.js); a tab here shows its picture and hands clicks, the wheel, keys, pasted text and finished Korean
    syllables back to it. The tabs live in the server: every window shows the same ones, a reload finds them again, and a tab the
    model opened (agentchat `browser`) appears here by itself.
    - Picture: an <img> on GET /api/browser/stream?tab= (JPEG frames). It is open only while the tab is visible and the window is
      not hidden, so a tab nobody looks at costs nothing.
-   - Size: the page in Edge is as big as the tab (ResizeObserver -> POST /api/browser/resize), so the picture is never scaled down.
+   - Size: the page in Chrome is as big as the tab (ResizeObserver -> POST /api/browser/resize), so the picture is never scaled down.
    - Input goes through a hidden textarea that holds the focus: a key down with text, IME composition only when it ends
      (Input.insertText), paste as text, Ctrl+C / Ctrl+X copy the page's selection into this window's clipboard.
    - Control: windows opened on this PC, or every device when ⚙ 「옆 패널 → 다른 기기에서 브라우저 조작 허용」 is on; elsewhere the
@@ -37,6 +37,7 @@
     settingRow();
     if (!j.available) return;
     register();
+    if (j.chrome && !st.chromeRegistered) registerChrome();
     mirror(j.tabs || []);
     for (const t of SidePane.tabs()) if (t.type === 'browser') paintControl(t);
   }
@@ -72,8 +73,98 @@
       localOnly: !remoteOk(),
       mount, show: start, hide: stop, unmount,
       update() { /* the same tab again: nothing to change */ },
-      newTab: { label: T('새 브라우저 탭'), hint: T('이 PC의 {0}로 웹 페이지를 엽니다', (st.info && st.info.name) || 'Edge'), args: () => ({ id: 'new-' + Date.now().toString(36) + (++st.seq) }) }
+      newTab: { label: T('새 브라우저 탭'), hint: T('이 PC의 {0} 브라우저로 웹 페이지를 엽니다', (st.info && st.info.name) || 'Chrome'), args: () => ({ id: 'new-' + Date.now().toString(36) + (++st.seq) }) }
     });
+  }
+  function registerChrome() {
+    st.chromeRegistered = true;
+    SidePane.register({
+      type: 'chrome', icon: '◉', key: () => 'chrome', localOnly: true,
+      title: () => T('Chrome 탭 연결'),
+      newTab: { label: T('Chrome 탭 연결'), hint: T('로그인한 Chrome 탭 하나를 이 대화에 연결합니다') },
+      mount: chromePanel,
+      show(_host, tab) { tab.data.refresh?.(); },
+      unmount(_host, tab) { tab.data.dispose?.(); }
+    });
+  }
+  function chromePanel(host, tab) {
+    const box = el('section', 'sb-chrome');
+    host.append(box);
+    if (!tab.conv || tab.conv === '*') {
+      box.append(el('p', '', T('먼저 대화를 선택하세요.')));
+      return;
+    }
+    const intro = el('p', '', T('이 대화의 모델이 선택한 탭의 글을 읽거나 버튼을 누르거나 빈 칸에 입력할 때마다 확장 창에서 직접 허용합니다.'));
+    const steps = el('ol');
+    steps.append(el('li', '', T('chrome://extensions에서 개발자 모드를 켜고 압축해제된 확장 프로그램 로드로 chrome-extension 폴더를 선택하세요.')),
+      el('li', '', T('연결할 HTTPS 탭에서 ACC Studio for Chrome 아이콘을 누르세요.')),
+      el('li', '', T('아래에서 코드를 발급하고 확장 창에만 붙여 넣은 뒤 연결하세요.')));
+    const status = el('strong'), origin = el('div', 'sb-chrome-site');
+    status.setAttribute('role', 'status');
+    const field = el('input', 'sb-url');
+    field.readOnly = true; field.autocomplete = 'off'; field.spellcheck = false;
+    field.setAttribute('aria-label', T('일회용 연결 코드'));
+    field.onclick = () => field.select();
+    const create = button('sm sb-go', T('연결 코드 발급'));
+    const copy = button('sm sb-go', T('코드 복사'));
+    const stop = button('sm', T('연결 끊기'));
+    const actions = el('div', 'sb-chrome-actions');
+    actions.append(create, copy, stop);
+    const info = el('p', 'sb-chrome-info');
+    box.append(el('small', '', 'ACC STUDIO  /  CHROME'), el('h2', '', T('Chrome 탭 연결')), intro, steps, status, origin, field, actions, info);
+    let current = '', disposed = false, busy = false, timer, queued;
+    function paint(data) {
+      const waiting = data.state === 'waiting', paired = data.state === 'connected';
+      if (data.id !== current || !waiting) field.value = '';
+      if (data.code) field.value = data.code;
+      current = data.id || '';
+      create.hidden = !!current;
+      copy.hidden = field.hidden = !field.value;
+      stop.hidden = !current;
+      origin.textContent = data.origin || '';
+      status.textContent = paired ? (data.pending ? T('확장 창에서 확인을 기다립니다') : T('연결됨')) : waiting ? T('코드 입력 대기 중') : T('연결 전');
+      info.textContent = paired ? T('확장 창과 탭을 열어 두세요. 주소가 바뀌거나 1시간이 지나면 연결이 끝납니다.') :
+        waiting && !field.value ? T('이전에 발급한 코드가 없으면 연결을 끊고 다시 발급하세요.') :
+        T('코드는 5분 동안 한 번만 쓸 수 있습니다. 대화에 보내지 마세요.');
+    }
+    async function update(op = 'chrome-status') {
+      if (disposed) return;
+      if (busy) {
+        if (op !== 'chrome-status') queued = { op, id: current };
+        return;
+      }
+      clearTimeout(timer);
+      busy = true;
+      if (op !== 'chrome-status') create.disabled = stop.disabled = true;
+      const r = await post(op, { conv: tab.conv, id: current });
+      busy = false;
+      if (disposed) {
+        if (r.code && r.id && op === 'chrome-pair') post('chrome-close', { conv: tab.conv, id: r.id });
+        return;
+      }
+      create.disabled = stop.disabled = false;
+      if (r.ok) paint(r);
+      else status.textContent = r.error || T('서버에 연결하지 못했습니다.');
+      const action = queued;
+      queued = null;
+      if (action && action.id === current && r.ok) return update(action.op);
+      timer = setTimeout(() => { if (tab.visible()) update(); }, 2000);
+    }
+    create.onclick = () => update('chrome-pair');
+    stop.onclick = () => update('chrome-close');
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(field.value); say(T('코드를 복사했습니다.')); }
+      catch { field.select(); say(T('선택한 코드를 직접 복사하세요.')); }
+    };
+    tab.data.refresh = () => update();
+    tab.data.dispose = () => {
+      disposed = true;
+      clearTimeout(timer);
+      field.value = '';
+      if (current) post('chrome-close', { conv: tab.conv, id: current });
+    };
+    paint({});
+    update();
   }
   function mount(host, tab) {
     const d = tab.data;
@@ -175,7 +266,7 @@
   function paintHint(tab) {
     const d = tab.data, s = d.state || {};
     let text = '';
-    if (!d.sid && !s.url) text = control() ? T('위의 칸에 주소를 넣으세요. 이 PC의 {0}로 열리고, 로그인은 이 브라우저에 남습니다.', (st.info && st.info.name) || 'Edge') : T('아직 연 페이지가 없습니다.');
+    if (!d.sid && !s.url) text = control() ? T('위의 칸에 주소를 넣으세요. 이 PC의 {0} 브라우저로 열리고, 로그인은 이 브라우저에 남습니다.', (st.info && st.info.name) || 'Chrome') : T('아직 연 페이지가 없습니다.');
     else if (s.crashed) text = T('페이지가 멈췄습니다. ⟳로 다시 불러오세요.');
     else if (s.sleeping && !d.drawn) text = T('브라우저를 깨우는 중…');
     else if (!d.drawn && d.streaming) text = T('화면을 불러오는 중…');

@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { version } = require('../../desktop/release.json');
+const root = path.resolve(__dirname, '../..');
 const out = path.resolve(__dirname, '../../desktop/out');
 const built = path.join(out, 'ACC Studio');
 const name = 'ACC-Studio-Desktop-' + version + '-win-x64';
@@ -39,8 +40,13 @@ function main() {
   const expected = manifest(built);
   for (const rel of ['ACC Studio.exe', 'WebView2Loader.dll', 'server/node.exe', 'server/desktop/engine.js',
     'server/tools/bin/jj.exe', 'server/tools/bin/dolt.exe', 'server/node_modules/node-pty/prebuilds/win32-x64/conpty.node',
-    'server/bin/server.js', 'server/hooks/agentchat-mcp.js', 'LICENSE.txt', 'NOTICE.txt'])
+    'chrome-extension/manifest.json', 'chrome-extension/panel.html', 'chrome-extension/worker.js',
+    'server/src/server/chrome-tab.js', 'server/node_modules/ws/package.json', 'server/bin/server.js', 'server/hooks/agentchat-mcp.js', 'LICENSE.txt', 'NOTICE.txt'])
     assert.ok(expected[path.normalize(rel)], rel);
+  for (const file of fs.readdirSync(path.join(root, 'chrome-extension'), { recursive: true })) {
+    const source = path.join(root, 'chrome-extension', file);
+    if (fs.statSync(source).isFile()) assert.equal(sha(path.join(built, 'chrome-extension', file)), sha(source), file);
+  }
   assert.equal(require(path.join(built, 'server/package.json')).version, require('../../package.json').version);
   const sums = fs.readFileSync(path.join(out, 'SHA256SUMS.txt'), 'utf8').trim().split(/\r?\n/);
   for (const suffix of ['-Setup.exe', '.msi', '.zip']) {

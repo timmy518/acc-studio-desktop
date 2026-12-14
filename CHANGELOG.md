@@ -4,6 +4,10 @@
 
 The server version is in `package.json` and the Windows app version is in `desktop/release.json`. The newest changes appear first.
 
+## Desktop 0.3.0 / ACC Studio 1.9.0 — 2026-12-15
+
+Browser tabs use Chrome first and no longer launch Edge automatically. [ACC Studio for Chrome](docs/en/side-pane.md#connect-a-chrome-tab) pairs one signed-in tab with a conversation. Review each read, click or text entry in the extension window.
+
 ## Separate desktop repository — 2026-12-15
 
 Windows development and builds moved to `main` in [acc-studio-desktop](https://github.com/timmy518/acc-studio-desktop), preserving the history of `desktop-version`. If you already have 0.2.0 installed, you can keep using it. [Get the installer](docs/en/desktop.md)

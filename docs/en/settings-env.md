@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/settings-env.md)
 
-> As of 2026-12-14 · v1.8.1
+> As of 2026-12-15 · v1.9.0
 
 This document gathers the settings that are not on any screen: the commands and arguments that start the server, every environment variable the code reads, and where the configuration and state files the program creates and reads are kept. Settings you change on screen are in [settings.md](settings.md).
 
@@ -303,7 +303,7 @@ Values for the terminal and browser tabs of the [side pane](side-pane.md). The s
 | `AGENT_CHAT_TERM_MAX` | 8 | How many terminals (your shells and models' commands together) may run at once | Server | None |
 | `AGENT_CHAT_TERM_BUFFER` | 262144 | Recent output kept per terminal (characters) | Server | None |
 | `AGENTCHAT_BROWSER` | None (on) | `off`, `0`, `false` or `no` turns off browser tabs and the models' `browser` tool | Server | When this turns it off, `AGENTCHAT_BROWSER_BIN` is ignored |
-| `AGENTCHAT_BROWSER_BIN` | None (found automatically) | The browser program to use (Edge, Chrome, Chromium). If set to a file that does not exist, the feature is off. Unset: Edge's usual install places are tried, then Chrome's | Server | None |
+| `AGENTCHAT_BROWSER_BIN` | None (found automatically) | The browser program to use (Chrome, Chromium or an explicit override). If set to a file that does not exist, the feature is off. By default ACC Studio looks for Chrome, then Chromium on supported platforms | Server | None |
 | `AGENTCHAT_BROWSER_MAX_TABS` | 6 | How many browser tabs may be open | Server | None |
 | `AGENTCHAT_BROWSER_FPS` | 25 | At most how many pictures a second are sent (2 to 60) | Server | None |
 | `AGENTCHAT_BROWSER_QUALITY` | 60 | JPEG quality of the pictures (20 to 95) | Server | None |
@@ -332,7 +332,7 @@ The server sets these when it starts a model CLI and the MCP servers and hooks i
 | `AGENTS_HANDOFF_SKIP` | `1` | Hooks | Stops recording for helper calls such as titles, summaries and limit checks, and for worker runs |
 | `AGENT_CHAT_SETTINGS` | `1` | MCP | Shows the `settings` tool to the model (only in turns the user sent) |
 | `AGENT_CHAT_TERMINAL` | `1` | MCP | Shows the `terminal` tool to the model (in the same turns as `settings`, only when this PC can start a terminal) |
-| `AGENT_CHAT_BROWSER` | `1` | MCP | Shows the `browser` tool to the model (in the same turns as `settings`, only when this PC has Edge or Chrome) |
+| `AGENT_CHAT_BROWSER` | `1` | MCP | Shows the `browser` tool to the model (in the same turns as `settings`, only when this PC has Chrome or Chromium) |
 | `AGENT_CHAT_TURN_CONTEXT` | `1` | MCP | Shows the `turn_context` tool |
 | `WORK_CONTEXT_INDEX` | `1` | MCP | Shows the `context_index` tool in folders with the work record on |
 | `WORK_BRANCH_KEY` | Random key | MCP | Opens the `work_branch` tool and is attached to server requests |
@@ -416,7 +416,7 @@ Folder names are for `npm start`. For the locations in other ways of running, se
 | `records-migration-report.md` | Result of the past work record correction | Included |
 | `turn-context.sqlite`, `projects.sqlite` | Turn context and project stores created only when the work record feature is off | Excluded (automatic backup is off then too) |
 | `isolated-imports/` | Empty session folders used instead when `WORK_ISOLATE_IMPORTS=1` | Excluded |
-| `browser-profile/` | The side pane browser's own profile (sign-ins, cookies), used by the Edge or Chrome the server starts | Excluded |
+| `browser-profile-chrome/` | Dedicated Chrome profile for side pane tabs. ACC Studio keeps the old `browser-profile/` directory and does not import Edge sign-ins | Excluded |
 
 The "Backup" column says whether automatic backup includes the file as a conversation record. The rule in the code: it takes the `.json`, `.jsonl`, `.md` and `.txt` files directly under the state folder plus `steps/`, and leaves out files named `webchat-logins.json`, `login-auth.json`, `secrets.enc.json`, `master.key`, `webchat-token.txt`, `password.txt` and `비밀번호.txt` (its name up to 1.3.0). From the record folder it takes `handoff.jsonl`, `uploads/`, `digests/` and `imported/` (not `turn-files.jsonl`, `skipped.log` or `helper/`). The work record DB is included separately. For details, see [backup.md](backup.md).
 

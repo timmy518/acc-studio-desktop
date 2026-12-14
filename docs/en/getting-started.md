@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/getting-started.md)
 
-> As of 2026-12-11 · v1.6.1
+> As of 2026-12-15 · v1.9.0
 
 Follow this document from the top and you will get the program, send your first message and look at the work record. It also states plainly what a first-time user has to set up by hand (hook registration) and what you change only if you need to (the default working folder, pre-loading a project list). It then covers the four ways to run the server, connecting from other devices, updating and removing.
 
@@ -72,7 +72,7 @@ They are found and used automatically when installed. Conversations work without
 | `python` | Calculation commands in model work |
 | `tailscale` | Showing Tailscale devices on the cluster screen |
 | `node-pty` (npm package) | Terminal tabs of the [side pane](side-pane.md#what-runs-it). An optional install not listed in `package.json`: run `npm install node-pty` in the program folder, then restart the server. Without it, terminals run through `codex app-server` when the Codex CLI is installed (no model call, no limit used); with neither, terminal tabs do not appear |
-| Microsoft Edge or Google Chrome | Browser tabs of the [side pane](side-pane.md#what-runs-it-browser) and the models' `browser` tool. Edge is looked for first, then Chrome. Windows usually comes with Edge |
+| Google Chrome or Chromium | Browser tabs of the [side pane](side-pane.md#what-runs-it-browser) and the models' `browser` tool. Install Chrome on the server computer. Automatic detection no longer selects Edge |
 
 The server looks first in the program folder's `tools\bin`, where `npm ci` installs, then on PATH and in common per-user install folders on Windows (`%USERPROFILE%\.local\bin`, `%APPDATA%\npm`, `%LOCALAPPDATA%\Microsoft\WinGet\Links` and the WinGet package folders, `%LOCALAPPDATA%\Programs\dolt`, `C:\Program Files\Git\cmd`, `C:\Program Files\GitHub CLI`, `C:\Program Files\Tailscale` and others). If a tool is somewhere else, put its full path in the environment variable `STUDIO_BIN_<name>` (for example `STUDIO_BIN_JJ`). You can see what the server found on the **Tools ▾** → **Multi-device cluster · NAS · projects** screen (`/cluster`).
 
@@ -84,7 +84,7 @@ cd acc-studio-desktop
 npm ci
 ```
 
-`npm ci` installs three pure JavaScript packages (`acorn`, `mysql2`, `pg`; nothing is compiled natively) and, at its end, the work record's optional tools jj and Dolt.
+`npm ci` installs the runtime packages `acorn`, `mysql2`, `pg` and `ws`, plus `playwright-core` for tests and, at its end, the work record's optional tools jj and Dolt.
 
 ### jj and Dolt installed together
 

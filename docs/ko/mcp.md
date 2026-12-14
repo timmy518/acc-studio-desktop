@@ -2,7 +2,7 @@
 
 [English](../en/mcp.md) | **한국어**
 
-> 기준: 2026-12-11 · 1.6.1
+> 2026-12-15 기준 · 1.9.0
 
 이 프로그램에는 MCP 서버가 세 개 있습니다. `agentchat-mcp.js`는 모델에게 대화 도구를 주고, `approval-mcp.js`는 Claude의 승인 요청을 화면 카드로 옮깁니다. `claude-mcp.js`는 창 밖에서 Codex 같은 다른 프로그램이 Claude Code를 부를 때 씁니다. 이 문서는 세 서버가 무엇이고, 창이 턴마다 각 CLI에 어떻게 붙이는지 설명합니다. 사용자가 각 CLI에 등록해 둔 자기 MCP 서버가 창의 턴에서 어떻게 되는지도 다룹니다.
 
@@ -40,7 +40,7 @@
 | `AGENT_CHAT_MAX_WAIT` | agentchat | 기다리는 도구의 최대 대기(초). Antigravity 턴에 150이 붙습니다 |
 | `AGENT_CHAT_SETTINGS` | agentchat | `1`이면 `settings` 도구를 켭니다 |
 | `AGENT_CHAT_TERMINAL` | agentchat | `1`이면 `terminal` 도구를 켭니다. 서버는 `settings`를 주는 턴 가운데 이 PC에 터미널을 띄울 방법(node-pty나 Codex CLI)이 있을 때만 넘깁니다 |
-| `AGENT_CHAT_BROWSER` | agentchat | `1`이면 `browser` 도구를 켭니다. 서버는 `settings`를 주는 턴 가운데 이 PC에 Edge나 Chrome이 있을 때만 넘깁니다 |
+| `AGENT_CHAT_BROWSER` | agentchat | `1`이면 `browser` 도구를 켭니다. 서버는 `settings`를 주는 턴 가운데 이 PC에 Chrome 또는 Chromium이 있을 때만 넘깁니다 |
 | `AGENT_CHAT_TURN_CONTEXT` | agentchat | `1`이면 `turn_context` 도구를 켭니다 |
 | `WORK_BRANCH_KEY` | agentchat | 있으면 `work_branch` 도구를 켭니다. 그 턴만의 열쇠입니다 |
 | `WORK_CONTEXT_INDEX` | agentchat | `1`이면 `context_index` 도구를 켭니다 |

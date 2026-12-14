@@ -1,0 +1,4 @@
+{
+  "description": {"message": "Connect the Chrome tab you choose to one ACC Studio conversation. Review every action before it runs."},
+  "action": {"message": "Connect this tab to ACC Studio"}
+}

@@ -4,6 +4,10 @@
 
 서버 버전은 `package.json`에, Windows 프로그램 버전은 `desktop/release.json`에 기록합니다. 아래는 최신 변경 순입니다.
 
+## Desktop 0.3.0 / ACC Studio 1.9.0 — 2026-12-15
+
+일반 브라우저 탭은 Chrome을 우선 사용하고 Edge를 자동으로 열지 않습니다. [ACC Studio for Chrome](docs/ko/side-pane.md#chrome-탭-연결)으로 로그인한 탭 하나를 대화에 연결할 수 있습니다. 모델의 읽기, 클릭, 빈 입력란 채우기를 확장 창에서 한 번씩 확인합니다.
+
 ## 데스크톱 저장소 분리 — 2026-12-15
 
 Windows 앱의 개발과 빌드를 [acc-studio-desktop](https://github.com/timmy518/acc-studio-desktop)의 `main`으로 옮겼습니다. 이전 `desktop-version`의 커밋 이력을 유지했습니다. 0.2.0을 이미 설치했다면 다시 설치할 필요가 없습니다. [설치 파일 받기](docs/ko/desktop.md)

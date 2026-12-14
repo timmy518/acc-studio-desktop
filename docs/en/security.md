@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/security.md)
 
-> As of 2026-12-11 · v1.6.1
+> As of 2026-12-15 · v1.9.0
 
 A window opened on this PC opens without signing in; other devices must sign in with a password. This document covers the sign-in cookie and the failure lock, the two password methods and how to change the password, what `--lan`, `--proxy` and `--tunnel-port` mean and what to watch out for, the secret vault that holds operational secrets, and the files you must not commit along with the check to run before pushing. The routes for reaching the window from a phone or from outside (same network, Tailscale, Funnel, NAS reverse proxy) are in [remote-access.md](remote-access.md).
 
@@ -243,7 +243,7 @@ The side pane on the right of the chat window opens file links in an answer and 
 
 ## Side pane terminal and browser
 
-The side pane's terminal tabs run a shell on this PC, and its browser tabs run this PC's Edge without a window ([Side pane](side-pane.md#terminal-tabs)). Both act on this PC directly, so viewing and control are handled apart.
+The side pane's terminal tabs run a shell on this PC, and its browser tabs run this PC's Chrome without a window ([Side pane](side-pane.md#terminal-tabs)). Both act on this PC directly, so viewing and control are handled apart.
 
 **Terminal.**
 
@@ -256,11 +256,12 @@ The side pane's terminal tabs run a shell on this PC, and its browser tabs run t
 
 **Browser.**
 
-- The browser uses its own profile (`<state folder>/browser-profile`). Sign-ins and cookies made there stay, so whoever can control this browser uses those sign-ins as they are. The profile is inside the state folder, so the side pane's file view cannot open it, and it is kept out of the work record and the backups.
+- The browser uses its own profile (`<state folder>/browser-profile-chrome`). Sign-ins and cookies made there stay, so whoever can control this browser uses those sign-ins as they are. The profile is inside the state folder, so the side pane's file view cannot open it, and it is kept out of the work record and the backups.
 - It is driven through a pipe with no debugging port open. No other program on this PC can attach to it.
 - **Address limits.** Only `http` and `https` open. Other schemes such as `file:` are refused because they could step around the side pane file view's limits. This server's own address (its server and tunnel ports on any of this PC's names) is refused too: the browser runs on this PC, so the server would let it in without a password. The check covers the address bar, redirects, frames, popups and requests from page scripts.
 - Downloads are refused, file choosers are not opened, and sound is muted.
 - The picture stream (`GET /api/browser/stream`, `/api/browser/frame`) and the tab list go only to signed-in devices. Requests from another site are refused, GET included.
+- **Chrome extension** pairing is local to the server computer. Allowing remote browser control does not grant pairing management. A code belongs to one conversation. The extension window connects to a temporary loopback port and has no cookie or password access permission. Review every model request in the extension window. [Pairing instructions](side-pane.md#connect-a-chrome-tab)
 - Control (`POST /api/browser/*`: going to an address, clicks and keys, opening and closing tabs, answering the page's questions, **Continue**) is accepted only with the `X-Agent-Chat: 1` header and from this PC. With ⚙ **Side pane → Allow driving the browser from other devices** (`sidePane.remoteBrowser`, off by default) on, every signed-in device controls it. This switch too is turned on only in a window on this PC, and a model changing it is asked for approval even under Auto (not under Bypass).
 
 **Models.** The models' `terminal` and `browser` tools are attached only to turns you sent yourself, and depending on the permission they are blocked or go through an approval card ([permissions.md](permissions.md)). Still, as in "Model turns running on the same PC" below, a turn that runs commands without asking (Bypass, or what a program's review lets through under Auto) can run commands on this PC without these tools.

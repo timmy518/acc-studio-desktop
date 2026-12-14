@@ -1,11 +1,11 @@
 'use strict';
 /* The side pane's browser: what a 「브라우저」 tab of web/side-browser.js shows and drives.
 
-   Most sites refuse to be put in an iframe, so the server runs this PC's Edge (Chrome when there is no Edge) without a window,
+   Most sites refuse to be put in an iframe, so the server runs this PC's Chrome without a window,
    sends its picture to the tab and hands the tab's clicks and keys back to it. The browser is driven over the DevTools protocol
    through a pipe (--remote-debugging-pipe): no debugging port is opened, so no other program on this PC can take it over, and
    when this server ends in any way the pipe closes and the browser ends with it. It has a profile of its own under the state
-   folder (<state>/browser-profile), so sign-ins stay; the state folder is never opened by the side pane's file reader, kept out of
+   folder (<state>/browser-profile-chrome for Chrome), so sign-ins stay; the state folder is never opened by the side pane's file reader, kept out of
    the work record (AUTO_EXCLUDES) and out of the backups (they take named files and folders of it only).
 
    Routes (live-view.js hands them here after the sign-in check):
@@ -63,12 +63,11 @@ function findBrowser(env = process.env) {
   const list = [];
   if (process.platform === 'win32') {
     const pf86 = env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', pf = env.ProgramFiles || 'C:\\Program Files', la = env.LOCALAPPDATA || '';
-    for (const base of [pf86, pf, la].filter(Boolean)) list.push(path.join(base, 'Microsoft', 'Edge', 'Application', 'msedge.exe'));
     for (const base of [pf, pf86, la].filter(Boolean)) list.push(path.join(base, 'Google', 'Chrome', 'Application', 'chrome.exe'));
   } else if (process.platform === 'darwin') {
-    list.push('/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium');
+    list.push('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium');
   } else {
-    list.push('/usr/bin/microsoft-edge', '/usr/bin/microsoft-edge-stable', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/snap/bin/chromium');
+    list.push('/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/snap/bin/chromium');
   }
   const hit = list.find(p => { try { return fs.statSync(p).isFile(); } catch { return false; } });
   return hit ? named(hit) : null;
@@ -121,8 +120,9 @@ function createBrowserPane(o) {
   const SLEEP_MS = Number(env.AGENTCHAT_BROWSER_SLEEP_MS) || 30 * 60000;
   const QUALITY = Math.min(95, Math.max(20, Number(env.AGENTCHAT_BROWSER_QUALITY) || 60));
   const FRAME_MS = Math.round(1000 / Math.min(60, Math.max(2, Number(env.AGENTCHAT_BROWSER_FPS) || 25))); // at most 25 frames a second
-  const profile = path.join(o.stateDir, 'browser-profile');
-  const pidFile = path.join(o.stateDir, 'browser-profile.pid');
+  const profile = path.join(o.stateDir, found?.name === 'Chrome' ? 'browser-profile-chrome' : 'browser-profile');
+  const pidFile = profile + '.pid';
+  const chrome = require('./chrome-tab').createChromeTabs({ conversation: o.conversation, max: MAX_TABS });
   const ownPorts = () => [o.port, o.tunnelPort].map(Number).filter(Boolean);
   const log = o.log || (() => {});
   const broadcast = (ev, data) => { try { o.broadcast(ev, data); } catch { /* no window */ } };
@@ -164,7 +164,7 @@ function createBrowserPane(o) {
     try { fs.unlinkSync(pidFile); } catch { /* gone */ }
   }
   function ensure() {
-    if (!available) return Promise.reject(Error(T('이 PC에 Edge나 Chrome이 없어 브라우저 탭을 쓸 수 없습니다.')));
+    if (!available) return Promise.reject(Error(T('이 PC에 Chrome 또는 Chromium이 없어 브라우저 탭을 쓸 수 없습니다.')));
     if (proc) return Promise.resolve();
     if (!starting) starting = launch().finally(() => { starting = null; });
     return starting;
@@ -554,7 +554,7 @@ function createBrowserPane(o) {
     });
   }
   function list(req, stats) {
-    return { available, name: found ? found.name : '', control: available && canControl(req), remote: !!o.allowRemote(), max: MAX_TABS, tabs: [...tabs.values()].map(t => view(t, stats)) };
+    return { chrome: available && o.isLocal(req), available, name: found ? found.name : '', control: available && canControl(req), remote: !!o.allowRemote(), max: MAX_TABS, tabs: [...tabs.values()].map(t => view(t, stats)) };
   }
   async function handle(req, res, url) {
     if (url.pathname !== '/api/browser' && !url.pathname.startsWith('/api/browser/')) return false;
@@ -574,12 +574,14 @@ function createBrowserPane(o) {
     }
     if (req.method !== 'POST') { json(res, 405, { ok: false, error: T('지원하지 않는 요청') }); return true; }
     if (req.headers['x-agent-chat'] !== '1') { json(res, 403, { ok: false, error: T('요청 헤더가 필요합니다') }); return true; }
-    if (!available) { json(res, 404, { ok: false, code: 'none', error: T('이 PC에 Edge나 Chrome이 없어 브라우저 탭을 쓸 수 없습니다.') }); return true; }
+    if (!available) { json(res, 404, { ok: false, code: 'none', error: T('이 PC에 Chrome 또는 Chromium이 없어 브라우저 탭을 쓸 수 없습니다.') }); return true; }
     if (!canControl(req)) { json(res, 403, { ok: false, code: 'view-only', error: T('다른 기기에서는 브라우저를 볼 수만 있습니다. 이 PC의 ⚙ 설정 → 옆 패널에서 조작을 허용할 수 있습니다.') }); return true; }
     const b = await readJson(req);
     if (!b) { json(res, 400, { ok: false, error: 'bad json' }); return true; }
     try {
-      const r = await route(op, b);
+      const extension = op.startsWith('chrome-');
+      if (extension && !o.isLocal(req)) { json(res, 403, { ok: false, error: T('이 PC의 창에서만 할 수 있습니다') }); return true; }
+      const r = extension ? await chrome.route(op, b) : await route(op, b);
       json(res, r.status || (r.ok === false ? 400 : 200), r);
     } catch (e) { json(res, 500, { ok: false, error: e.message }); }
     return true;
@@ -664,9 +666,10 @@ function createBrowserPane(o) {
   }
   const brief = root => ownTabs(root).map(t => ({ tab: t.id, title: t.title, url: shownUrl(t.url) }));
   async function tool(me, b, ctx) {
-    if (!available) return { error: '이 PC에 Edge나 Chrome이 없어 browser 도구를 쓸 수 없다.' };
+    if (!available) return { error: '이 PC에 Chrome 또는 Chromium이 없어 browser 도구를 쓸 수 없다.' };
     const op = String(b.op || '');
-    if (!['open', 'read', 'screenshot', 'wait_user'].includes(op)) return { error: 'op는 open·read·screenshot·wait_user 중 하나다.' };
+    if (op.startsWith('chrome_')) return chrome.tool(me, b, ctx);
+    if (!['open', 'read', 'screenshot', 'wait_user'].includes(op)) return { error: 'op는 open·read·screenshot·wait_user·chrome_read·chrome_click·chrome_fill 중 하나다.' };
     if ((op === 'open' || op === 'wait_user') && ctx.readOnly) return { error: '이 턴은 읽기 전용(읽기만/계획만) 권한이라 read·screenshot만 된다. 페이지를 열거나 사용자에게 맡기려면 사용자에게 안전·자동 권한으로 다시 요청해 달라고 말하라.' };
     touch();
     if (op === 'open') {
@@ -753,6 +756,7 @@ function createBrowserPane(o) {
     settingChanged: () => broadcast('browser.tabs', { tabs: [...tabs.values()].map(t => view(t)) }),
     running: () => !!proc,
     close() { // the server is ending: the pipe would end the browser anyway; this makes it at once
+      chrome.close();
       const p = proc;
       if (!p) return;
       try { out.write(JSON.stringify({ id: ++seq, method: 'Browser.close', params: {} }) + '\0'); } catch { /* gone */ }

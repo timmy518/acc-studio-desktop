@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/agent-settings.md)
 
-> As of 2026-12-14 · v1.8.0
+> As of 2026-12-15 · v1.9.0
 
 Besides coding, you can ask the models in this window, in plain words, to do things about the window itself: change its settings, read other conversations and send them messages, split work with another company's model, or find and open past records. This document explains, from the user's point of view, what you can ask for, what happens on screen when you do, and how far it goes. Details such as tool names and arguments are in [Internal tools models use](agent-tools.md).
 
@@ -97,7 +97,7 @@ The list below is copied straight from the keys in `src/server/agent-settings.js
 | `agentLimits.reserve5h` | ⚙ → Forwarding and delegation between models → 5-hour limit % to keep | 0 to 100 | From the next request | Yes |
 | `agentLimits.reserveWeek` | ⚙ → Forwarding and delegation between models → Weekly limit % to keep | 0 to 100 | From the next request | Yes |
 | `sidePane.remoteTerminal` | ⚙ → Side pane → Allow terminal input from other devices | On or off (off by default). On: any signed-in device can type into (run commands in) this PC's terminals | Right away | Yes |
-| `sidePane.remoteBrowser` | ⚙ → Side pane → Allow driving the browser from other devices | On or off (off by default). On: every signed-in device can click and type in the side pane browser (this PC's Edge, with its sign-ins) | Right away (the tool gives no wording for when) | Yes |
+| `sidePane.remoteBrowser` | ⚙ → Side pane → Allow driving the browser from other devices | On or off (off by default). On: every signed-in device can click and type in the side pane browser (this PC's Chrome, with its sign-ins) | Right away (the tool gives no wording for when) | Yes |
 | `instructions.global` | **Instructions** → Apply to every folder (global) | Text of 4,000 characters or less. Empty deletes it | From the next turn | Yes |
 | `instructions.global.on` | **Instructions** → **On** for global | on, off (refused if the global instructions are empty) | From the next turn | Yes |
 | `instructions.global.apply` | **Instructions** → **Applies to** for global | `both` (all models), `claude`, `codex`, `antigravity` | From the next turn | Yes |

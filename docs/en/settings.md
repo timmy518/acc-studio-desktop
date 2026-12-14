@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/settings.md)
 
-> As of 2026-12-14 · v1.8.0
+> As of 2026-12-15 · v1.9.0
 
 This document collects every setting you can change on screen, grouped by where you change it. For each item it gives what it does, the default, the values you can choose, when the change takes effect, where it is saved, and whether you can hand it to an agent. Values that are not on screen and can only be changed through environment variables or files are in [settings-env.md](settings-env.md).
 
@@ -155,7 +155,7 @@ Sets the order in which you and the model that did the work are written in a com
 
 ### 1-6. Side pane
 
-Whether other devices (a phone, for example) may control the [side pane](side-pane.md)'s terminal and browser tabs too. Each row shows only when this PC has the feature (terminal: node-pty or the Codex CLI; browser: Edge or Chrome).
+Whether other devices (a phone, for example) may control the [side pane](side-pane.md)'s terminal and browser tabs too. Each row shows only when this PC has the feature (terminal: node-pty or the Codex CLI; browser: Chrome or Chromium).
 
 | Name (on screen) | What it does | Default | Values | Takes effect | Saved in | Agent |
 |---|---|---|---|---|---|---|

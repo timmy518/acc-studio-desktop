@@ -2,9 +2,9 @@
 
 **English** | [한국어](../ko/side-pane.md)
 
-> As of 2026-12-11 · v1.6.1
+> As of 2026-12-15 · v1.9.0
 
-The side pane is a panel on the right of the chat window. Without leaving the conversation it opens three things as tabs: **file tabs** for the files a model's answer mentions or a turn changed, **terminal tabs** where you open a shell on this PC and type, or watch the commands a model runs, and **browser tabs** where you open web pages in this PC's Edge and click through them. This document covers how to open the pane, the tabs each conversation has of its own, the parts and behaviour of each tab kind, how models use the terminal and the browser, what can be opened and what is limited, the limits on other devices, and the width and phone layout. The rest of the chat window is in the [screen guide](screens.md) and the [feature list](features.md).
+The side pane opens to the right of the conversation. **File tabs** show files that models mention or change. **Terminal tabs** let you run commands and watch commands a model runs. Open a **browser tab** in the dedicated Chrome profile or [connect a Chrome tab](#connect-a-chrome-tab) where you have already signed in. For the rest of the window, see the [screen guide](screens.md) and [feature list](features.md).
 
 ## Contents
 
@@ -27,6 +27,7 @@ The side pane is a panel on the right of the chat window. Without leaving the co
   - [When a model uses the terminal](#when-a-model-uses-the-terminal)
   - [The output of commands Codex runs](#the-output-of-commands-codex-runs)
   - [Terminal lifetime and limits](#terminal-lifetime-and-limits)
+- [Connect a Chrome tab](#connect-a-chrome-tab)
 - [Browser tabs](#browser-tabs)
   - [Opening a new browser tab](#opening-a-new-browser-tab)
   - [The parts of a browser tab](#the-parts-of-a-browser-tab)
@@ -54,9 +55,10 @@ The side pane is a panel on the right of the chat window. Without leaving the co
 | ❐ | File | One file's text, preview or picture, or the change a turn made ([File tabs](#file-tabs)) |
 | ❯ | Terminal | A shell you opened, or a command a model ran with its `terminal` tool ([Terminal tabs](#terminal-tabs)) |
 | ▤ | Command output | The live output of a command Codex ran in its turn, read only ([The output of commands Codex runs](#the-output-of-commands-codex-runs)) |
-| ◎ | Browser | A web page open in this PC's Edge (Chrome when there is no Edge) ([Browser tabs](#browser-tabs)) |
+| ◎ | Browser | A web page open in this PC's Chrome ([Browser tabs](#browser-tabs)) |
+| ◉ | Connect a Chrome tab | [Pair one signed-in tab with this conversation](#connect-a-chrome-tab) |
 
-- Terminal and command output tabs exist only when this PC has a way to start a terminal, browser tabs only when this PC has Edge or Chrome. Without them the kind does not appear, not even in the menu.
+- Terminal and command output tabs exist only when this PC has a way to start a terminal, browser tabs only when this PC has Chrome or Chromium. Without them the kind does not appear, not even in the menu.
 - Within a conversation, one thing is one tab: opening a file or terminal that already has a tab goes to that tab instead of making a new one. Each conversation has its own tabs ([Tabs per conversation](#tabs-per-conversation)).
 - A tab shows its icon, its name and ×. Hover over a tab to see the full path (for a terminal the command and folder, for a browser tab the address). Close a tab with × or the middle mouse button. When the tabs do not fit, scroll the mouse wheel over the tab row to move sideways.
 - Terminal and browser tabs carry a **PC** mark after their name: that tab can be controlled only from a window opened on this PC ([On another device](#on-another-device)). The mark goes away when ⚙ allows other devices.
@@ -73,6 +75,7 @@ The side pane is a panel on the right of the chat window. Without leaving the co
 | **Tools ▾** → **Side pane** | Opens the pane. With no tab open, the [empty pane](#the-files-menu-and-the-empty-pane) shows. |
 | **Files ▾** → **New tab** → **New terminal** | Opens a shell in the selected conversation's working folder ([Opening a new terminal](#opening-a-new-terminal)). |
 | **Files ▾** → **New tab** → **New browser tab** | Opens an empty browser tab ([Opening a new browser tab](#opening-a-new-browser-tab)). |
+| **Files ▾** → **New tab** → **Connect a Chrome tab** | Generate a code to [pair a signed-in tab](#connect-a-chrome-tab) with this conversation. |
 | Click the ▤ button on a Codex command row in a turn's steps | Opens that command's **Command output** tab (named **Output: <command>**). |
 | A model uses its terminal or browser tool | The tab appears by itself, in that turn's conversation. When the model waits for your input or your go-ahead, the pane opens with that tab in front; while you look at another conversation, the pane stays and that conversation's row in the list gets **❯ Input needed** ([When a model uses the terminal](#when-a-model-uses-the-terminal), [When a model uses the browser](#when-a-model-uses-the-browser), [When a tab of another conversation waits for you](#when-a-tab-of-another-conversation-waits-for-you)). |
 
@@ -169,7 +172,7 @@ When a file can be shown more than one way, the left of the button row holds whi
 **Files ▾** in the title row opens a menu.
 
 - **Files this conversation worked on**: the files the selected conversation's turns changed (40, newest first). Each shows its name and folder; a deleted file is marked **· deleted**. Click one to open it in the **Change** view. With no conversation selected it says **Pick a conversation first**.
-- **New tab**: **New terminal** (opens a shell in this conversation's folder) and **New browser tab** (opens web pages in Edge on this PC). Each is shown only when this PC can run it; **New terminal** only in a window that may type into terminals.
+- Under **New tab**, choose **New terminal** for a shell in this conversation’s folder or **New browser tab** for a web page. Only windows with input permission offer a terminal. A local window on the server computer also offers **Connect a Chrome tab**.
 - **Reopen a closed tab**: reopens a tab recently closed in this conversation (up to 5). Shown only when a tab of this conversation was closed.
 - **Close all tabs**: closes every open tab of this conversation; other conversations' tabs stay. Shown only when this conversation has tabs open.
 
@@ -285,18 +288,52 @@ When a Codex turn runs a shell command, the server collects its output as it com
 - **Deleting a conversation** ends its terminals and takes them out of the list.
 - **Restarting the server**: while a command a model ran has not finished, **Restart server** is refused with **A command a model ran in a terminal has not finished (…). Restart once it ends, or end it in the side pane first**. Shells you opened do not block it; a restart ends them, and their tab says **This terminal has ended: the server restarted or the terminal was closed.**
 
+## Connect a Chrome tab
+
+Add **ACC Studio for Chrome** once to work with a signed-in tab. The web and Windows desktop editions use the same extension. Check the site and conversation before sharing a page with a model.
+
+1. On the computer running the server, open a regular window in Chrome 106 or later. Go to `chrome://extensions`, turn on **Developer mode** and choose **Load unpacked**.
+2. Select the program's `chrome-extension` folder. For an installed desktop copy, use `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension`. For the ZIP, look beside `ACC Studio.exe`. Pin the extension. After updating the files, use **Reload** on its extension card.
+3. On the same computer, select a conversation in ACC Studio and open **Side pane → Files ▾ → New tab → Connect a Chrome tab**. This requires server 1.9.0 or later. If Desktop uses an existing local server, update that server first. For remote access, pair on the server computer.
+
+<p align="center">
+  <img src="../images/en/dark/side-pane-chrome-menu.png" alt="Connect a Chrome tab in the Files menu" width="248">
+</p>
+
+4. In Chrome, open the HTTPS tab you want to use and click **ACC Studio for Chrome**. In ACC Studio, choose **Generate code**, then **Copy code**. Paste it only into the small extension window, select **Connect** and keep both windows open.
+
+<p align="center">
+  <img src="../images/en/dark/side-pane-chrome.png" alt="Generate a code in the side pane" width="464">
+</p>
+
+<p align="center">
+  <img src="../images/en/dark/chrome-connect.png" alt="The selected site and the code field" width="442">
+</p>
+
+In that conversation, try “Read the connected Chrome tab and summarize the page.” Check the model, site and action in the extension window. Select **Allow once** or **Deny**. Reading the page, clicking a control and filling an empty field each need a separate decision. Read-only turns can only request a read. Switch the extension language with **KO** and **EN**.
+
+<p align="center">
+  <img src="../images/en/dark/chrome-review.png" alt="Review a model’s request to read the tab" width="442">
+</p>
+
+- Each code works once within five minutes. A conversation can connect to one tab at a time. Switching conversations does not transfer access.
+- An approved read sends up to 20,000 characters of page text and up to 80 visible controls to the model. Shared text may appear in the conversation or work history. Avoid sensitive pages.
+- Handle sign-ins and payments yourself. The extension excludes passwords, existing drafts, file inputs and other frames from text entry. A site may process input immediately. Disconnecting cannot undo an action.
+- Choose **Disconnect** in the extension window or the side pane. Closing or reloading the tab or extension window, changing the tab's address or reaching one hour ends the connection. Reconnect with a new code.
+- Incognito windows, IP addresses, local-only names and internal browser pages are unsupported. Chrome may restrict extension access on some HTTPS sites too. Check both windows and inspect the original tab before repeating an uncertain action.
+
 ## Browser tabs
 
 <p align="center">
   <img src="../images/en/dark/side-pane-browser.png" alt="A browser tab in the side pane: the ←, → and ⟳ buttons and the address bar, with a sign-in page below" width="464">
 </p>
 
-Web pages inside the side pane, which you can view and click. Most sites refuse to be shown inside another page's frame (iframe), so the server runs this PC's Edge without a window, sends its picture to the tab and hands the clicks and keys of the tab back to Edge. Use it to look at a site you are developing, to read a page a model opened alongside it, or to do a sign-in a model cannot do for you.
+Web pages inside the side pane, which you can view and click. Most sites refuse to be shown inside another page's frame (iframe), so the server runs this PC's Chrome without a window, sends its picture to the tab and hands the clicks and keys of the tab back to Chrome. Use it to look at a site you are developing, to read a page a model opened alongside it, or to do a sign-in a model cannot do for you.
 
 ### Opening a new browser tab
 
 1. Press **Files ▾** → **New tab** → **New browser tab** in the side pane's title row.
-2. The empty ◎ tab says **Type an address above. It opens in Edge on this PC, and sign-ins stay in this browser.**
+2. The empty ◎ tab says **Type an address above. It opens in Chrome on this PC, and sign-ins stay in this browser.**
 3. Type `https://example.com`, `example.com` or `localhost:3000` in the address bar (**Type an address and press Enter**) and press Enter. Without a scheme, `https://` is added, or `http://` for `localhost` and IP addresses. Text that is not an address, such as words with spaces, is refused with **That is not an address. Type one starting with https:// or a name like example.com.** There is no search.
 4. When the page opens, the tab takes the page's title as its name.
 
@@ -308,9 +345,9 @@ Web pages inside the side pane, which you can view and click. Most sites refuse 
 | ⟳ | Reload. While the page loads it turns into ✕ (Stop). |
 | Address bar | The current address. Click it, edit, and press Enter to go. Esc puts the current address back. |
 | Note rows | Shown under the address bar only when needed: the model waiting (**The model is waiting: …** with **Continue**), the page's questions (alert, confirm, prompt), and notices from the server (a blocked address, an upload and so on, closed with ×). |
-| The page | The page as Edge draws it. The tab's size is the page's size. |
+| The page | The page as Chrome draws it. The tab's size is the page's size. |
 
-- **Clicks and the wheel**: click the picture and Edge clicks the same spot (double and triple clicks and dragging included). The mouse wheel scrolls the page. On a touch screen a finger drag scrolls and a short tap clicks.
+- **Clicks and the wheel**: click the picture and Chrome clicks the same spot (double and triple clicks and dragging included). The mouse wheel scrolls the page. On a touch screen a finger drag scrolls and a short tap clicks.
 - **Keyboard**: click the page once and keys go to it. Korean is sent one finished syllable at a time, so the page does not show a syllable while it is being composed; it appears when the syllable is done. Pasting (Ctrl+V) goes in as text, and text selected in the page and copied with Ctrl+C lands in this window's clipboard (Ctrl+X copies and then deletes).
 - **The page's questions**: when the page shows `alert`, `confirm` or `prompt`, a note row says **The page asks: …** with **OK** and **Cancel** (and an answer box for a prompt). A confirmation before leaving says **Leave this page?**.
 - **New windows**: a new window the page opens (`target=_blank`, a popup) becomes a new browser tab in the side pane.
@@ -320,14 +357,14 @@ Browser tabs live in the server. Other windows on this PC and the window on your
 
 ### What runs it (browser)
 
-- **The browser**: Microsoft Edge on this PC, else Google Chrome, started without a window (`--headless=new`). With neither, browser tabs and the models' `browser` tool do not appear. The environment variable `AGENTCHAT_BROWSER_BIN` names the program to use, and `AGENTCHAT_BROWSER=off` turns the feature off ([Environment variables](settings-env.md)).
+- **The browser**: Google Chrome on this PC or Chromium when available, started without a window (`--headless=new`). With neither, browser tabs and the models' `browser` tool do not appear. The environment variable `AGENTCHAT_BROWSER_BIN` names the program to use, and `AGENTCHAT_BROWSER=off` turns the feature off ([Environment variables](settings-env.md)).
 - **The connection**: it is driven through a pipe (`--remote-debugging-pipe`), with no debugging port open. No other program on this PC can take the browser over, and however the server ends, the browser ends with it.
-- **Its own profile**: `<state folder>/browser-profile`, separate from the Edge you use day to day. Sign-ins and cookies made here stay for next time. The folder is inside the state folder, so the side pane's file view cannot open it, and it is kept out of the work record and the backups.
+- **Its own profile**: `<state folder>/browser-profile-chrome`, separate from the Chrome you use day to day. Sign-ins and cookies made here stay for next time. The folder is inside the state folder, so the side pane's file view cannot open it, and it is kept out of the work record and the backups.
 - **The picture**: the server streams JPEG frames (at most 25 a second). A moving page costs about 70 to 150 KB/s, a still page almost nothing. A tab that is not visible, or a hidden window, receives nothing. The page's language follows the window language (`ko-KR` for a Korean window, `en-US` for an English one).
 
 ### When a model uses the browser
 
-In turns you send from this window, the model uses the side pane's browser with the MCP tool `browser` (only when this PC has Edge or Chrome; arguments and permissions are in [Agent tools](agent-tools.md)).
+In turns you send from this window, the model uses the side pane's browser with the MCP tool `browser` (only when this PC has Chrome or Chromium; arguments and permissions are in [Agent tools](agent-tools.md)).
 
 - **Opening**: when the model opens an address with `open`, a new ◎ tab appears in that turn's conversation with a toast **The model opened a page in the side pane: example.com**. With that conversation on screen and the pane open the tab comes to the front; with the pane closed the tab is only marked. While you look at another conversation the toast starts with that conversation's name.
 - **Reading and screenshots**: `read` gives the model the address, title and visible text (up to 20,000 characters); `screenshot` saves the page as a PNG and gives the model its path. The PNG is deleted after an hour.
@@ -348,9 +385,9 @@ In turns you send from this window, the model uses the side pane's browser with 
 
 ### Browser lifetime
 
-- The server starts Edge when the first browser tab opens.
-- With no tab left, Edge is closed after 3 minutes.
-- With tabs that nobody has looked at or used for 30 minutes, Edge is closed and the tabs sleep. A sleeping tab remembers its address and title and opens again after **Waking the browser…** when someone looks at it. Edge is not closed while a model waits with `wait_user`.
+- The server starts Chrome when the first browser tab opens.
+- With no tab left, Chrome is closed after 3 minutes.
+- With tabs that nobody has looked at or used for 30 minutes, Chrome is closed and the tabs sleep. A sleeping tab remembers its address and title and opens again after **Waking the browser…** when someone looks at it. Chrome is not closed while a model waits with `wait_user`.
 - Restarting the server clears the tab list; only the sign-ins in the profile remain.
 - Browser tabs do not block **Restart server**.
 
@@ -365,13 +402,14 @@ In turns you send from this window, the model uses the side pane's browser with 
 
 ## On another device
 
-Another device that signed in with the password (a phone, for example) can open the side pane and see all three kinds of tab. Viewing works; **control is, by default, for windows opened on this PC only**.
+On another signed-in device, you can view files, terminal output and pages in the dedicated browser. **By default, only local windows on the server computer have control.**
 
 | Tab | Works on another device | Only in a window opened on this PC |
 |---|---|---|
 | ❐ File | Viewing files in the range above | Opening files whose names suggest secrets. Another device gets no confirm button: **A file that may hold secrets can be viewed only in a window opened on this PC.** |
 | ❯ Terminal, ▤ Command output | Watching the output live, copying | Opening a new terminal, typing, resizing, ending, **Input done** |
 | ◎ Browser | Seeing the page | Going to an address, clicking, typing, opening and closing tabs, **Continue**, answering the page's questions |
+| ◉ Connect a Chrome tab | The menu item is hidden | Pairing, reviewing requests and disconnecting require the server computer, even when browser control from other devices is enabled. |
 
 - A tab another device may not control carries a note at the top of its content. Terminal: **View only · you can type into terminals only in a window opened on this PC (allow it in ⚙ Settings → Side pane)**. Browser: **View only · the browser can be driven only from a window opened on this PC (⚙ Settings → Side pane on this PC can allow it)**. Closing a browser tab on another device removes it from that window only; the server's tab stays.
 - **Allowing it**: in a window opened on this PC, turn on **Allow terminal input from other devices** or **Allow driving the browser from other devices** under ⚙ Settings → **Side pane**. Both are off by default and ask once when turned on. Another device cannot turn them on ([Settings](settings.md)). Allowing terminal input lets any signed-in device run commands on this PC; allowing browser control lets other devices use the sign-ins kept in that browser. What that means is in [Login, remote access and secret vault](security.md).
@@ -409,7 +447,7 @@ How to connect from another device is in [Access from outside](remote-access.md)
 - `web/side-terminal.js`, `.css`: terminal and command output tabs (xterm.js in `web/vendor/xterm/`), the input request row, the ▤ button (`decorate`), ⚙ **Allow terminal input from other devices**
 - `src/server/terminals.js`: picking the terminal provider (`pickProvider`: node-pty, `codex app-server`), the shell's environment (`shellEnv`), `/api/terms`, `/api/term/*`, the models' `terminal` tool (`tool`), Codex command output (`execStart`, `execOutput`, `execEnd`)
 - `web/side-browser.js`, `.css`: browser tabs (the picture, passing clicks, wheel and keys, note rows), ⚙ **Allow driving the browser from other devices**
-- `src/server/browser-pane.js`: finding Edge or Chrome (`findBrowser`), the address check (`checkUrl`), the picture stream, `/api/browser/*`, the models' `browser` tool (`tool`), closing and sleeping
+- `src/server/browser-pane.js`: finding Chrome or Chromium (`findBrowser`), the address check (`checkUrl`), the picture stream, `/api/browser/*`, the models' `browser` tool (`tool`), closing and sleeping
 - `src/server/file-scope.js` — Conversation and project folders, individual files named in records and paths that are always blocked
 - `src/server/file-view.js` — `GET /api/file`, `GET /api/file/raw` check real paths, secret names and size limits (2 MB for text, 10 MB for images)
 - `web/chat.html`: **Side pane** in **Tools ▾** (`sidePaneBtn`), **❯ Input needed** in the conversation list (`spWait`), the file names under **Changed files** (`a[data-diff]`), ⚙ **Side pane** (`spTermRow`, `spBrowserRow`)

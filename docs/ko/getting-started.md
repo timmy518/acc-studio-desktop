@@ -2,7 +2,7 @@
 
 [English](../en/getting-started.md) | **한국어**
 
-> 기준: 2026-12-11 · 1.6.1
+> 2026-12-15 기준 · 1.9.0
 
 이 문서를 처음부터 따라 하면 프로그램을 받아 첫 대화를 보내고 작업 기록을 보는 데까지 갑니다. 처음 쓰는 사람이 직접 손봐야 하는 부분(훅 등록)과 필요하면 바꾸는 것(기본 작업 폴더, 프로젝트 목록 미리 넣기)도 숨기지 않고 적습니다. 실행 방식 네 가지의 차이와 다른 기기에서 접속하는 방법, 업데이트와 삭제도 다룹니다.
 
@@ -72,7 +72,7 @@
 | `python` | 모델 작업의 계산 명령 |
 | `tailscale` | 클러스터 화면의 Tailscale 기기 표시 |
 | `node-pty` (npm 꾸러미) | [옆 패널](side-pane.md#무엇으로-도는가)의 터미널 탭. `package.json`에 없는 선택 설치이고, 프로그램 폴더에서 `npm install node-pty`로 넣은 뒤 서버를 다시 시작합니다. 없어도 Codex CLI가 있으면 `codex app-server`로 터미널이 돌고(모델 호출·한도 사용 없음), 둘 다 없으면 터미널 탭이 나오지 않습니다 |
-| Microsoft Edge 또는 Google Chrome | [옆 패널](side-pane.md#무엇으로-도는가-브라우저)의 브라우저 탭과 모델의 `browser` 도구. Edge를 먼저 찾고, 없으면 Chrome을 씁니다. Windows에는 보통 Edge가 들어 있습니다 |
+| Google Chrome 또는 Chromium | [옆 패널](side-pane.md#무엇으로-도는가-브라우저)의 브라우저 탭과 모델의 `browser` 도구. 서버 PC에 Chrome을 설치하세요. 자동 검색에서 Edge를 선택하지 않습니다 |
 
 서버는 `npm ci`가 설치한 프로그램 폴더의 `tools\bin`을 가장 먼저 찾고, 그다음 PATH와 Windows의 흔한 사용자 설치 폴더를 찾습니다(`%USERPROFILE%\.local\bin`, `%APPDATA%\npm`, `%LOCALAPPDATA%\Microsoft\WinGet\Links`와 WinGet 패키지 폴더, `%LOCALAPPDATA%\Programs\dolt`, `C:\Program Files\Git\cmd`, `C:\Program Files\GitHub CLI`, `C:\Program Files\Tailscale` 등). 다른 곳에 있으면 환경변수 `STUDIO_BIN_<이름>`(예: `STUDIO_BIN_JJ`)에 전체 경로를 넣습니다. 서버가 무엇을 찾았는지는 「도구 ▾」 → 「다기기 클러스터 · NAS · 프로젝트」 화면(`/cluster`)에서 볼 수 있습니다.
 
@@ -84,7 +84,7 @@ cd acc-studio-desktop
 npm ci
 ```
 
-`npm ci`는 순수 JavaScript 패키지 세 개(`acorn`, `mysql2`, `pg`)를 설치하고(네이티브 컴파일은 없습니다), 끝에 작업 기록의 선택 도구 jj와 Dolt를 함께 설치합니다.
+`npm ci`는 실행에 쓰는 `acorn`, `mysql2`, `pg`, `ws`와 시험용 `playwright-core`를 설치하고, 끝에 작업 기록의 선택 도구 jj와 Dolt를 함께 설치합니다.
 
 ### jj와 Dolt 함께 설치
 

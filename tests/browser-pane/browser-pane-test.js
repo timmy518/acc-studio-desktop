@@ -1,6 +1,6 @@
 'use strict';
 const AK = require('../shared-conversation/agent-key'); // the turn keys the fake CLI records, for the model tool routes
-// The side pane's browser on a running server with this PC's real Edge (or Chrome), token-free (src/server/browser-pane.js,
+// The side pane's browser on a running server with this PC's real Chrome, token-free (src/server/browser-pane.js,
 // /api/browser/*, the models' `browser` tool through /api/agent/browser): a live-view.js on port 47931 with the fake CLIs of
 // tests/shared-conversation and a fixed password, its own state folder (so its own browser profile), and a small test site on
 // another port. It checks:
@@ -15,7 +15,7 @@ const AK = require('../shared-conversation/agent-key'); // the turn keys the fak
 //     not in an auto turn, and not at all in a read-only turn (read and screenshot only); read, screenshot (a PNG file),
 //     wait_user (comes back on 「계속」, or "still waiting" in time for a host that cuts tool calls short);
 //   - with no tab left the browser is closed after the idle time.
-// No model is called and the production server is not touched. Skips (exit 0) when this PC has neither Edge nor Chrome.
+// No model is called and the production server is not touched. Skips (exit 0) when this PC has no Chrome or Chromium.
 // Usage: node tests/browser-pane/browser-pane-test.js [path to a live-view.js]      Exit code 0 = all checks passed.
 const { spawn } = require('child_process');
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
@@ -79,7 +79,7 @@ SITE['/frame-self'] = `<!doctype html><title>Frame</title><iframe src="http://lo
 
 (async () => {
   const found = findBrowser();
-  if (!found) { console.log('SKIP: neither Edge nor Chrome is installed on this PC'); process.exit(0); }
+  if (!found) { console.log('SKIP: no Chrome or Chromium is installed on this PC'); process.exit(0); }
   if ((await call('GET', '/api/meta')).status !== 0) { console.error(`port ${PORT} is already in use on this PC; stop whatever uses it and run again`); process.exit(2); }
   const site = http.createServer((req, res) => {
     const u = req.url.split('?')[0];
@@ -112,7 +112,7 @@ SITE['/frame-self'] = `<!doctype html><title>Frame</title><iframe src="http://lo
     const base = await mcpTools({}), withB = await mcpTools({ AGENT_CHAT_SETTINGS: '1', AGENT_CHAT_BROWSER: '1' });
     check('without AGENT_CHAT_BROWSER the browser tool is not offered', base.length === 9 && !base.some(t => t.name === 'browser'), base.map(t => t.name).join(','));
     const bt = withB.find(t => t.name === 'browser');
-    check('with it the browser tool is offered, small, op required', !!bt && JSON.stringify(bt).length < 900 && JSON.stringify(bt.inputSchema.required) === '["op"]' && JSON.stringify(bt.inputSchema.properties.op.enum) === '["open","read","screenshot","wait_user"]', bt ? JSON.stringify(bt).length : 'none');
+    check('with it the browser tool is offered, small, op required', !!bt && JSON.stringify(bt).length < 700 && JSON.stringify(bt.inputSchema.required) === '["op"]' && JSON.stringify(bt.inputSchema.properties.op.enum) === '["open","read","screenshot","wait_user","chrome_read","chrome_click","chrome_fill"]', bt ? JSON.stringify(bt).length : 'none');
 
     // ---- meta and the empty list ----
     const meta = (await call('GET', '/api/meta')).json || {};
@@ -220,6 +220,7 @@ SITE['/frame-self'] = `<!doctype html><title>Frame</title><iframe src="http://lo
     check('this PC switches it on', r.status === 200 && r.json.settings.sidePane && r.json.settings.sidePane.remoteBrowser === true, r.text.slice(0, 200));
     L = await tabs(remote);
     r = await post('resize', { tab: id, w: 800, h: 600 }, remote);
+    check('a remote device never gets personal Chrome pairing, even with browser control enabled', !L.chrome && (await post('chrome-pair', { conv: 'demo' }, remote)).status === 403);
     check('then another device may drive the tabs', L.control === true && L.remote === true && r.status === 200 && r.json.ok, `${JSON.stringify(L).slice(0, 120)} ${r.status}`);
     await call('POST', '/api/setting', { body: { sidePane: { remoteBrowser: false } } });
     r = await post('resize', { tab: id, w: 800, h: 600 }, remote);
@@ -242,6 +243,24 @@ SITE['/frame-self'] = `<!doctype html><title>Frame</title><iframe src="http://lo
     }
     const cardFor = jobId => call('GET', '/api/approval/list').then(x => ((x.json && x.json.pending) || []).find(a => a.jobId === jobId && a.tool === '브라우저 열기'));
     const s = await turn('safe');
+    // Use a fake extension with a real, authenticated model turn on the test server.
+    const conv = await until(async () => (await call('POST', '/api/agent/conversations', { body: { jobId: s } })).json?.me?.id, 5000);
+    const invite = (await post('chrome-pair', { conv })).json;
+    check('this conversation can pair a Chrome tab on the server PC', !!conv && invite?.ok && !!invite.code, invite?.error);
+    if (invite?.code) {
+      const [, port, token] = invite.code.split(':');
+      const client = new (require('ws').WebSocket)('ws://127.0.0.1:' + port + '/tab', { origin: 'chrome-extension://' + 'c'.repeat(32) });
+      const next = async () => JSON.parse((await require('node:events').once(client, 'message', { signal: AbortSignal.timeout(5000) }))[0]);
+      await require('node:events').once(client, 'open');
+      client.send(JSON.stringify({ type: 'hello', token, origin: 'https://example.com' }));
+      check('the Chrome tab receives the pairing acknowledgement', (await next()).type === 'paired');
+      const askChrome = tool(s, { op: 'chrome_read' });
+      const req = await next();
+      client.send(JSON.stringify({ type: 'result', id: req.id, text: 'Chrome fixture', controls: [] }));
+      check('approved Chrome text reaches the active turn', (await askChrome).text === 'Chrome fixture');
+      await post('chrome-close', { conv, id: invite.id });
+      check('no model access after disconnect', !!(await tool(s, { op: 'chrome_read' })).error);
+    }
     check('a turn the user sent gets the browser tool', /"AGENT_CHAT_BROWSER":"1"/.test(argsOf(s) || ''), (argsOf(s) || '').slice(0, 300));
     // Claude's CLI first asks about the tool call itself (approval-mcp.js → /api/approval/ask); the tool asks for itself, so that goes through
     const cardsOf = async jobId => ((await call('GET', '/api/approval/list')).json?.pending || []).filter(c => c.jobId === jobId);
@@ -316,8 +335,8 @@ SITE['/frame-self'] = `<!doctype html><title>Frame</title><iframe src="http://lo
     // ---- closing everything: the browser goes away after the idle time ----
     for (const t of (await tabs()).tabs || []) await post('close', { tab: t.id });
     check('closing every tab leaves none', ((await tabs()).tabs || []).length === 0, JSON.stringify((await tabs()).tabs));
-    const pidFile = path.join(ST, 'state', 'browser-profile.pid');
-    check('the browser runs with its own profile in the state folder', fs.existsSync(path.join(ST, 'state', 'browser-profile')) && fs.existsSync(pidFile), fs.readdirSync(path.join(ST, 'state')).join(','));
+    const pidFile = path.join(ST, 'state', (found.name === 'Chrome' ? 'browser-profile-chrome' : 'browser-profile') + '.pid');
+    check('the browser runs with its own profile in the state folder', fs.existsSync(path.join(ST, 'state', found.name === 'Chrome' ? 'browser-profile-chrome' : 'browser-profile')) && fs.existsSync(pidFile), fs.readdirSync(path.join(ST, 'state')).join(','));
     const gone = await until(() => !fs.existsSync(pidFile), 15000);
     check('with no tab for the idle time the browser is closed', !!gone, 'still running');
     r = await post('open', { url: BASE + '/two' });

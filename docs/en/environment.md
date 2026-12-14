@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/environment.md)
 
-> As of 2026-12-10 · v1.4.0
+> As of 2026-12-15 · v1.9.0
 
 This document describes, as it is, the setup the person who made ACC Studio uses every day. The server and the three CLIs run on one PC, and a NAS holds a copy of the program, the conversation records, materials and an extra backup. All measurements in the other documents (backup time, size and so on) are from this PC.
 
@@ -107,7 +107,7 @@ Note that the state folder of the work record (PC) and the state folder of the c
 | Python | 3.14.2 |
 | Tailscale | 1.104.5 |
 
-The side pane's terminal tabs run through the Codex CLI's `codex app-server`, since `node-pty` is not installed, and its browser tabs use this PC's Microsoft Edge ([Side pane](side-pane.md)).
+The side pane's terminal tabs run through the Codex CLI's `codex app-server`, since `node-pty` is not installed, and its browser tabs use this PC's Google Chrome ([Side pane](side-pane.md)).
 
 jj and Dolt are not on the PATH, but the server finds and uses them in user install folders (the WinGet package folder and so on). The versions above were read with the server's tool detection code (`src/studio/ops/studio-bins.js`).
 

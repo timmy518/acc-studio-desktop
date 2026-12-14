@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/README.md)
 
-> As of 2026-12-11 · v1.6.1
+> As of 2026-12-15 · v1.9.0
 
 These guides cover ACC Studio Desktop and its bundled server. The Korean edition with the same content and structure is in the [Korean detailed docs](../ko/README.md) under the same file names. To go back to the top-level README, open the [English README](../../README.md) or the [Korean README](../../README.ko.md). The list of screenshots used in the docs is in the [screenshot list](../images/en/catalog.md) (the window has a single theme, so the screenshots have a single look).
 
@@ -31,7 +31,7 @@ After that, pick the docs you need from the list below.
 - [screens.md](screens.md) — Screens. The chat window, login, work history, backup and cluster screens explained with screenshots.
 - [lead-mode.md](lead-mode.md) — Choose a lead, assign workers manually or automatically, send follow-ups, stop work and manage concurrency.
 - [features.md](features.md) — Features and usage. Sending, handling conversations, models working together, how finished turns are marked (done, stopped, failed), schedules, snapshots, usage, context usage, the look and colours, the ⚙ Settings panel and more.
-- [side-pane.md](side-pane.md) — Side pane. The panel on the right that opens answers' file links and **Changed files** as tabs, the text, preview, picture and turn-change views, which files it can open, terminal tabs (a shell, models' commands and input requests, the output of Codex's commands), browser tabs (this PC's Edge, pages a model opens and **Continue**, address limits), reloads and restarts, the limits on other devices, width and phone layout.
+- [side-pane.md](side-pane.md) — Side pane. The panel on the right that opens answers' file links and **Changed files** as tabs, the text, preview, picture and turn-change views, which files it can open, terminal tabs (a shell, models' commands and input requests, the output of Codex's commands), browser tabs (this PC's Chrome, pages a model opens and **Continue**, address limits), [pairing a signed-in Chrome tab](side-pane.md#connect-a-chrome-tab), reloads and restarts, the limits on other devices, width and phone layout.
 - [permissions.md](permissions.md) — Permissions and approval cards. What Safe, Auto, Bypass, Read-only and Plan only do for each model, approval cards, security limits.
 
 ## Work records (version control)

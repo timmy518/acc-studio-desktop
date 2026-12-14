@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/mcp.md)
 
-> As of 2026-12-11 · v1.6.1
+> As of 2026-12-15 · v1.9.0
 
 This program has three MCP servers. `agentchat-mcp.js` gives the models conversation tools, and `approval-mcp.js` turns Claude's approval requests into cards on screen. `claude-mcp.js` is used when another program outside the window, such as Codex, calls Claude Code. This document explains what the three servers are and how the window attaches them to each CLI on every turn. It also covers what happens in window turns to the MCP servers you registered in each CLI yourself.
 
@@ -40,7 +40,7 @@ Environment variables they read:
 | `AGENT_CHAT_MAX_WAIT` | agentchat | Maximum wait (seconds) of tools that wait. Antigravity turns get 150 |
 | `AGENT_CHAT_SETTINGS` | agentchat | `1` turns on the `settings` tool |
 | `AGENT_CHAT_TERMINAL` | agentchat | `1` turns on the `terminal` tool. The server passes it, among the turns that get `settings`, only when this PC can start a terminal (node-pty or the Codex CLI) |
-| `AGENT_CHAT_BROWSER` | agentchat | `1` turns on the `browser` tool. The server passes it, among the turns that get `settings`, only when this PC has Edge or Chrome |
+| `AGENT_CHAT_BROWSER` | agentchat | `1` turns on the `browser` tool. The server passes it, among the turns that get `settings`, only when this PC has Chrome or Chromium |
 | `AGENT_CHAT_TURN_CONTEXT` | agentchat | `1` turns on the `turn_context` tool |
 | `WORK_BRANCH_KEY` | agentchat | When present, turns on the `work_branch` tool. A key for that turn only |
 | `WORK_CONTEXT_INDEX` | agentchat | `1` turns on the `context_index` tool |
