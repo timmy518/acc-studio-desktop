@@ -29,11 +29,13 @@ const CTX = {
 const MODELS = { claude: [{ slug: 'opus', name: 'Opus 5.5' }], claudeEfforts: ['high'], codex: [{ slug: 'gpt-6.2-astra', name: 'GPT-6.2-Astra', levels: ['high'] }], codexLevels: ['high'], antigravity: [{ slug: 'gemini-4-hydrogen-xhigh', name: 'Gemini 4 Hydrogen (XHigh)' }] };
 // A real usage report for one simulated Astra turn. Codex writes belong
 // to input, so the model and turn rows must each show 30k tokens.
-const usage = require('../../src/server/usage').createUsage({
+const usageApi = require('../../src/server/usage').createUsage({
   getUsageLog: () => [{ agent: 'codex', model: 'gpt-6.3-astra', ts: new Date().toISOString(),
     input: 10000, cached: 20000, cache_write: 2000, output: 500, ms: 100 }],
   asAgent: a => a, getLimitsReport: () => ({}), codexChildren: { children: new Map() }
-}).usageReport(14);
+});
+const usage = usageApi.usageReport(14);
+const emptyDay = usageApi.usageReport({from:'2024-02-29',to:'2024-02-29'});
 const pre = `<script>
 window.testErrors=[];window.addEventListener('error',e=>testErrors.push(e.message));
 localStorage.clear();
@@ -44,6 +46,8 @@ window.EventSource=class {constructor(){this.handlers={}}addEventListener(name,f
 window.fetch=async(url,opts)=>{
  let data={};
  if(url==='/api/sessions')data={sessions:testConvs};
+ else if(url==='/api/usage?from=2024-02-29&to=2024-02-29')data=${JSON.stringify(emptyDay)};
+ else if(url==='/api/usage?days=7')data=${JSON.stringify(usageApi.usageReport(7))};
  else if(url.startsWith('/api/usage?'))data=${JSON.stringify(usage)};
  else if(url==='/api/meta')data={folders:[],defaultCwd:'C:/work',settings:{},sessions:{},local:true,agy:true,models:${JSON.stringify(MODELS)}};
  else if(url.startsWith('/api/context-usage')){const r=decodeURIComponent((url.split('root=')[1]||''));ctxAsked.push(r);data=CTX[r]||{root:r,resetTokens:0,models:[]}}
@@ -148,6 +152,42 @@ try{
  check('Codex cache writes counted once in model and recent rows',astra?.cells[2]?.textContent===fmtTok(30000)&&
    turn?.cells[3]?.textContent===fmtTok(30000),[astra?.textContent,turn?.textContent]);
  check('localized context pricing note',$('#usagePanel').textContent.includes(en?'272,000 input tokens':'272,000토큰'));
+ await tick();
+ const start=$('#usageFrom'),end=$('#usageTo'),applyDates=$('#usageApply'),options=$('#usageDays');
+ const figures=()=>[...document.querySelectorAll('.usageFigures strong')].map(x=>x.textContent);
+ const pick=v=>{options.value=v;options.dispatchEvent(new Event('change'))};
+ const fill=(el,value)=>{el.value=value;el.dispatchEvent(new Event('input'))};
+ check('calendar controls visible and in bounds', [start,end,applyDates].every(el=>R(el).left>=0&&R(el).right<=innerWidth+1&&R(el).width>0)&&apart(start,end)&&apart(applyDates,end),[R(start),R(end),R(applyDates)]);
+ check('exact total includes output and counts cache writes once',figures().join('|')==='30,500|30,000|500|$0.11',figures());
+ const today=end.value;
+ fill(start,'2024-02-29');fill(end,'2024-02-28');applyDates.click();
+ check('reversed dates keep the last applied report',!!$('#usageError').textContent&&state.usage.range.to===today&&options.value==='custom');
+ fill(end,'2024-02-29');
+ await loadUsage();
+ check('incoming usage preserves edits',start.value==='2024-02-29'&&end.value===start.value&&options.value==='custom');
+ applyDates.click();await tick();
+ check('calendar sends both endpoints and shows no stale figures on an empty day',
+   state.usage.range.span===1&&state.usage.range.to==='2024-02-29'&&figures()[0]==='0'&&
+   $('#usagePeriod').textContent==='2024-02-29 · KST'&&!$('#usageReport').textContent.includes('gpt-6.3-astra')&&
+   $('#usageReport').textContent.includes(en?'No usage recorded':'사용 기록이 없습니다'),$('#usagePeriod').innerText);
+ $('#usageDaily').open=true;
+ pick('7');await tick();
+ check('presets update both dates, keep open details and restore matching tokens',state.usage.range.span===7&&end.value===today&&start.value===state.usage.range.from&&$('#usageDaily').open&&figures()[0]==='30,500');
+ const priorFetch=window.fetch;
+ let unblock;
+ window.fetch=(url,opts)=>url==='/api/usage?days=14'?new Promise(resolve=>{unblock=()=>resolve(priorFetch(url,opts))}):priorFetch(url,opts);
+ pick('14');pick('7');await tick();unblock();await tick();window.fetch=priorFetch;
+ check('slow older response cannot replace the latest selection',state.usage.range.span===7&&options.value==='7'&&start.value===state.usage.range.from);
+ $('#usageDaily').open=true;
+ pick('14');await tick();
+ const dailyBox=$('#usageDaily .tw'),dayCell=$('#usageDaily tr:nth-child(2) th');
+ check('calendar dates fit on one line',getComputedStyle(dayCell).whiteSpace==='nowrap'&&dayCell.scrollWidth<=dayCell.clientWidth+1);
+ dailyBox.scrollTop=60;
+ const dailyAt=dailyBox.scrollTop,chart=$('#usageReport .bars').parentElement;
+ check('chart opens at latest day',Math.abs(chart.scrollWidth-chart.clientWidth-chart.scrollLeft)<2);
+ chart.scrollLeft=0;
+ await loadUsage();
+ check('live updates preserve day and chart positions',dailyAt>0&&$('#usageDaily .tw').scrollTop===dailyAt&&$('#usageReport .bars').parentElement.scrollLeft===0,dailyAt);
  check('no browser errors',testErrors.length===0,testErrors);
 }catch(e){results.push({name:W+'px: test exception',ok:false,info:String(e&&e.stack||e)})}
 parent.postMessage({width:W,results},'*');

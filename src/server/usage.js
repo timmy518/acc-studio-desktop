@@ -27,6 +27,34 @@ function addCodexCall(totals, model, call) {
     add(totals.long_context ||= { input: 0, cached: 0, cache_write: 0, output: 0 });
 }
 
+// Arithmetic on calendar labels, independent of the browser and host time zones.
+const DAY = 86400000;
+function shiftDay(day, delta) {
+  return new Date(Date.parse(day) + delta * DAY).toISOString().slice(0, 10);
+}
+function usageRange(query, today) {
+  if (typeof query !== 'object' || !query) {
+    const days = Math.min(Math.max(Math.trunc(Number(query) || 7), 1), 90);
+    return { from: shiftDay(today, 1 - days), to: today };
+  }
+  const { period, from, to } = query;
+  if (period != null && from == null && to == null) {
+    const month = today.slice(0, 8) + '01';
+    if (period === 'month') return { from: month, to: today };
+    if (period === 'previous') {
+      const last = shiftDay(month, -1);
+      return { from: last.slice(0, 8) + '01', to: last };
+    }
+    if (period === 'yesterday') return { from: shiftDay(today, -1), to: shiftDay(today, -1) };
+    if (period === 'all') return { from: null, to: today };
+  }
+  const valid = d => typeof d === 'string' && /^[1-9]\d{3}-\d{2}-\d{2}$/.test(d) &&
+    Number.isFinite(Date.parse(d)) && shiftDay(d, 0) === d;
+  if (period != null || !valid(from) || !valid(to) || from > to || to > today)
+    throw Object.assign(new RangeError('Invalid usage period'), { code: 'invalid_usage_range' });
+  return { from, to };
+}
+
 function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, codexChildren, codexChildTotals, claudeSubs, codexModelOf, getLimitsReport, rates = require('./usage-rates').createRates() }) {
   const { apiRates, longAstraRates, claudeRates } = rates;
   // cost: total_cost_usd as the CLI reports it, which is the running total of the whole session (a resumed session carries its earlier
@@ -118,19 +146,32 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
     return price(input - long.input, cached - long.cached, cache_write - long.cache_write, output - long.output, rates)
       + price(long.input, long.cached, long.cache_write, long.output, longAstraRates);
   }
-  function usageReport(days) {
-    const n = Math.min(Math.max(Number(days) || 7, 1), 90);
-    const dayAgo = k => kstDay(new Date(Date.now() - k * 86400000));
-    const today = dayAgo(0), weekStart = dayAgo(6), firstDay = dayAgo(n - 1);
+  function usageReport(query) {
+    const now = Date.now(), today = kstDay(now), weekStart = shiftDay(today, -6);
+    const { from, to } = usageRange(query, today);
     const blank = () => ({ turns: 0, input: 0, cached: 0, cache_write: 0, output: 0, ms: 0, cost: 0, priced: 0 });
     // claude_sub: what Claude turns used outside their main loop (subagents and any other call the CLI made; agents = subagents started);
     // codex_sub: the threads Codex started by itself in this window's turns (agents = threads). Both are left out of their turns' own figures.
     const trio = () => ({ claude: blank(), codex: blank(), antigravity: blank(), helper: blank(), claude_sub: { ...blank(), agents: 0 }, codex_sub: { ...blank(), agents: 0 } });
     const add = (acc, r, cost) => { acc.turns++; acc.input += num(r.input); acc.cached += num(r.cached); acc.cache_write += num(r.cache_write); acc.output += num(r.output); acc.ms += num(r.ms); if (cost !== null) { acc.cost += cost; acc.priced++; } };
     const addSub = (acc, agents, t, cost) => { acc.turns++; acc.agents = (acc.agents || 0) + agents; acc.input += num(t.input); acc.cached += num(t.cached); acc.cache_write += num(t.cache_write); acc.output += num(t.output); if (cost !== null) { acc.cost += cost; acc.priced++; } };
-    const totals = { today: trio(), week: trio(), all: trio() };
-    const byDay = new Map(); const models = new Map(); const claudeCosts = claudeTurnCosts();
-    const bucket = (d, key, fn) => { fn(totals.all[key]); if (d >= weekStart) fn(totals.week[key]); if (d === today) fn(totals.today[key]); if (d < firstDay) return; let row = byDay.get(d); if (!row) { row = { day: d, ...trio() }; byDay.set(d, row); } fn(row[key]); };
+    const totals = { today: trio(), week: trio(), all: trio(), selected: trio() };
+    // Price the full ledger before filtering. A resumed Claude session's first
+    // turn in the range may include a balance from before the chosen start.
+    const byDay = new Map(), models = new Map(), claudeCosts = claudeTurnCosts(), recent = [];
+    let earliest = today;
+    const inRange = d => (!from || d >= from) && d <= to;
+    function bucket(d, key, fn) {
+      fn(totals.all[key]);
+      if (d >= weekStart && d <= today) fn(totals.week[key]);
+      if (d === today) fn(totals.today[key]);
+      if (!inRange(d)) return;
+      if (d < earliest) earliest = d;
+      fn(totals.selected[key]);
+      let row = byDay.get(d);
+      if (!row) { row = { day: d, ...trio() }; byDay.set(d, row); }
+      fn(row[key]);
+    }
     const modelRow = (mk, agent, model, sub) => { let m = models.get(mk); if (!m) { m = { agent, model, ...(sub ? { sub: true, agents: 0 } : {}), ...blank(), levels: {} }; models.set(mk, m); } return m; };
     for (const r of getUsageLog()) {
       const d = kstDay(r.ts); const key = r.kind === 'helper' ? 'helper' : asAgent(r.agent);
@@ -139,7 +180,8 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
       if (subCost !== null && cost !== null) cost = Math.max(0, cost - subCost); // the CLI's cost of a turn covers its subagents, which have rows of their own
       bucket(d, key, acc => add(acc, r, cost));
       if (sub) bucket(d, 'claude_sub', acc => addSub(acc, num(sub.n), sub, subCost));
-      if (d < firstDay) continue;
+      if (!inRange(d)) continue;
+      recent.push(r);
       // per model over the same days as the chart; an Antigravity model is one row whatever its level, with the levels counted inside
       const raw = r.model || T('(기본)'), lv = r.agent === 'antigravity' ? (raw.match(/-(minimal|low|medium|high|xhigh)$/) || [])[1] : '';
       const name = lv ? raw.slice(0, -lv.length - 1) : raw;
@@ -154,10 +196,19 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
       const t = codexChildTotals(child); if (!t) continue;
       const d = kstDay(t.at || child.last_ts), rec = { agent: 'codex', model: t.model || '', input: t.input, cached: t.cached, cache_write: t.cache_write, output: t.output }, c = apiEquivalent(rec);
       bucket(d, 'codex_sub', acc => addSub(acc, 1, rec, c));
-      if (d >= firstDay) addSub(modelRow(`codex|${rec.model || T('(기본)')}|sub`, 'codex', rec.model || T('(기본)'), true), 1, rec, c);
+      if (inRange(d)) addSub(modelRow(`codex|${rec.model || T('(기본)')}|sub`, 'codex', rec.model || T('(기본)'), true), 1, rec, c);
     }
-    const dayList = []; for (let i = n - 1; i >= 0; i--) { const d = dayAgo(i); dayList.push(byDay.get(d) || { day: d, ...trio() }); }
-    return { now: new Date().toISOString(), days: dayList, totals, models: [...models.values()].sort((a, b) => (Number(!!a.sub) - Number(!!b.sub)) || (b.turns - a.turns)), limits: getLimitsReport(), recent: getUsageLog().slice(-15).reverse(), records: getUsageLog().length };
+    const start = from || earliest;
+    const span = (Date.parse(to) - Date.parse(start)) / DAY + 1;
+    // Very long or empty selections must not allocate years of zero-filled rows.
+    const dayList = span > 366 ? [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day))
+      : Array.from({ length: span }, (_, i) => {
+        const day = shiftDay(start, i);
+        return byDay.get(day) || { day, ...trio() };
+      });
+    return { now: new Date(now).toISOString(), range: { from: start, to, today, span }, days: dayList, totals,
+      models: [...models.values()].sort((a, b) => (Number(!!a.sub) - Number(!!b.sub)) || (b.turns - a.turns)),
+      limits: getLimitsReport(), recent: recent.slice(-15).reverse(), records: getUsageLog().length };
   }
 
   return { claudeUsage, codexUsage, agyUsage, claudeTokenCost, subTokenCost, claudeEstimate, claudeTurnCosts, apiEquivalent, usageReport };

@@ -142,7 +142,17 @@ function createHistoryRoutes({
   }
 
   function usage(req, res, url) {
-    return json(res, 200, usageReport(Number(url.searchParams.get('days')) || 7));
+    const q = url.searchParams;
+    if (!['from', 'to', 'period'].some(k => q.has(k)))
+      return json(res, 200, usageReport(Number(q.get('days')) || 7));
+    const invalid = () => json(res, 400, { error: 'invalid_usage_range' });
+    if (q.has('days') || ['from', 'to', 'period'].some(k => q.getAll(k).length > 1)) return invalid();
+    try {
+      return json(res, 200, usageReport({ from: q.get('from'), to: q.get('to'), period: q.get('period') }));
+    } catch (e) {
+      if (e.code === 'invalid_usage_range') return invalid();
+      throw e;
+    }
   }
 
   function contextUsage(req, res, url) {

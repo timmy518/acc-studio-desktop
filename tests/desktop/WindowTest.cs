@@ -35,7 +35,44 @@ namespace AccStudio
             await Ui(workspace, "Array.from(document.querySelectorAll('#usagePanel tr')).some(r=>" +
                 "r.innerText.includes('gpt-6.3-astra') && r.innerText.includes('" + expected + "'))",
                 mode + " prices historical Astra usage");
+            await workspace.ExecuteScriptAsync("document.getElementById('usageFrom').value='2020-01-02';" +
+                "document.getElementById('usageTo').value='2020-01-02';document.getElementById('usageApply').click()");
+            await Ui(workspace, "document.getElementById('usagePeriod')?.textContent==='2020-01-02 · KST' && " +
+                "document.querySelector('.usageFigures strong')?.textContent==='0' && " +
+                "!document.querySelector('#usageReport').innerText.includes('gpt-6.3-astra')", mode + " selects an empty historical day");
+            await workspace.ExecuteScriptAsync("document.getElementById('usageDays').value='14';" +
+                "document.getElementById('usageDays').dispatchEvent(new Event('change'))");
+            await Ui(workspace, "document.getElementById('usageReport').innerText.includes('gpt-6.3-astra') && " +
+                "document.querySelector('.usageFigures strong').textContent!=='0'", mode + " restores usage with a preset");
             await workspace.ExecuteScriptAsync("document.getElementById('usageBtn').click()");
+        }
+        async Task CheckBuildVersion()
+        {
+            // Exercise the heartbeat and full handshake against a real generated
+            // server with local build metadata. No user installation is changed.
+            var server = Runtime.Server;
+            var package = Path.Combine(server, "package.json");
+            var locked = Path.Combine(server, "package-lock.json");
+            var original = File.ReadAllBytes(package);
+            var originalLock = File.ReadAllBytes(locked);
+            var v = status.version;
+            var expected = v + "+local.2";
+            string Stamp(string file) => File.ReadAllText(file).Replace("\"version\": \"" + v + "\"", "\"version\": \"" + expected + "\"");
+            try {
+                File.WriteAllText(locked, Stamp(locked));
+                File.WriteAllText(package, Stamp(package));
+                await workspace.ExecuteScriptAsync("fetch('/api/reload',{method:'POST',headers:{" +
+                    "'Content-Type':'application/json','X-Agent-Chat':'1'},body:'{}'})" +
+                    ".then(r=>r.json()).then(v=>window.buildApplied=v.changed && v.ok);void 0");
+                await Ui(workspace, "window.buildApplied", "server applied local build suffix");
+                await Ui(panel, "el('statusText').textContent.includes('+local.2') && !el('status').classList.contains('wait')",
+                    "heartbeat recognizes server build metadata");
+                Expect((await Runtime.Probe(choice, true))?.version == expected, "full connection recognizes server build metadata");
+            }
+            finally {
+                File.WriteAllBytes(package, original);
+                File.WriteAllBytes(locked, originalLock);
+            }
         }
         async Task CheckLiveRates(string fragment)
         {
@@ -64,6 +101,7 @@ namespace AccStudio
                     "document.querySelector('#text')?.value==='Unsent desktop draft' && location.hash===" + fragment +
                     " && document.querySelector('#updateNotice').hidden", "refresh keeps selected conversation and draft");
                 await CheckAstra("$9.00", "refreshed standalone");
+                await CheckBuildVersion();
             }
             finally { File.WriteAllBytes(table, original); }
         }
@@ -137,6 +175,10 @@ namespace AccStudio
                 Report("Started");
                 ConfigureFixture();
                 CheckOrigins();
+                Expect(Runtime.ServerVersion("1.8.0+astra.2") && Runtime.ServerVersion("1.9.3-beta.1+win.x64") &&
+                    !Runtime.ServerVersion("1.2.3+") && !Runtime.ServerVersion("1.2.3+x+y") &&
+                    !Runtime.ServerVersion("1.2.3+..") && !Runtime.ServerVersion("1.2.3\n") &&
+                    !Runtime.ServerVersion("1.2.3+bad/path"), "local build versions have a well-formed suffix");
                 Expect(ConversationFragment("#c=test_1-234") && !ConversationFragment("https://example.org/") &&
                     !ConversationFragment("#c=test?data=x") && !ConversationFragment("#c=../x") &&
                     !ConversationFragment("#c=first\n") && !ConversationFragment("#c="), "only a conversation can be restored");

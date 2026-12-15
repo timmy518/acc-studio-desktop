@@ -1724,10 +1724,73 @@ function fmtApiCost(bucket){
   return amount+(bucket.priced<bucket.turns?T(' ({0}턴 제외)', (bucket.turns-bucket.priced)):'');
 }
 function usageOpen(){return $('#usagePanel').style.display!=='none'}
-let usageDays=14;
+// Keep the calendar controls mounted while usage.turn and usage.limits arrive.
+// The report is keyed by the last applied period, never by half-edited fields.
+let usagePeriod = '14', usageRequest = 0, usageEditing = false;
+function setupUsagePanel(box) {
+  const presets = [
+    ['1', T('오늘')], ['yesterday', T('어제')],
+    ...[7,14,30,90].map(n => [String(n), T('최근 {0}일', n)]),
+    ['month', T('이번 달')], ['previous', T('지난달')], ['all', T('전체 기간')], ['custom', T('직접 선택')]
+  ];
+  const options = presets.map(([value,label]) => '<option value="'+value+'">'+label+'</option>').join('');
+  box.innerHTML = '<div class="ph"><b>'+T('사용량')+'</b><select id="usageDays" aria-label="'+T('조회 기간')+'">'+options+'</select>'+
+    '<button type="button" class="sm" id="usageClose">'+T('닫기')+'</button></div>'+
+    '<form id="usageRange" novalidate><label>'+T('시작일')+'<input id="usageFrom" type="date" min="1000-01-01" required></label>'+
+    '<label>'+T('종료일')+'<input id="usageTo" type="date" min="1000-01-01" required></label>'+
+    '<button type="submit" class="sm" id="usageApply">'+T('적용')+'</button></form>'+
+    '<div id="usageError" role="alert"></div><div id="usageReport"></div>';
+  const select = $('#usageDays'), from = $('#usageFrom'), to = $('#usageTo');
+  select.value = usagePeriod;
+  $('#usageClose').onclick = () => { box.style.display = 'none'; };
+  function editDates() {
+    usageEditing = true;
+    select.value = 'custom';
+    $('#usageError').textContent = '';
+  }
+  from.oninput = to.oninput = editDates;
+  select.onchange = () => {
+    if (select.value === 'custom') { editDates(); from.focus(); return; }
+    usageEditing = false;
+    usagePeriod = select.value;
+    loadUsage();
+  };
+  $('#usageRange').onsubmit = ev => {
+    ev.preventDefault();
+    const invalid = !from.validity.valid || !to.validity.valid || from.value > to.value;
+    if (invalid) {
+      editDates();
+      $('#usageError').textContent = T('오늘까지의 날짜를 시작일, 종료일 순서로 입력하세요.');
+      (!from.validity.valid ? from : to).focus();
+      return;
+    }
+    usageEditing = false;
+    select.value = 'custom';
+    usagePeriod = { from: from.value, to: to.value };
+    loadUsage();
+  };
+}
 async function loadUsage(){
-  const box=$('#usagePanel');box.style.display='block';
-  try{const r=await fetch('/api/usage?days='+usageDays);const u=await r.json();state.usage=u;
+  const box = $('#usagePanel');
+  if (!$('#usageRange')) setupUsagePanel(box);
+  box.style.display = 'block';
+  const request = ++usageRequest, report = $('#usageReport');
+  const query = typeof usagePeriod === 'object' ? usagePeriod
+    : /^\d+$/.test(usagePeriod) ? { days: usagePeriod } : { period: usagePeriod };
+  report.setAttribute('aria-busy', 'true');
+  if (!usageEditing) $('#usageError').textContent = '';
+  try {
+    const r = await fetch('/api/usage?' + new URLSearchParams(query), { cache: 'no-store' });
+    const u = await r.json();
+    if (request !== usageRequest) return;
+    if (!r.ok || !u.range || !u.totals?.selected) throw Error('usage');
+    const { from, to, today, span } = u.range;
+    $('#usageFrom').max = $('#usageTo').max = today;
+    if (!usageEditing) {
+      $('#usageFrom').value = from;
+      $('#usageTo').value = to;
+    }
+    state.usage = u;
     const tot=u.totals;const Z={turns:0,agents:0,input:0,cached:0,cache_write:0,output:0,ms:0,cost:0,priced:0};
     /* sub rows: what Claude turns used outside their main loop and the threads Codex started itself; their count is agents, not turns */
     const row=(label,k,sub,tip)=>{const a=tot.today[k]||Z,b=tot.week[k]||Z,c=tot.all[k]||Z,n=x=>sub?(x.agents||0):x.turns;return '<tr'+(sub?' class="usub" title="'+esc(tip)+'"':'')+'><th>'+label+'</th><td>'+n(a)+'</td><td>'+fmtTok(usageInputTokens(a,k))+'</td><td>'+fmtTok(a.output)+'</td><td>'+n(b)+'</td><td>'+fmtTok(usageInputTokens(b,k))+'</td><td>'+fmtTok(b.output)+'</td><td>'+n(c)+'</td><td>'+fmtTok(c.output)+'</td></tr>'};
@@ -1739,19 +1802,78 @@ async function loadUsage(){
     const lvs=m=>{const e=Object.entries(m.levels||{}).sort((a,b)=>b[1]-a[1]);return e.length?' <span style="color:var(--muted)">'+e.map(x=>esc(x[0])+' '+x[1]).join(' · ')+'</span>':''}; /* an Antigravity model is one row; the turns per level are counted beside it */
     const models=u.models.map(m=>'<tr'+(m.sub?' class="usub" title="'+esc(m.agent==='codex'?CSUB_TIP:SUB_TIP)+'"':'')+'><th><span class="tag '+m.agent+'">'+NAME[m.agent]+'</span> '+esc(m.model)+lvs(m)+(m.sub?' <span style="color:var(--muted)">'+(m.agent==='codex'?T('하위 스레드'):T('하위 에이전트 등'))+'</span>':'')+'</th><td>'+(m.sub?(m.agents||0):m.turns)+'</td><td>'+fmtTok(usageInputTokens(m))+'</td><td>'+fmtTok(m.output)+'</td><td>'+fmtMs(m.ms)+'</td><td>'+fmtApiCost(m)+'</td></tr>').join('');
     const recent=u.recent.map(r=>'<tr><th>'+kshort(r.ts)+' <span class="tag '+r.agent+'">'+NAME[r.agent]+'</span>'+(r.kind&&r.kind!=='chat'?' <span style="color:var(--muted)">'+esc(r.kind)+'</span>':'')+'</th><td>'+esc(r.model||T('기본'))+'</td><td>'+fmtMs(r.ms)+'</td><td>'+fmtTok(usageInputTokens(r))+subTok(r,'in')+'</td><td>'+fmtTok(r.output)+subTok(r,'out')+'</td></tr>').join('');
-    const claude=sumB(tot.week.claude,tot.week.helper,tot.week.claude_sub),codex=sumB(tot.week.codex,tot.week.codex_sub);
-    const subDays=u.days.filter(d=>(d.claude_sub&&d.claude_sub.turns)||(d.codex_sub&&d.codex_sub.turns)).reverse().map(d=>{const b=sumB(d.claude_sub,d.codex_sub);return '<tr><th>'+d.day.slice(5).replace('-','/')+'</th><td>'+((d.claude_sub||Z).agents||0)+'</td><td>'+((d.codex_sub||Z).agents||0)+'</td><td>'+fmtTok(usageInputTokens(d.claude_sub||Z,'claude')+usageInputTokens(d.codex_sub||Z,'codex'))+'</td><td>'+fmtTok(b.output)+'</td><td>'+fmtApiCost(b)+'</td></tr>'}).join('');
-    box.innerHTML=T('<div class="ph"><b>사용량</b><span><select id="usageDays">{0}</select> <button class="sm" id="usageClose">닫기</button></span></div><h3>구독 한도 · 각 도구가 마지막으로 보고한 값</h3>{1}{2}{3}<h3>턴 · 토큰 (입력은 캐시 포함)</h3><div class="tw"><table class="u"><tr><th></th><th colspan="3">오늘</th><th colspan="3">7일</th><th colspan="2">전체</th></tr><tr><th></th><th>턴</th><th>입력</th><th>출력</th><th>턴</th><th>입력</th><th>출력</th><th>턴</th><th>출력</th></tr>{4}', [7,14,30].map(n=>'<option value="'+n+'"'+(n===usageDays?' selected':'')+'>'+T('{0}일</option>', n)).join(''), limitBlock('claude',u.limits.claude), limitBlock('codex',u.limits.codex), (state.meta&&state.meta.agy?limitBlock('antigravity',u.limits.antigravity):''), row('Claude','claude'))+row(T('└ 하위 에이전트 등'),'claude_sub',true,SUB_TIP)+row('Codex','codex')+row(T('└ 하위 스레드'),'codex_sub',true,CSUB_TIP)+row('Antigravity','antigravity')+row(T('보조(Haiku)'),'helper')+'</table></div>'
-      +T('<h3>최근 7일 API 환산액 · USD 추정</h3><div class="tw"><table class="u"><tr><th>Claude</th><th>GPT (Codex)</th><th>Gemini (Antigravity)</th></tr><tr><td>{0}', fmtApiCost(claude))+'</td><td>'+fmtApiCost(codex)+'</td><td>'+fmtApiCost(tot.week.antigravity)+'</td></tr></table></div>'
-      +T('<div class="hint">GPT·Gemini는 기록된 토큰에 표준 API 단가를 적용합니다. GPT-6.3 Astra는 한 요청의 입력이 272,000토큰을 넘으면 장문 단가를 씁니다. 요청 구분이 없는 기록과 다른 GPT 모델은 짧은 문맥 기준입니다. GPT 캐시 쓰기는 30분 기준입니다. Claude는 CLI 세션 누적액의 증가분을 쓰고, 외부 사용량을 가져온 첫 턴은 토큰으로 추정합니다. 도구 요금과 단가가 없는 턴은 제외합니다. 구독 청구액과 다를 수 있습니다.</div><h3>일별 턴 수 · 최근 {0}일 (<span style="color:var(--claude)">■</span> Claude <span style="color:var(--codex)">■</span> Codex <span style="color:var(--agy)">■</span> Antigravity <span style="color:var(--muted)">■</span> 보조)</h3><div class="bars">{1}', usageDays, bars)+'</div>'
-      +T('<h3>모델별 · 최근 {0}일</h3><div class="tw"><table class="u"><tr><th>모델</th><th>턴</th><th>입력</th><th>출력</th><th>시간</th><th>환산</th></tr>{1}', usageDays, (models||T('<tr><td colspan="6">기록 없음</td></tr>')))+'</table></div>'
-      +(subDays?T('<h3>하위 에이전트 · 일별 · 최근 {0}일</h3><div class="tw"><table class="u"><tr><th>날짜</th><th>Claude 에이전트</th><th>Codex 스레드</th><th>입력</th><th>출력</th><th>환산</th></tr>{1}', usageDays, subDays)+'</table></div>':'')
-      +T('<h3>최근 턴</h3><div class="tw"><table class="u"><tr><th>시각</th><th>모델</th><th>시간</th><th>입력</th><th>출력</th></tr>{0}', (recent||T('<tr><td colspan="5">기록 없음</td></tr>')))+'</table></div>'
-      +T('<div class="hint">하위 에이전트 등은 Claude Code가 턴마다 보고하는 모델별 사용량에서 본 대화 몫을 뺀 값입니다(하위 에이전트, 그리고 있으면 자동 모드 검토나 컨텍스트 압축). 1.6.0 이전 턴에는 없습니다. 하위 스레드는 Codex가 이 창의 턴에서 스스로 띄운 스레드마다 마지막으로 기록한 누적값이고, 마지막으로 쓴 날에 셉니다. 환산액은 두 줄로 나눠 보여 주며 합계는 각 CLI가 보고한 턴 비용과 같습니다. 7일 환산액 표의 Claude에는 보조(Haiku)와 하위 에이전트 등이, GPT에는 Codex 하위 스레드가 들어 있습니다.</div>')
+    const subDays=u.days.filter(d=>(d.claude_sub&&d.claude_sub.turns)||(d.codex_sub&&d.codex_sub.turns)).reverse().map(d=>{const b=sumB(d.claude_sub,d.codex_sub);return '<tr><th>'+d.day+'</th><td>'+((d.claude_sub||Z).agents||0)+'</td><td>'+((d.codex_sub||Z).agents||0)+'</td><td>'+fmtTok(usageInputTokens(d.claude_sub||Z,'claude')+usageInputTokens(d.codex_sub||Z,'codex'))+'</td><td>'+fmtTok(b.output)+'</td><td>'+fmtApiCost(b)+'</td></tr>'}).join('');
+    const selected = tot.selected;
+    const entries = [
+      ['Claude','claude'],[T('└ 하위 에이전트 등'),'claude_sub',SUB_TIP],
+      ['Codex','codex'],[T('└ 하위 스레드'),'codex_sub',CSUB_TIP],
+      ['Antigravity','antigravity'],[T('보조(Haiku)'),'helper']
+    ];
+    const exact = n => n.toLocaleString('en-US');
+    const combine = day => {
+      const total = sumB(...entries.map(([,k]) => day[k]));
+      total.input = entries.reduce((v,[,k]) => v + usageInputTokens(day[k] || Z,k),0);
+      return total;
+    };
+    const total = combine(selected);
+    const selectedRows = entries.map(([label,k,tip]) => {
+      const b = selected[k] || Z;
+      return '<tr'+(tip?' class="usub" title="'+esc(tip)+'"':'')+'><th>'+label+'</th><td>'+
+        (tip ? b.agents || 0 : b.turns)+'</td><td>'+exact(usageInputTokens(b,k))+'</td><td>'+exact(b.output)+'</td></tr>';
+    }).join('');
+    const prices = group => {
+      const claude = sumB(group.claude, group.helper, group.claude_sub), codex = sumB(group.codex, group.codex_sub);
+      return '<div class="tw"><table class="u"><tr><th>Claude</th><th>GPT (Codex)</th><th>Gemini (Antigravity)</th></tr>'+
+        '<tr><td>'+fmtApiCost(claude)+'</td><td>'+fmtApiCost(codex)+'</td><td>'+fmtApiCost(group.antigravity)+'</td></tr></table></div>';
+    };
+    const daily = u.days.slice().reverse().map(d => {
+      const b = combine(d);
+      return '<tr><th>'+d.day+'</th><td>'+exact(b.input)+'</td><td>'+exact(b.output)+'</td><td>'+exact(b.input+b.output)+'</td><td>'+fmtApiCost(b)+'</td></tr>';
+    }).join('');
+    const period = (from === to ? from : from+' – '+to)+' · KST';
+    const summary = '<div class="usageSummary"><div id="usagePeriod">'+period+'</div>'+
+      '<div class="usageFigures">'+[[T('총 토큰'),exact(total.input+total.output)],[T('입력'),exact(total.input)],
+      [T('출력'),exact(total.output)],[T('API 환산액 · USD'),fmtApiCost(total)]].map(([label,value]) =>
+        '<div><span>'+label+'</span><strong>'+value+'</strong></div>').join('')+'</div></div>';
+    const compare = '<details id="usageCompare"><summary>'+T('오늘 · 최근 7일 · 전체 비교')+'</summary>'+
+      '<div class="tw"><table class="u"><tr><th></th><th colspan="3">'+T('오늘')+'</th><th colspan="3">'+T('최근 {0}일',7)+'</th><th colspan="2">'+T('전체')+'</th></tr>'+
+      '<tr><th></th>'+[T('턴'),T('입력'),T('출력'),T('턴'),T('입력'),T('출력'),T('턴'),T('출력')].map(x=>'<th>'+x+'</th>').join('')+'</tr>'+
+      entries.map(([label,k,tip])=>row(label,k,!!tip,tip)).join('')+'</table></div>'+
+      '<h3>'+T('최근 7일 API 환산액 · USD 추정')+'</h3>'+prices(tot.week)+'</details>';
+    // A new turn should not move the reader away from an older day.
+    const sameDates = $('#usagePeriod')?.textContent === period;
+    const dailyTop = sameDates ? $('#usageDaily .tw').scrollTop : 0;
+    const barsLeft = sameDates ? report.querySelector('.bars').parentElement.scrollLeft : null;
+    const open = [...report.querySelectorAll('details[open]')].map(el => el.id);
+    report.innerHTML = summary+
+      (total.turns ? '' : '<p class="hint">'+T('선택한 기간에 사용 기록이 없습니다.')+'</p>')+
+      '<h3>'+T('턴 · 토큰 (입력은 캐시 포함)')+'</h3><div class="tw"><table class="u" id="usageSelected"><tr><th></th><th>'+T('턴')+'</th><th>'+T('입력')+'</th><th>'+T('출력')+'</th></tr>'+
+      selectedRows+'</table></div>'+
+      '<h3>'+T('선택 기간 API 환산액 · USD 추정')+'</h3>'+prices(selected)+compare+
+      '<h3>'+T('구독 한도 · 각 도구가 마지막으로 보고한 값')+'</h3>'+
+      limitBlock('claude',u.limits.claude)+limitBlock('codex',u.limits.codex)+(state.meta&&state.meta.agy?limitBlock('antigravity',u.limits.antigravity):'')+
+      '<h3>'+T('일별 사용량')+'</h3>'+
+      (span > 366 ? '<div class="hint">'+T('366일을 넘는 기간은 사용 기록이 있는 날만 표시합니다.')+'</div>' : '')+
+      '<div class="hint">'+T('턴 수')+' · <span style="color:var(--claude)">■</span> Claude <span style="color:var(--codex)">■</span> Codex <span style="color:var(--agy)">■</span> Antigravity <span style="color:var(--muted)">■</span> '+T('보조')+'</div>'+
+      '<div class="tw"><div class="bars">'+bars+'</div></div>'+
+      '<details id="usageDaily"><summary>'+T('일별 토큰과 환산액')+'</summary><div class="tw"><table class="u"><tr><th>'+T('날짜')+'</th><th>'+T('입력')+'</th><th>'+T('출력')+'</th><th>'+T('합계')+'</th><th>'+T('환산')+'</th></tr>'+daily+'</table></div></details>'
+      +'<h3>'+T('모델별')+'</h3><div class="tw"><table class="u"><tr><th>'+T('모델')+'</th><th>'+T('턴')+'</th><th>'+T('입력')+'</th><th>'+T('출력')+'</th><th>'+T('시간')+'</th><th>'+T('환산')+'</th></tr>'+(models||T('<tr><td colspan="6">기록 없음</td></tr>'))+'</table></div>'
+      +(subDays ? '<h3>'+T('하위 에이전트 · 일별')+'</h3><div class="tw"><table class="u"><tr><th>'+T('날짜')+'</th><th>'+T('Claude 에이전트')+'</th><th>'+T('Codex 스레드')+'</th><th>'+T('입력')+'</th><th>'+T('출력')+'</th><th>'+T('환산')+'</th></tr>'+subDays+'</table></div>' : '')
+      +'<h3>'+T('선택 기간의 최근 턴')+'</h3><div class="tw"><table class="u"><tr><th>'+T('시각')+'</th><th>'+T('모델')+'</th><th>'+T('시간')+'</th><th>'+T('입력')+'</th><th>'+T('출력')+'</th></tr>'+recent+'</table></div>'
+      +'<h3>'+T('API 환산 방법')+'</h3>'
+      +T('<div class="hint">GPT·Gemini는 기록된 토큰에 표준 API 단가를 적용합니다. GPT-6.3 Astra는 한 요청의 입력이 272,000토큰을 넘으면 장문 단가를 씁니다. 요청 구분이 없는 기록과 다른 GPT 모델은 짧은 문맥 기준입니다. GPT 캐시 쓰기는 30분 기준입니다. Claude는 CLI 세션 누적액의 증가분을 쓰고, 외부 사용량을 가져온 첫 턴은 토큰으로 추정합니다. 도구 요금과 단가가 없는 턴은 제외합니다. 구독 청구액과 다를 수 있습니다.</div>')
+      +T('<div class="hint">하위 에이전트 등은 Claude Code가 턴마다 보고하는 모델별 사용량에서 본 대화 몫을 뺀 값입니다(하위 에이전트, 그리고 있으면 자동 모드 검토나 컨텍스트 압축). 1.6.0 이전 턴에는 없습니다. 하위 스레드는 Codex가 이 창의 턴에서 스스로 띄운 스레드마다 마지막으로 기록한 누적값이고, 마지막으로 쓴 날에 셉니다. 환산액은 두 줄로 나눠 보여 주며 합계는 각 CLI가 보고한 턴 비용과 같습니다. 환산액 표의 Claude에는 보조(Haiku)와 하위 에이전트 등이, GPT에는 Codex 하위 스레드가 들어 있습니다.</div>')
       +T('<div class="hint">이 창을 거친 턴만 집계됩니다(앱에서 직접 돌린 턴은 제외). Codex 한도는 Codex 세션 파일에 남은 최신 값, Claude 한도는 이 창의 Claude 턴이 보고한 값이나 claude /usage(모델 호출 없음, 많아야 10분에 한 번)로 읽은 값, Antigravity 한도는 agy의 /usage가 알려 준 남은 비율을 사용률로 바꾼 값입니다.</div>');
-    $('#usageClose').onclick=()=>{box.style.display='none'};$('#usageDays').onchange=ev=>{usageDays=Number(ev.target.value);loadUsage()};
+    for (const id of open) if (document.getElementById(id)) document.getElementById(id).open = true;
+    $('#usageDaily .tw').scrollTop = dailyTop;
+    const chart = report.querySelector('.bars').parentElement;
+    chart.scrollLeft = barsLeft ?? chart.scrollWidth;
     limitsBadge(u.limits);
-  }catch(e){box.innerHTML=PANEL_FAIL}
+  } catch {
+    if (request === usageRequest) $('#usageError').textContent = T('사용량을 불러오지 못했습니다. 기간을 확인하고 다시 적용하세요.');
+  } finally {
+    if (request === usageRequest) report.removeAttribute('aria-busy');
+  }
 }
 function limitsBadge(L){const parts=[];for(const a of ['claude','codex','antigravity']){const l=L&&L[a];if(!l||!l.windows)continue;const w=l.windows;const cell=k=>{const x=w[k];if(!x)return T('<span title="이 요금제에는 {0} 한도가 없습니다">{1} <span style="font-weight:600">없음</span></span>', winName(k), winName(k));const p=Math.round(x.pct||0);const s=limState(x,l);return '<span title="'+esc(s.tip)+'"'+(s.old?' style="opacity:.55"':'')+'>'+winName(k)+' <span style="font-weight:600;color:'+(s.gone?'var(--muted)':pctColor(p))+'">'+(s.gone?'—':p+'%')+'</span></span>'};parts.push('<span class="lim"><b class="who '+a+'">'+NAME[a]+'</b>'+cell('five_hour')+'<span>·</span>'+cell('seven_day')+'</span>')}$('#limitBadge').innerHTML=parts.join('')}
 async function loadLimitsBadge(){try{const r=await fetch('/api/usage?days=1');const u=await r.json();limitsBadge(u.limits)}catch(e){}}

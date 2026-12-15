@@ -468,7 +468,7 @@ The **Commit credit** group. In **Author** you choose whether commits are author
   <img src="../images/en/dark/chat-panel-usage.png" alt="Usage" width="464">
 </p>
 
-Usage: for the period (chosen at the top right), the subscription limits per model, the **Turns · tokens** table (today, 7 days, all, with a **└ Subagents etc.** row under Claude and a **└ Helper threads** row under Codex), **API-equivalent cost, last 7 days · USD estimate**, a bar chart of turns per day, totals per model (a model the subagents used on rows of its own) and the **Subagents · by day** table.
+The **Usage** panel after choosing both dates and clicking **Apply**. The top shows total tokens, input, output and estimated API cost for those dates. Expand **Daily tokens and API estimates** to see each day. Subscription limits always show the latest values from each tool.
 
 <p align="center">
   <img src="../images/en/dark/chat-panel-schedule.png" alt="Schedules" width="464">

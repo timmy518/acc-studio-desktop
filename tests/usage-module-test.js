@@ -299,3 +299,57 @@ test('unknown prices stay unpriced and recent records are returned newest first 
   assert.equal(state.log[0].id, 0);
   assert.equal(state.log[19].id, 19);
 }));
+
+test('an inclusive Seoul range filters all report views and keeps the previous Claude balance', () => atFixedTime(() => {
+  const { api, state, codexChildren } = fixture();
+  const from = '2026-01-15', to = from;
+  state.log = [
+    rec({ ts: '2026-01-14T14:59:59.999Z', session_id: 's', cost: 3, input: 750000 }),
+    rec({ ts: '2026-01-14T15:00:00.000Z', session_id: 's', cost: 3.2, input: 25000,
+      sub: { n: 1, input: 1000000, models: { 'claude-haiku-5-5': { n: 1, input: 1000000 } } } }),
+    rec({ ts: PREVIOUS, kind: 'helper', model: 'claude-haiku-5-5', input: 1000 }),
+    rec({ ts: TODAY, agent: 'codex', session_id: 'parent', input: 9000, model: 'gpt-6.3-astra' }),
+    rec({ ts: OLD, agent: 'codex', model: 'unknown', input: 17 })
+  ];
+  for (const [id, at] of [['in', PREVIOUS], ['before', OLD], ['after', TODAY]]) {
+    codexChildren.children.set(id, { id, last_ts: at });
+    state.lineages.set(id, { ancestor: 'parent' });
+    state.childTotals.set(id, { model: 'gpt-6.3-astra', input: 1000, cached: 0, cache_write: 0, output: 10 });
+  }
+  const u = api.usageReport({ from, to }), s = u.totals.selected;
+  assert.deepEqual(u.range, { from, to, today: '2026-01-16', span: 1 });
+  assert.deepEqual(u.days.map(d => d.day), [from]);
+  assert.deepEqual(u.recent.map(r => r.ts), [PREVIOUS, '2026-01-14T15:00:00.000Z']);
+  near(s.claude.cost, 0.1);
+  near(s.claude_sub.cost, 0.1);
+  assert.equal(s.claude_sub.agents, 1);
+  assert.equal(s.helper.turns, 1);
+  assert.equal(s.codex.turns, 0);
+  assert.equal(s.codex_sub.agents, 1);
+  assert.equal(s.codex_sub.input, 1000);
+  assert.equal(u.models.filter(m => m.agent === 'codex').length, 1);
+  assert.equal(u.models.find(m => m.agent === 'codex').sub, true);
+  assert.equal(u.totals.today.codex.input, 9000);
+  assert.equal(u.totals.all.codex_sub.agents, 3);
+  assert.deepEqual(api.usageReport({ period: 'yesterday' }).totals.selected, s);
+  assert.deepEqual(api.usageReport(7).totals.selected, u.totals.week);
+  assert.deepEqual(api.usageReport({ period: 'all' }).totals.selected, u.totals.all);
+}));
+
+test('calendar presets cross years, allow leap days and leave long empty ranges sparse', () => atFixedTime(() => {
+  const { api, state } = fixture();
+  state.log = [rec({ ts: '2024-02-29T12:00:00Z', input: 5000 }), rec({ ts: TODAY })];
+  assert.deepEqual(api.usageReport({ period: 'previous' }).range,
+    { from: '2025-12-01', to: '2025-12-31', span: 31, today: '2026-01-16' });
+  assert.equal(api.usageReport({ period: 'month' }).range.span, 16);
+  const leap = api.usageReport({ from: '2024-02-28', to: '2024-03-01' });
+  assert.deepEqual(leap.days.map(d => d.claude.turns), [0, 1, 0]);
+  assert.equal(api.usageReport({ period: 'all' }).range.from, '2024-02-29');
+  const none = api.usageReport({ from: '1000-01-01', to: '2023-12-31' });
+  for (const k of ['days', 'models', 'recent']) assert.deepEqual(none[k], []);
+  assert.equal(none.totals.selected.claude.input, 0);
+  for (const q of [{}, { period: 'no' }, { from: '2024-02-29' }, { from: '2024-01-02', to: '2024-01-01' },
+    { from: '2024-01-01', to: '2026-01-17' }, { from: '2025-02-29', to: '2025-03-01' },
+    { from: '2024-02-29', to: '2024-03-01', period: 'all' }])
+    assert.throws(() => api.usageReport(q), RangeError);
+}));

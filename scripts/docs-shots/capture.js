@@ -154,6 +154,15 @@ function writeDemoFiles(st, project) {
   fs.writeFileSync(path.join(st, 'handoff.jsonl'), '');
   fs.writeFileSync(path.join(st, 'scenarios.json'), JSON.stringify({ lang: LANG, fallback: W.fallbacks, list: W.scenarios(project) }, null, 1));
   const now = Date.now(), iso = ms => new Date(now + ms).toISOString(), at = new Date(now).toISOString();
+  // The temporary demo ledger spans a week, including one quiet day.
+  const past = [4, 7, 0, 9, 6, 12].flatMap((count, day) =>
+    Array.from({ length: count }, (_, n) => {
+      const [agent, model] = [['codex', 'gpt-6.3-astra'], ['claude', 'claude-opus-5-5'],
+        ['antigravity', 'gemini-4-neon-high']][(n + day) % 3];
+      return JSON.stringify({ ts: iso((day - 6) * 86400000), agent, model, kind: 'chat',
+        input: 1400 + n * 90, cached: 18240 + day * 3200, output: 410 + n * 115, ms: 2600 });
+    }));
+  fs.writeFileSync(path.join(st, 'state', 'usage.jsonl'), past.join('\n') + '\n');
   // 4: the live shots keep four Claude turns waiting at once. codexAllow: one 「항상 허용」 entry for the Codex approvals panel
   // (the demo's fake Codex runs in exec mode and cannot ask for one through a card). lang: the window's language (⚙ → 화면 언어).
   // schedules: a weekday 09:00 prompt and the 22:00 digest, written here with lastRun = now instead of through /api/schedule. A schedule

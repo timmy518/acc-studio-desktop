@@ -64,6 +64,17 @@ const LEDGER = [
   if (!await until(() => new RegExp(':' + PORT).test(log), 15000)) { console.error('the test instance did not start:\n' + log.slice(-600)); try { server.kill(); } catch (e) { /* gone */ } process.exit(2); }
   try {
     const u = (await call('GET', '/api/usage?days=14')).json || {};
+    const oldDay = new Date(Date.parse(LEDGER.at(-1).ts) + 9 * H).toISOString().slice(0, 10);
+    const old = await call('GET', '/api/usage?from=' + oldDay + '&to=' + oldDay);
+    check('one past day selects its daily, model, recent and total rows only', old.status === 200 &&
+      old.json.range.span === 1 && old.json.days[0].day === oldDay && old.json.models.length === 1 &&
+      old.json.models[0].model === 'gemini-3.8-flash' && old.json.recent.length === 1 &&
+      old.json.totals.selected.antigravity.input === 1000 && old.json.totals.selected.codex.turns === 0);
+    check('all time includes the older turn', (await call('GET','/api/usage?period=all')).json.range.from === oldDay);
+    for (const query of ['from=2026-02-30&to=2026-03-01','to=2024-01-01','from=x&to=y','period=month&days=7','period=month&period=all']) {
+      const bad = await call('GET', '/api/usage?' + query);
+      check('invalid range rejected: ' + query, bad.status === 400 && bad.json.error === 'invalid_usage_range');
+    }
     const wk = (u.totals || {}).week || {};
     const astra = u.models.find(m => m.agent === 'codex' && m.model === 'gpt-6.3-astra');
     check('Astra historical and long-context requests contribute to weekly and per-model USD amounts',

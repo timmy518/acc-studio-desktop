@@ -58,7 +58,16 @@ const updateBanner = action => [{ eval: `(() => {
   if (${action === 'retry'}) toast(I18N.lang === 'en'
     ? ${JSON.stringify(require('../../src/i18n/en.json')[invalidUpdate])} : ${JSON.stringify(invalidUpdate)}, 'err');
 })()` }, { waitFor: '#updateNotice:not([hidden])' }];
-const usagePanel = () => [...panel('#usageBtn'), { eval: `(() => {
+const usagePanel = (custom = false) => [...panel('#usageBtn'), { eval: `(async () => {
+  if (${custom}) {
+    const from = document.querySelector('#usageFrom');
+    from.value = state.usage.days.at(-7).day;
+    from.dispatchEvent(new Event('input'));
+    document.querySelector('#usageApply').click();
+    for (let n = 0; n < 100 && state.usage.range.span !== 7; n++) await new Promise(r => setTimeout(r, 50));
+    if (state.usage.range.span !== 7 || document.querySelector('#usageDays').value !== 'custom') throw Error('Custom dates were not applied');
+    document.querySelector('#usageDaily').open = true;
+  }
   const row = [...document.querySelectorAll('#usagePanel table.u tr')].find(tr => tr.querySelector('th')?.textContent.includes('gpt-6.3-astra'));
   if (!row || !row.lastElementChild.textContent.includes('$')) throw Error('Astra estimate missing from the usage panel');
 })()` }];
@@ -451,8 +460,8 @@ return [
     clip: [{ sel: '#settingsPanel > h3', text: ui('옆 패널') }, { sel: '#spTermRow' }, { sel: '#spBrowserRow' }], pad: 8,
     desc: '⚙ 설정의 「옆 패널」 묶음. 「다른 기기에서 터미널 입력 허용」과 「다른 기기에서 브라우저 조작 허용」(둘 다 기본 꺼짐)과 각 설명. 켤 때 한 번 묻고, 이 PC에서 연 창에서만 바꿀 수 있습니다. 이 PC에 터미널을 띄울 방법(node-pty나 Codex CLI)이 없으면 터미널 줄이, Chrome도 Chromium도 없으면 브라우저 줄이 나오지 않습니다.' },
   // taken late, after chat-steps-subagent: its subagent fills the subagent rows
-  { name: 'chat-panel-usage', title: '사용량 패널', url: '/', prep: usagePanel(), clip: '#drawer > .panel', pad: 0, height: 2000, late: true,
-    desc: '사용량: 기간 선택(14일), 모델별 구독 한도(5시간·주간 사용률과 리셋 시각, 값의 출처), 「턴 · 토큰」 표(오늘·7일·전체, Claude 아래 「└ 하위 에이전트 등」과 Codex 아래 「└ 하위 스레드」 줄은 턴 칸에 하위 에이전트·스레드 수), 「최근 7일 API 환산액 · USD 추정」(Claude는 보조·하위 에이전트 포함), 일별 턴 수 막대, 모델별 합계(GPT-6.3 Astra의 API 환산액과 턴·입력·출력·시간, 하위 에이전트가 쓴 모델은 「하위 에이전트 등」 줄로 따로), 「하위 에이전트 · 일별」 표.' },
+  { name: 'chat-panel-usage', title: '사용량 패널', url: '/', prep: usagePanel(true), clip: '#drawer > .panel', pad: 0, height: 3330, late: true,
+    desc: '직접 선택한 한국 시간 7일의 총 토큰, 입력·출력과 API 환산액. 도구별 사용량 아래에 현재 구독 한도, 일별 토큰과 환산액, 모델별 합계와 하위 에이전트 기록이 나옵니다.' },
   { name: 'chat-panel-schedule', title: '예약 패널', url: '/', prep: panel('#schedBtn'), clip: '#drawer > .panel', pad: 0, height: 1300,
     desc: '예약: 정한 시각에 지시를 실행하는 예약(시연: 평일 09:00 「아침 테스트 점검」)과 하루 한 번 다이제스트.' },
   { name: 'chat-panel-team', title: '팀 패널', url: '/', prep: panel('#teamBtn'), clip: '#drawer > .panel', pad: 0, height: 1300,

@@ -166,6 +166,14 @@ namespace AccStudio
             return info != null && IsNode(info.detached ? info.serverPid : info.pid) ? info : null;
         }
 
+        // Local health probes use the application version, including a possible
+        // prerelease or build suffix. A '+' here does not mean a lost connection.
+        internal static bool ServerVersion(string version)
+        {
+            return version != null && version.Length <= 256 &&
+                Regex.IsMatch(version, @"\A[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\z");
+        }
+
         internal static async Task<Status> Probe(Choice choice, bool full)
         {
             if (choice.Remote) return await RemoteServer.Probe(choice, full);
@@ -177,7 +185,7 @@ namespace AccStudio
                     if (!resp.IsSuccessStatusCode) return null;
                     var status = Parse<Status>(await resp.Content.ReadAsStringAsync());
                     if (status == null || !status.ok || status.pid <= 0 || status.generation < 1 ||
-                        !Regex.IsMatch(status.version ?? "", @"^\d+\.\d+\.\d+[-.a-zA-Z0-9]*$") ||
+                        !ServerVersion(status.version) ||
                         !Regex.IsMatch(status.build ?? "", @"^[0-9a-f]{64}$")) return null;
                     if (choice.own)
                     {
