@@ -158,6 +158,14 @@ namespace AccStudio
             await WaitFor(() => Task.FromResult(signedIn), "resume a saved remote web session");
             await Ui(workspace, "location.hash===" + fragment + " && document.querySelector('#text').value==='Remote draft'",
                 "same remote conversation and draft restored");
+            // A previous tab can have received the sign-in redirect just as this
+            // profile restored its session. Navigate for real and wait for a new document.
+            await workspace.ExecuteScriptAsync("window.beforeLoginNavigation=true");
+            workspace.CoreWebView2.Navigate(testA + "login");
+            await Ui(workspace, "!window.beforeLoginNavigation && location.pathname==='/' && location.hash===" + fragment +
+                " && composerRouteReady() && document.querySelector('#text').value==='Remote draft'",
+                "a late sign-in link reopens the same authenticated chat and draft");
+            await WaitFor(() => Task.FromResult(signedIn), "reopened chat confirms the remote session");
             await workspace.ExecuteScriptAsync("document.querySelector('#logoutBtn').click()");
             await Ui(workspace, "location.pathname==='/login' && !!document.querySelector('#t')", "sign out through the web UI");
             Expect(!signedIn, "sign-out clears the connected indication");

@@ -96,6 +96,12 @@ function createWindowHttp() {
         const workerRoute = clusterRoutes.matchWorker(req, url);
         if (workerRoute) return await workerRoute(req, res, url);
         if (!authed(req)) return await access.guest(req, res, url);
+        // A tab can arrive at /login after its session has been restored.
+        // Send it back to this server only, without forwarding query parameters.
+        if (req.method === 'GET' && url.pathname === '/login') {
+          res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' });
+          return res.end();
+        }
         if (req.method === 'POST' && !STATE_ONLY.test(url.pathname)) {
           const refuse = () => json(res, 503, { error: T('서버를 다시 시작하는 중입니다. 몇 초 뒤 다시 해 주세요') });
           if (restarting) return refuse();

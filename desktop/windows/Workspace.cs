@@ -101,7 +101,14 @@ namespace AccStudio
                             if (page.Query.Length == 0 && page.Fragment.Length == 0 && ConversationFragment(targetChat)) {
                                 e.Cancel = true;
                                 var target = new Uri(address, targetChat).AbsoluteUri;
-                                BeginInvoke((Action)(() => { if (view == workspace && !closing) core.Navigate(target); }));
+                                BeginInvoke((Action)(() => {
+                                    if (view != workspace || closing) return;
+                                    // A delayed /login redirect can land on the current chat.
+                                    // Navigating to the same fragment keeps the old document,
+                                    // so no fresh metadata arrives to confirm the session.
+                                    if (string.Equals(core.Source, target, StringComparison.Ordinal)) core.Reload();
+                                    else core.Navigate(target);
+                                }));
                             }
                         }
                     }

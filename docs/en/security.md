@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/security.md)
 
-> As of 2026-12-15 · v1.9.0
+> As of 2026-12-15 · v1.9.4
 
 A window opened on this PC opens without signing in; other devices must sign in with a password. This document covers the sign-in cookie and the failure lock, the two password methods and how to change the password, what `--lan`, `--proxy` and `--tunnel-port` mean and what to watch out for, the secret vault that holds operational secrets, and the files you must not commit along with the check to run before pushing. The routes for reaching the window from a phone or from outside (same network, Tailscale, Funnel, NAS reverse proxy) are in [remote-access.md](remote-access.md).
 
@@ -38,6 +38,7 @@ A window opened on this PC opens without signing in; other devices must sign in 
 
   Up to 1.2.1 coming from `127.0.0.1` was enough, and forwarding headers were looked at only with `--proxy`. So a tunnel on the same PC used without `--proxy` let outside visitors in without a password and even handed them the password shown in **Access**.
 - **Other devices:** need a sign-in cookie. Without one, the screen address (`/`) redirects to the sign-in screen (`/login`), and the API returns 401.
+  - If the session is already active when you open `/login`, the server sends you back to its own chat page (`/`). This also works if you signed in in another tab or the session came back during reconnection. The server ignores any destination in the link.
 - If the server listens only on `127.0.0.1` without `--lan`, other devices cannot connect at all.
 
 <p align="center">

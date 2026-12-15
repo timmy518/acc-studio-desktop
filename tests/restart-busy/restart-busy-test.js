@@ -13,7 +13,8 @@ const http = require('http'), net = require('net'), fs = require('fs'), os = req
 const FILE = path.resolve(process.argv[2] || path.join(__dirname, '..', '..', 'src', 'server', 'live-view.js'));
 const WRAP = path.join(__dirname, '..', 'shared-conversation', 'instance.js');
 const PORT = 47851;
-const ST = fs.mkdtempSync(path.join(os.tmpdir(), 'agentchat-restart-'));
+// On hosted Windows TEMP can use an 8.3 alias. Use Git's full path for both snapshot queries.
+const ST = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'agentchat-restart-')));
 const WORK = path.join(ST, 'work').replace(/\\/g, '/');
 const FILES = 40; // enough files that writing them back takes a while (one git call each)
 fs.mkdirSync(WORK, { recursive: true }); fs.mkdirSync(path.join(ST, 'state'), { recursive: true });

@@ -4,6 +4,12 @@
 
 The server version is in `package.json` and the Windows app version is in `desktop/release.json`. The newest changes appear first.
 
+## Desktop 0.3.4 / ACC Studio 1.9.4 — 2026-12-15
+
+If your session is active when you reach the [sign-in page](docs/en/security.md) during reconnection, the server now returns you to the chat. This fixes a `404 not found` response. If your session has expired, you still need to sign in.
+
+Fixed a sign-in prompt that could stay in the toolbar after the app restored the remote conversation and draft.
+
 ## Desktop 0.3.3 / ACC Studio 1.9.3 — 2026-12-15
 
 Choose a start and end date in [Usage](docs/en/features.md#102-usage-panel). View total, input and output tokens, daily and per-model usage and estimated API costs for those dates in Korea time. The **Subagents by day** table uses the same dates. The comparison still includes the seven-day estimate.

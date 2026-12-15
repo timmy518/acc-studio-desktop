@@ -88,6 +88,24 @@ test('origin comes before worker authentication, which is separate from the wind
   assert.deepEqual(calls, ['worker', 'guest', 'agent']);
 });
 
+test('a delayed sign-in navigation returns to the same server only for an existing session', async () => {
+  const { call, calls } = fixture();
+  const get = (url, opts) => call(url, { method: 'GET', remote: true, ...opts });
+  assert.equal(JSON.parse((await get('/login', { guest: true })).body).name, 'guest');
+  for (const url of ['/login', '/login?next=//elsewhere']) {
+    const r = await get(url);
+    assert.equal(r.code, 302);
+    assert.equal(r.headers.Location, '/');
+    assert.equal(r.headers['Cache-Control'], 'no-store');
+    assert.equal(r.headers['Set-Cookie'], undefined);
+    assert.equal((await get(r.headers.Location)).body, 'page');
+  }
+  assert.equal((await get('/login', { headers: { origin: 'https://elsewhere' } })).code, 403);
+  assert.equal((await call('/login', { remote: true })).code, 404);
+  assert.equal((await get('/login/other')).code, 404);
+  assert.deepEqual(calls, ['guest']);
+});
+
 test('the shared POST header gate follows the routes with their own checks', async () => {
   const { call, calls } = fixture();
   const headers = { 'x-agent-chat': undefined };

@@ -76,13 +76,13 @@ The build includes Node.js 24, jj, Dolt and node-pty for Windows. The dedicated 
 
 ### Usage dates and connection status
 
-Open **Tools ▾ → Usage**, choose both dates and click **Apply**. The connected server calculates the [selected period](features.md#102-usage-panel). Standalone uses server 1.9.3 bundled with Desktop 0.3.3. For an existing local or remote server, update that server on its host PC.
+Open **Tools ▾ → Usage**, choose both dates and click **Apply**. The connected server calculates the [selected period](features.md#102-usage-panel). Standalone uses server 1.9.4 bundled with Desktop 0.3.4. For an existing local or remote server, update that server on its host PC.
 
 The desktop app now recognizes local server versions with build metadata such as `+local.2`. This fixes an incorrect “Reconnecting…” status while the server is reachable.
 
 ### Use the Chrome extension
 
-Starting with 0.3.0, the setup EXE, MSI and ZIP include **ACC Studio for Chrome**. Load `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension` in Chrome once, or use the folder beside `ACC Studio.exe` in the ZIP. If you already use the web edition’s extension, keep that copy. Standalone in Desktop 0.3.3 includes server 1.9.3 with [GPT-6.3 Astra cost estimates](operations.md#cost-estimates-in-the-usage-tab). Update existing servers to 1.9.0 or later. For remote connections, pair in a local window on the server PC and approve in Chrome there. [Connection steps](side-pane.md#connect-a-chrome-tab)
+Starting with 0.3.0, the setup EXE, MSI and ZIP include **ACC Studio for Chrome**. Load `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension` in Chrome once, or use the folder beside `ACC Studio.exe` in the ZIP. If you already use the web edition’s extension, keep that copy. Standalone in Desktop 0.3.4 includes server 1.9.4 with [GPT-6.3 Astra cost estimates](operations.md#cost-estimates-in-the-usage-tab). Update existing servers to 1.9.0 or later. For remote connections, pair in a local window on the server PC and approve in Chrome there. [Connection steps](side-pane.md#connect-a-chrome-tab)
 
 Install the CLIs you want on the **server PC** and sign in using your subscriptions. Choose **＋ New conversation**, select a model and send your first message. See [setup](../../README.md) and [lead mode](lead-mode.md).
 
@@ -95,7 +95,9 @@ To use a home PC from a laptop, leave the home server running and set up [remote
 </p>
 
 1. Choose **Remote server**. Enter an address such as `https://studio.example.org:8443` or paste a sign-in URL (`/login`) or chat link (`/#c=…`) from your browser. A chat link opens that conversation after sign-in. Addresses with credentials, query strings or other paths are rejected.
-2. Click **Connect** and check the server address in the toolbar before entering your password on the server’s sign-in page. If you are already signed in through the app, it opens your chat.
+2. Click **Connect** and check the server address in the toolbar before entering your password on the server’s sign-in page. If you are already signed in through the app, it opens your chat. If the sign-in link shows `404 not found` when you reconnect, update the remote server to 1.9.4 or later.
+
+When you return to the same chat after sign-in, the app checks the server response again before showing the connected status. If the toolbar still asks you to sign in while your chat is open, update Desktop to 0.3.4 or later.
 
 <p align="center">
   <img src="../images/en/dark/desktop-remote-bar.png" alt="Check the remote server address in the toolbar before signing in" width="100%">

@@ -34,7 +34,14 @@ const login = (token, headers = {}, port = PORT) => call('POST', '/api/login', {
   const env = { ...process.env, SHARED_TEST_DIR: ST, AGENTCHAT_LANG: 'ko', LIVE_VIEW_PROXY: '1', LIVE_VIEW_TOKEN: PASS, AGENTCHAT_TUNNEL_PORT: String(TUNNEL), AGENTCHAT_LOGIN_GLOBAL_LIMIT: '12' };
   for (const k of ['AGENTCHAT_TRUSTED_PROXIES', 'AGENTCHAT_CLIENT_IP_HEADER', 'LIVE_VIEW_AUTH_MODE']) delete env[k];
   const server = spawn(process.execPath, [WRAP, FILE, String(PORT)], { cwd: os.homedir(), env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-  let log = ''; server.stdout.on('data', c => { log += c; }); server.stderr.on('data', c => { log += c; });
+  let log = '';
+  for (const stream of [server.stdout, server.stderr])
+    stream.setEncoding('utf8').on('data', chunk => { log += chunk; });
+  // HTTP replies and the child process's two pipes arrive independently on Windows.
+  async function logged(pattern) {
+    for (let i = 0; i < 100 && !pattern.test(log); ++i) await sleep(20);
+    return pattern.test(log);
+  }
   let up = false; for (let i = 0; i < 60 && !up; i++) { await sleep(250); up = (await call('GET', '/api/meta')).status === 200 && (await call('GET', '/api/meta', { port: TUNNEL })).status !== 0; }
   if (!up) { console.error('the test instance did not start:\n' + log.slice(-800)); try { server.kill(); } catch (e) { /* gone */ } process.exit(2); }
   try {
@@ -65,6 +72,11 @@ const login = (token, headers = {}, port = PORT) => call('POST', '/api/login', {
     const cookie = String((r.headers['set-cookie'] || [])[0] || '');
     check('the right password through the tunnel signs in with a Secure session cookie', r.status === 200 && /^agentchat=[0-9a-f]{48};/.test(cookie) && /; Secure/.test(cookie), `${r.status} ${cookie.slice(0, 60)}`);
     const sid = cookie.split(';')[0];
+    r = await call('GET', '/login', { port: TUNNEL, headers: { Cookie: sid } });
+    check('a late sign-in page returns to the same server without changing the session',
+      r.status === 302 && r.headers.location === '/' && r.headers['cache-control'] === 'no-store' && !r.headers['set-cookie'], r.status);
+    r = await call('GET', '/login', { port: TUNNEL });
+    check('a visitor without a session still sees the sign-in form', r.status === 200 && r.text.includes('/api/login'), r.status);
     r = await call('GET', '/api/meta', { port: TUNNEL, headers: { Cookie: sid } });
     check('a signed-in visitor is not this PC and gets no password', r.status === 200 && r.json.local === false && r.json.token === undefined, JSON.stringify({ s: r.status, local: r.json?.local, token: r.json?.token ? 'sent' : undefined }));
     r = await call('POST', '/api/token/rotate', { body: {}, port: TUNNEL, headers: { Cookie: sid } });
@@ -76,7 +88,7 @@ const login = (token, headers = {}, port = PORT) => call('POST', '/api/login', {
     check('10 wrong passwords lock that address even when the visitor changes the first X-Forwarded-For value', r.status === 429 && r.json?.scope === 'address', `${r.status} ${r.text}`);
     r = await login(PASS, { 'X-Forwarded-For': '198.51.100.31' });
     check('another address can still sign in', r.status === 200, r.status);
-    check('the server log names the locked address', /로그인 실패 10회: 198\.51\.100\.30 → 15분 잠금/.test(log), log.split('\n').filter(l => /로그인 실패/.test(l)).slice(-1)[0]);
+    check('the server log names the locked address', await logged(/로그인 실패 10회: 198\.51\.100\.30 → 15분 잠금/), log.split('\n').filter(l => /로그인 실패/.test(l)).slice(-1)[0]);
 
     // the limit over all addresses (12 here): 10 failures above, 2 more from fresh addresses reach it
     await login('wrong-a', { 'X-Forwarded-For': '198.51.100.40' });
@@ -84,7 +96,7 @@ const login = (token, headers = {}, port = PORT) => call('POST', '/api/login', {
     check('the 12th failure over all addresses is still answered as a wrong password', r.status === 401, r.status);
     r = await login(PASS, { 'X-Forwarded-For': '198.51.100.42' });
     check('then even the right password from a new address is refused for now', r.status === 429 && r.json?.scope === 'all', `${r.status} ${r.text}`);
-    check('the server log says every sign-in is held', /모든 주소를 합쳐 15분 안에 12회 틀려/.test(log), log.slice(-300));
+    check('the server log says every sign-in is held', await logged(/모든 주소를 합쳐 15분 안에 12회 틀려/), log.slice(-300));
     r = await call('GET', '/api/meta', { port: TUNNEL, headers: { Cookie: sid } });
     check('a device already signed in keeps working', r.status === 200, r.status);
     r = await call('GET', '/api/meta');
