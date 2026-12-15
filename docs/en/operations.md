@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/operations.md)
 
-> As of 2026-12-15 · v1.9.3
+> As of 2026-12-15 · v1.9.5
 
 This document covers how to keep the server running, when to use **Apply live** and **Restart server**, how the Claude CLI auto-update and the limit numbers are read, billing cautions, where to look at logs, a troubleshooting table, and how to run the tests. The repository has no autostart tool, so it describes the author's setup in general terms.
 
@@ -248,12 +248,19 @@ The limit values are saved in `usage-limits.json` in the state folder and surviv
 
 Delegation is declined if any applicable window has no more quota left than the configured reserve. For example, with a 10% weekly reserve, exactly 10% remaining still blocks delegation. Once the reset time has passed, that reading no longer blocks delegation.
 
+## Usage retention
+
+- Each turn that reports usage adds a line to `usage.jsonl` in the state folder. Entries do not expire with age or when a chat is removed from the list.
+- Starting with server 1.9.5, `usage-codex-children.jsonl` also keeps measurements for Codex helper threads whose parent session has usage on this server. It contains only a hash of the individual thread ID, timestamp, model and token counts. Threads that share a parent remain distinct.
+- The server collects measurements at startup, after a Codex turn and during session discovery. It attributes the first total to the last recorded day, then counts only increases. Duplicate or regressing counters add nothing. Files removed before the first observation cannot be reconstructed.
+- Both files are included in [chat record backups](backup.md). Keep them together when moving the server. Expiring backup copies does not shorten the history on the running server.
+
 ## Cost estimates in the usage tab
 
 The amounts in the **Usage** panel are not actual charges but an estimate of "what the same tokens would have cost on the API".
 
 - **Claude:** the `total_cost_usd` the CLI gives is the running total of the whole session, not of that turn. So the increase over the previous entry of the same session counts as that turn's amount. For a first entry that carries a total built up outside the window (a session handed over from the desktop app, a fork and so on), if the total is larger than 1.5 times the value computed from the tokens plus $0.05, the tokens multiplied by the official rates (as of 2026-12-08) are used instead. Cache writes are counted at the 1-hour rate Claude Code uses (twice the input rate). Before 2026-12-08 the totals were added as they were, and a week of use of about $85 showed as $9,088. The total covers the subagents too. Since 1.6.0 the tables move the tokens of subagents etc. at the official rates onto the **Subagents etc.** row (the two rows still add up to the same), and a first entry priced by its tokens counts the subagents' tokens as well. Before, a new session's first turn that used subagents had a total far above its token price, was taken for "a total built up outside the window", and lost the subagents' share.
-- **Subagents etc. and helper threads:** the tokens a Claude turn used outside its main conversation are the per-model usage the CLI gives at the end of the turn (`model_usage_since_last_result`) less the main conversation's own usage (`usage`), kept as `sub` in the ledger. A thread Codex started by itself in this window's turns is priced at Codex rates from the last running total in its record (`total_token_usage` of `token_count`).
+- **Subagents etc. and helper threads:** the tokens a Claude turn used outside its main conversation are the per-model usage the CLI gives at the end of the turn (`model_usage_since_last_result`) less the main conversation's own usage (`usage`), kept as `sub` in the ledger. For each Codex helper thread the server reads the cumulative counters (`total_token_usage` in `token_count`) and applies the model’s rates.
 - **Codex (GPT)** includes cache reads and writes in input. The ledger subtracts reads, then the estimate separates writes from ordinary input. Each write counts once in the displayed input. Estimates exclude tool fees and speed-tier adjustments.
 - **Antigravity:** it already reports plain input and cache reads separately, so the cache is not subtracted from the input. Entries before 2026-12-08 often have an input of 0 (the cache was subtracted once more back then). Gemini models use Gemini rates, and Claude models reached through Antigravity use Claude rates.
 - Models not in the rate table and turns that cannot be converted are left out of the total.
@@ -314,6 +321,7 @@ Reference rates live in `apiRates`, `longAstraRates` and `claudeRates` in `src/s
 | State folder | `<data>\handoff\state\` |
 | ⚙ settings, conversation names, pins, hides, schedules, tombstones of deleted conversations and so on | `webchat-sessions.json` in the state folder |
 | Usage per turn | `usage.jsonl` in the state folder (one line per usage report, including `ok`) |
+| Codex helper thread usage | `usage-codex-children.jsonl` in the state folder (counters per thread) |
 | Subscription limits | `usage-limits.json` in the state folder |
 | Snapshot list | `snapshots.json` in the state folder |
 | Claude model names and update history | `claude-models.json` in the state folder |

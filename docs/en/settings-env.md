@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/settings-env.md)
 
-> As of 2026-12-15 · v1.9.0
+> As of 2026-12-15 · v1.9.5
 
 This document gathers the settings that are not on any screen: the commands and arguments that start the server, every environment variable the code reads, and where the configuration and state files the program creates and reads are kept. Settings you change on screen are in [settings.md](settings.md).
 
@@ -405,6 +405,7 @@ Folder names are for `npm start`. For the locations in other ways of running, se
 | `webchat-logins.json` | Sign-in sessions of other devices | Excluded |
 | `login-auth.json` | Hashes of the hash-method password and recovery codes | Excluded |
 | `usage.jsonl` | Tokens, time and model for turns that report usage | Included |
+| `usage-codex-children.jsonl` | Codex helper counters, model, time and a hash of the thread ID. Neither usage file expires | Included |
 | `usage-limits.json` | The subscription limits each tool last reported | Included |
 | `snapshots.json` | List of pre-turn snapshots (latest 2,000) | Included |
 | `steps/` | Work step records of turns | Included |

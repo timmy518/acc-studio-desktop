@@ -3,8 +3,8 @@
   "pairs": {
     "CHANGELOG.md": {
       "ko": "CHANGELOG.ko.md",
-      "enSha256": "a0131b0ac5fe5b08a9978117813c2aba23c3f7a18836e96bd3b9e9358a2bc986",
-      "koSha256": "644ac385887c0e28900915e2928f23132c8ba058784cc4bf6cca8c133662d05e"
+      "enSha256": "9cfd1b163f7c7a1314545d1e31c77bc569523903fed4530a371e7630cb9aef5d",
+      "koSha256": "37ec0bdb0670a04148d228122d287cae2a1eaf564e09584c80eccc001c059d9c"
     },
     "CONTRIBUTING.md": {
       "ko": "CONTRIBUTING.ko.md",
@@ -13,8 +13,8 @@
     },
     "README.md": {
       "ko": "README.ko.md",
-      "enSha256": "9c031ceff6aeb34d5b686870d100afb6815c93663b4707d904d6cbb3f4a58555",
-      "koSha256": "159b4b644679aa14ddea3f237d323db25caf1cb0aac89a84b21c38af1ba26bff"
+      "enSha256": "38a369ad9539f7f9c8084a0f8c11636c5d92fff5b232729b74e65b1f300f0955",
+      "koSha256": "0d1e0990a1b941ce1fd002319965ffe6ee22636bf878e5baf007de377d2b73f1"
     },
     "deploy/NAS-install-guide.md": {
       "ko": "deploy/NAS-install-guide.ko.md",
@@ -63,8 +63,8 @@
     },
     "docs/en/desktop.md": {
       "ko": "docs/ko/desktop.md",
-      "enSha256": "e0f561d32eda48a9aaffa371a42c76f21ce5c3dea5502894cea941bcff2366b4",
-      "koSha256": "4630c8b0ae6d295ae7eb477430399a59340e7ed2d79b138fbb94153b0689fa9e"
+      "enSha256": "6ae6a3c3ae2cf844c60ea64c2eade8a3809034762092fd532d3bf43881cd1b00",
+      "koSha256": "7b0884d3c0602a6f36ceec13cabe80f18b99e5e6eee0491ea7806b2b872f8bc8"
     },
     "docs/en/environment.md": {
       "ko": "docs/ko/environment.md",
@@ -73,8 +73,8 @@
     },
     "docs/en/features.md": {
       "ko": "docs/ko/features.md",
-      "enSha256": "9d33d932a6d215bca0a4281df2fe7458a998fcbb426fbdcd2379affe71d76800",
-      "koSha256": "2c83596c55d2d8bfb10161ab515f2770389e410c2dd6258754db8c5b99931ae7"
+      "enSha256": "6aaa0db469252d9913dfbd96e4b0699075249d81c5dc2620ab8cfc0bb27f77a3",
+      "koSha256": "dd34fb54a0c09981d0e1a3e3d2eb494e35c2b431a30b4cc537475150ae1dfd6c"
     },
     "docs/en/getting-started.md": {
       "ko": "docs/ko/getting-started.md",
@@ -88,8 +88,8 @@
     },
     "docs/en/how-it-works.md": {
       "ko": "docs/ko/how-it-works.md",
-      "enSha256": "7776bfb4b821f45e875d3f39023c28b0861995e8baa4fa6c9faa33020a68ff93",
-      "koSha256": "3aa257278761114717f2d44e3148b9623d324ef4c0e466b45cda23aed04ec360"
+      "enSha256": "bbd17a9386324962ae01c063f99257c2c14ea3aa5bfabc5a056d068f438f9eb7",
+      "koSha256": "fcd985c4bb0d634277c6acaa37a9023ca16d2e2deda0f497bee7a23893a4ee5e"
     },
     "docs/en/lead-mode.md": {
       "ko": "docs/ko/lead-mode.md",
@@ -103,8 +103,8 @@
     },
     "docs/en/operations.md": {
       "ko": "docs/ko/operations.md",
-      "enSha256": "f9cb1fd60288183f0710e44ffad53232a63ead5f808ddaf61201af1839159dd0",
-      "koSha256": "67d091f9765c92885817b8b460b72c38275fc51181a9e6fe11313d190c194885"
+      "enSha256": "a7be3255a56b19871d75f081fc8d6819c818981e9ce81baa0fde30f4c5729f4c",
+      "koSha256": "24d5c332c3d7c83c670b7969bd86f1eb72150eac8cea88ac8934e80d8f4da5ea"
     },
     "docs/en/permissions.md": {
       "ko": "docs/ko/permissions.md",
@@ -123,8 +123,8 @@
     },
     "docs/en/screens.md": {
       "ko": "docs/ko/screens.md",
-      "enSha256": "33c65a4dc417b6e02262bb51ced970d0e5a1fc2d456060c2525828616b72d01f",
-      "koSha256": "0b41887f18c06af2a003c9abb09526590ebd055183c93efad28971ea690b5b0e"
+      "enSha256": "09c9e92cd7ac07c3b18fa04683c0d726b08e0929e5e85c2ea62032a3c9d7c6ed",
+      "koSha256": "89dcd9fa2fe3a4b01982d4800fa5e1a525c235da92f43034a88527dd6908fcdc"
     },
     "docs/en/security.md": {
       "ko": "docs/ko/security.md",
@@ -133,8 +133,8 @@
     },
     "docs/en/settings-env.md": {
       "ko": "docs/ko/settings-env.md",
-      "enSha256": "9e95f640367df5b4c9566b88bad8bbee6fe85631eec9d9291d3c524d3d678730",
-      "koSha256": "fd25157d70a037cd43ff833a08ae3cc50c2d4ce94ca162ebb41310d7b606b08f"
+      "enSha256": "bcceefa108378c58029632f2cc4d7a135939e6bf21f40931e70e1f15a15cebaf",
+      "koSha256": "8002325a086d23465aaf198bf867021dc08941af4d6d4038929813d87e1f0f37"
     },
     "docs/en/settings.md": {
       "ko": "docs/ko/settings.md",

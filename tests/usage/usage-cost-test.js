@@ -27,6 +27,7 @@ const rec = o => ({ agent: 'claude', model: 'claude-opus-5-5', effort: '', kind:
 // Opus 5.5: input 4, 1-hour cache write 8, cache read 0.2, output 20 USD per million tokens
 const opusEst = (i, cr, cw, o) => (i * 4 + cw * 8 + cr * 0.2 + o * 20) / 1e6;
 const S1 = 'aaaaaaaa-0000-4000-8000-000000000001', S2 = 'bbbbbbbb-0000-4000-8000-000000000002', S3 = 'cccccccc-0000-4000-8000-000000000003';
+const parent = 'dddddddd-0000-4000-8000-000000000004';
 const LEDGER = [
   // a session handed over from the app: its first turn in the ledger carries $360.99 of earlier turns
   rec({ ts: ago(5), session_id: S1, input: 4, cached: 547053, cache_write: 462608, output: 13119, cost: 360.9947 }),
@@ -40,7 +41,7 @@ const LEDGER = [
   // the helper's Haiku run (fresh session each time)
   rec({ ts: ago(1), session_id: S3, model: 'claude-haiku-5-5', kind: 'helper', input: 2, cached: 9427, cache_write: 10467, output: 175, cost: 0.00227537 }),
   // An aggregate-only Astra row and one with an observed long request.
-  rec({ ts: ago(3), agent: 'codex', model: 'gpt-6.3-astra', input: 10000, cached: 20000, cache_write: 2000, output: 500 }),
+  rec({ ts: ago(3), agent: 'codex', session_id: parent, model: 'gpt-6.3-astra', input: 10000, cached: 20000, cache_write: 2000, output: 500 }),
   rec({ ts: ago(2), agent: 'codex', model: 'gpt-6.3-astra', input: 72001, cached: 200000, cache_write: 20000, output: 5000,
     long_context: { input: 72001, cached: 200000, cache_write: 20000, output: 5000 } }),
   // Antigravity: one model at three levels, and a record from 40 days ago that the 14-day table must leave out
@@ -57,12 +58,30 @@ const LEDGER = [
   fs.writeFileSync(path.join(ST, 'state', 'webchat-sessions.json'), JSON.stringify({ byFolder: {}, settings: { autoName: false, snapshots: false, codexRunner: 'exec' } }));
   fs.writeFileSync(path.join(ST, 'state', 'usage.jsonl'), LEDGER.map(r => JSON.stringify(r)).join('\n') + '\n');
   fs.writeFileSync(path.join(ST, 'fake.json'), JSON.stringify({ delay: { antigravity: 150 }, agyUsage: { input_tokens: 206819, cache_read_tokens: 1205594, output_tokens: 13564 } }));
+  // Only the fake account has this child. The same parent session_id is not the child id.
+  const home = path.join(ST, 'home'), child = 'eeeeeeee-0000-4000-8000-000000000005';
+  const rollout = path.join(home, '.codex', 'sessions', 'rollout-' + child + '.jsonl');
+  const saved = path.join(ST, 'state', 'usage-codex-children.jsonl');
+  fs.mkdirSync(path.dirname(rollout), { recursive: true });
+  fs.writeFileSync(rollout, [
+    { type: 'session_meta', payload: { id: child, session_id: parent, source: { subagent: { thread_spawn: { parent_thread_id: parent } } } } },
+    { type: 'turn_context', payload: { model: 'gpt-6.2-sol' } },
+    { type: 'event_msg', timestamp: ago(20 * 24), payload: { type: 'token_count', info: {
+      total_token_usage: { input_tokens: 150, cached_input_tokens: 25, output_tokens: 12 },
+    } } },
+  ].map(r => JSON.stringify(r) + '\n').join(''));
   const env = { ...process.env }; for (const k of Object.keys(env)) if (/^(CLAUDE|ANTHROPIC)/i.test(k)) delete env[k];
-  Object.assign(env, { SHARED_TEST_DIR: ST, CLAUDE_CONFIG_DIR: path.join(ST, 'cfg'), CLAUDE_AUTO_UPDATE: '0', CLAUDE_PROBE_START_MS: '600000' });
+  Object.assign(env, { HOME: home, USERPROFILE: home, WORK_ISOLATE_IMPORTS: '0', SHARED_TEST_DIR: ST, CLAUDE_CONFIG_DIR: path.join(ST, 'cfg'), CLAUDE_AUTO_UPDATE: '0', CLAUDE_PROBE_START_MS: '600000' });
   const server = spawn(process.execPath, [WRAP, FILE, String(PORT)], { cwd: os.homedir(), env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let log = ''; server.stdout.on('data', d => { log += d; }); server.stderr.on('data', d => { log += d; });
   if (!await until(() => new RegExp(':' + PORT).test(log), 15000)) { console.error('the test instance did not start:\n' + log.slice(-600)); try { server.kill(); } catch (e) { /* gone */ } process.exit(2); }
   try {
+    check('startup saves child totals before any panel is opened', await until(() => fs.existsSync(saved), 8000), 'no archive');
+    fs.unlinkSync(rollout);
+    await call('GET', '/api/sessions');
+    const children = (await call('GET', '/api/usage?period=all')).json?.totals?.all?.codex_sub;
+    check('model totals survive CLI cleanup with no repeated input or cache reads',
+      children?.agents === 1 && children.input === 125 && children.cached === 25 && children.output === 12, 'missing or duplicate');
     const u = (await call('GET', '/api/usage?days=14')).json || {};
     const oldDay = new Date(Date.parse(LEDGER.at(-1).ts) + 9 * H).toISOString().slice(0, 10);
     const old = await call('GET', '/api/usage?from=' + oldDay + '&to=' + oldDay);

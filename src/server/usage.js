@@ -55,7 +55,9 @@ function usageRange(query, today) {
   return { from, to };
 }
 
-function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, codexChildren, codexChildTotals, claudeSubs, codexModelOf, getLimitsReport, rates = require('./usage-rates').createRates() }) {
+function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, codexChildren, codexChildTotals,
+  getChildUsage = () => require('./usage-log').liveChildUsage({ getUsageLog, codexChildren, codexChildTotals }),
+  claudeSubs, codexModelOf, getLimitsReport, rates = require('./usage-rates').createRates() }) {
   const { apiRates, longAstraRates, claudeRates } = rates;
   // cost: total_cost_usd as the CLI reports it, which is the running total of the whole session (a resumed session carries its earlier
   // turns), not this turn's own cost; usageReport charges each turn what that total grew by (claudeTurnCosts).
@@ -189,14 +191,20 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
       if (lv) m.levels[lv] = (m.levels[lv] || 0) + 1;
       if (sub && sub.models) for (const [mm, t] of Object.entries(sub.models)) addSub(modelRow(`claude|${mm}|sub`, 'claude', mm, true), num(t.n), t, claudeTokenCost({ model: mm, ...t }));
     }
-    // The threads Codex started by itself in this window's turns: each one's running total from its rollout, on the day it was last written.
-    const ownCodex = new Set(); for (const r of getUsageLog()) if (r.agent === 'codex' && r.session_id) ownCodex.add(r.session_id);
-    for (const child of codexChildren.children.values()) {
-      const line = codexChildren.lineage(child.id); if (!line || !ownCodex.has(line.ancestor)) continue;
-      const t = codexChildTotals(child); if (!t) continue;
-      const d = kstDay(t.at || child.last_ts), rec = { agent: 'codex', model: t.model || '', input: t.input, cached: t.cached, cache_write: t.cache_write, output: t.output }, c = apiEquivalent(rec);
-      bucket(d, 'codex_sub', acc => addSub(acc, 1, rec, c));
-      if (inRange(d)) addSub(modelRow(`codex|${rec.model || T('(기본)')}|sub`, 'codex', rec.model || T('(기본)'), true), 1, rec, c);
+    // The same thread may have usage on several dates or models. Count it
+    // once in each selected group while adding every distinct token increase.
+    const counted = new WeakMap();
+    const threadPart = (acc, t, rec, price) => {
+      let ids = counted.get(acc);
+      if (!ids) { ids = new Set(); counted.set(acc, ids); }
+      addSub(acc, ids.has(t.thread) ? 0 : 1, rec, price);
+      ids.add(t.thread);
+    };
+    for (const t of getChildUsage()) {
+      const d = kstDay(t.ts), rec = { agent: 'codex', model: t.model || '', input: t.input, cached: t.cached, cache_write: t.cache_write, output: t.output };
+      const price = apiEquivalent(rec);
+      bucket(d, 'codex_sub', acc => threadPart(acc, t, rec, price));
+      if (inRange(d)) threadPart(modelRow('codex|' + (rec.model || T('(기본)')) + '|sub', 'codex', rec.model || T('(기본)'), true), t, rec, price);
     }
     const start = from || earliest;
     const span = (Date.parse(to) - Date.parse(start)) / DAY + 1;

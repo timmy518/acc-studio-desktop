@@ -42,7 +42,7 @@ function stripContext(t) {
 }
 
 function createConversations({
-  getSessions, getEntries, getRunning, getUsageLog,
+  getSessions, getEntries, getRunning, getUsageLog, captureChildUsage,
   AGENTS, CLAUDE_PROJECTS, CODEX_SESSIONS, CODEX_INDEX, AGY_BRAIN,
   LOG, HELPER_FALLBACK, INTERNAL_DIR, norm, refresh, isDeleted, rootOf,
   claudeAppLinks, claudeModelName, codexChildren, claudeSubFiles, convNameCache,
@@ -99,13 +99,18 @@ function createConversations({
     return m;
   }
   const CLAUDE_KIDS = 60; // the newest Claude subagents a conversation's helper list shows
-  function codexAppSessions() {
-    const out = []; const files = [];
+  function refreshCodexChildren() {
+    const files = [];
     const walk = (dir, depth) => { let names = []; try { names = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; } for (const d of names) { const p = path.join(dir, d.name); if (d.isDirectory()) { if (depth < 4) walk(p, depth + 1); } else if (d.isFile() && d.name.startsWith('rollout-') && d.name.endsWith('.jsonl')) { try { const st = fs.statSync(p); files.push({ f: p, mtime: st.mtimeMs, size: st.size }); } catch (e) { /* ignore */ } } } };
     walk(CODEX_SESSIONS, 0);
     files.sort((a, b) => b.mtime - a.mtime);
-    const names = codexThreadNames();
     const parents = codexChildren.refresh(files, path.dirname(CODEX_INDEX));
+    captureChildUsage?.();
+    return { files, parents };
+  }
+  function codexAppSessions() {
+    const out = [], { files, parents } = refreshCodexChildren();
+    const names = codexThreadNames();
     let ordinary = 0;
     for (const it of files) {
       const fileId = rolloutId(it.f);
@@ -233,7 +238,7 @@ function createConversations({
   }
   function findConversation(root) { return conversationList(true).find(c => c.root === root) || null; }
 
-  return { allSessions, conversationList, findConversation };
+  return { allSessions, conversationList, findConversation, refreshCodexChildren };
 }
 
 module.exports = { createConversations, readHead, readTail, stripContext };

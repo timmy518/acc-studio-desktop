@@ -1322,7 +1322,7 @@
  "날짜": "Date",
  "Claude 에이전트": "Claude agents",
  "Codex 스레드": "Codex threads",
- "하위 에이전트 등은 Claude Code가 턴마다 보고하는 모델별 사용량에서 본 대화 몫을 뺀 값입니다(하위 에이전트, 그리고 있으면 자동 모드 검토나 컨텍스트 압축). 1.6.0 이전 턴에는 없습니다. 하위 스레드는 Codex가 이 창의 턴에서 스스로 띄운 스레드마다 마지막으로 기록한 누적값이고, 마지막으로 쓴 날에 셉니다. 환산액은 두 줄로 나눠 보여 주며 합계는 각 CLI가 보고한 턴 비용과 같습니다.": "Subagents etc. is the per-model usage Claude Code reports for each turn, less the main conversation's share (subagents and, if any, auto-mode checks or context compaction). Turns before 1.6.0 have none. Helper threads are the running total each thread Codex started by itself in this window's turns last recorded, counted on the day it was last written. The cost is split over the two rows; together they equal the turn cost each CLI reported.",
+ "하위 에이전트 등은 Claude Code가 턴마다 보고하는 모델별 사용량에서 본 대화 몫을 뺀 값입니다(하위 에이전트, 그리고 있으면 자동 모드 검토나 컨텍스트 압축). 1.6.0 이전 턴에는 없습니다. Codex 하위 스레드는 처음 확인한 누적값을 마지막 기록일에 반영합니다. 그 뒤에는 새로 늘어난 토큰만 해당 날짜와 모델에 더합니다. 환산액은 두 줄로 나눠 보여 주며 합계는 각 CLI가 보고한 턴 비용과 같습니다.": "Subagents etc. is the per-model usage Claude Code reports for each turn, less the main conversation's share (subagents and, if any, auto-mode checks or context compaction). Turns before 1.6.0 have none. Each Codex helper thread starts with its first observed total on the last recorded date. Later increases count only toward the day and model that reported them. The cost is split over the two rows; together they equal the turn cost each CLI reported.",
  "모델이 이 대화에서 스스로 띄운 세션입니다: Codex의 하위 스레드와 Claude의 하위 에이전트. 눌러서 펼치거나 접기": "Sessions the models started by themselves in this conversation: Codex's helper threads and Claude's subagents. Click to unfold or fold",
  "{0} · Claude 하위 에이전트{1} · 작업 로그 열기": "{0} · Claude subagent{1} · Open work log",
  "오래된 Claude 하위 에이전트 {0}개는 목록에서 생략했습니다": "{0} older Claude {0|subagent is|subagents are} left out of the list",
@@ -1336,7 +1336,7 @@
  "중단됨": "Stopped",
  "Claude (보조·하위 포함)": "Claude (incl. helper, subagents)",
  "GPT (Codex·하위 포함)": "GPT (Codex, incl. helper threads)",
- "하위 에이전트 등은 Claude Code가 턴마다 보고하는 모델별 사용량에서 본 대화 몫을 뺀 값입니다(하위 에이전트, 그리고 있으면 자동 모드 검토나 컨텍스트 압축). 1.6.0 이전 턴에는 없습니다. 하위 스레드는 Codex가 이 창의 턴에서 스스로 띄운 스레드마다 마지막으로 기록한 누적값이고, 마지막으로 쓴 날에 셉니다. 환산액은 두 줄로 나눠 보여 주며 합계는 각 CLI가 보고한 턴 비용과 같습니다. 7일 환산액 표의 Claude에는 보조(Haiku)와 하위 에이전트 등이, GPT에는 Codex 하위 스레드가 들어 있습니다.": "Subagents etc. is the per-model usage Claude Code reports for each turn, less the main conversation's share (subagents and, if any, auto-mode checks or context compaction). Turns before 1.6.0 have none. Helper threads are the running total each thread Codex started by itself in this window's turns last recorded, counted on the day it was last written. The cost is split over the two rows; together they equal the turn cost each CLI reported. In the 7-day cost table, Claude includes the helper (Haiku) and subagents etc., and GPT includes Codex's helper threads.",
+ "하위 에이전트 등은 Claude Code가 턴마다 보고하는 모델별 사용량에서 본 대화 몫을 뺀 값입니다(하위 에이전트, 그리고 있으면 자동 모드 검토나 컨텍스트 압축). 1.6.0 이전 턴에는 없습니다. Codex 하위 스레드는 처음 확인한 누적값을 마지막 기록일에 반영합니다. 그 뒤에는 새로 늘어난 토큰만 해당 날짜와 모델에 더합니다. 환산액은 두 줄로 나눠 보여 주며 합계는 각 CLI가 보고한 턴 비용과 같습니다. 7일 환산액 표의 Claude에는 보조(Haiku)와 하위 에이전트 등이, GPT에는 Codex 하위 스레드가 들어 있습니다.": "Subagents etc. is the per-model usage Claude Code reports for each turn, less the main conversation's share (subagents and, if any, auto-mode checks or context compaction). Turns before 1.6.0 have none. Each Codex helper thread starts with its first observed total on the last recorded date. Later increases count only toward the day and model that reported them. The cost is split over the two rows; together they equal the turn cost each CLI reported. In the 7-day cost table, Claude includes the helper (Haiku) and subagents etc., and GPT includes Codex's helper threads.",
  "무중단 적용": "Apply live",
  "진행 중인 작업을 멈추지 않고 서버 변경 사항을 적용합니다.": "Apply server changes without interrupting running jobs.",
  "서버 변경 사항을 지금 적용할까요?\n진행 중인 작업은 계속됩니다. 호환되는 변경 사항은 새 요청과 새로 시작하는 턴부터 적용됩니다. 호환되지 않는 변경이 있으면 서버를 다시 시작해야 합니다.": "Apply server changes now?\nRunning jobs will continue. New requests and turns will use compatible changes. Incompatible changes require a normal server restart.",
@@ -1543,6 +1543,7 @@
  "선택한 기간에 사용 기록이 없습니다.": "No usage recorded for these dates.",
  "선택 기간 API 환산액 · USD 추정": "API estimate for selected dates · USD",
  "일별 사용량": "Daily usage",
+ "모델별 사용 기록은 기한 없이 보관됩니다.": "Usage by model is kept indefinitely.",
  "366일을 넘는 기간은 사용 기록이 있는 날만 표시합니다.": "For periods over 366 days, only days with usage appear.",
  "턴 수": "Turns",
  "보조": "Helper",
@@ -1553,5 +1554,5 @@
  "선택 기간의 최근 턴": "Recent turns in this period",
  "모델별": "By model",
  "하위 에이전트 · 일별": "Subagents by day",
- "하위 에이전트 등은 Claude Code가 턴마다 보고하는 모델별 사용량에서 본 대화 몫을 뺀 값입니다(하위 에이전트, 그리고 있으면 자동 모드 검토나 컨텍스트 압축). 1.6.0 이전 턴에는 없습니다. 하위 스레드는 Codex가 이 창의 턴에서 스스로 띄운 스레드마다 마지막으로 기록한 누적값이고, 마지막으로 쓴 날에 셉니다. 환산액은 두 줄로 나눠 보여 주며 합계는 각 CLI가 보고한 턴 비용과 같습니다. 환산액 표의 Claude에는 보조(Haiku)와 하위 에이전트 등이, GPT에는 Codex 하위 스레드가 들어 있습니다.": "Subagents etc. is the per-model usage Claude Code reports for each turn, less the main conversation's share (subagents and, if any, auto-mode checks or context compaction). Turns before 1.6.0 have none. Helper threads are the running total each thread Codex started by itself in this window's turns last recorded, counted on the day it was last written. The cost is split over the two rows. Together they equal the turn cost each CLI reported. In the cost tables, Claude includes the helper (Haiku) and subagents etc., and GPT includes Codex's helper threads."
+ "하위 에이전트 등은 Claude Code가 턴마다 보고하는 모델별 사용량에서 본 대화 몫을 뺀 값입니다(하위 에이전트, 그리고 있으면 자동 모드 검토나 컨텍스트 압축). 1.6.0 이전 턴에는 없습니다. Codex 하위 스레드는 처음 확인한 누적값을 마지막 기록일에 반영합니다. 그 뒤에는 새로 늘어난 토큰만 해당 날짜와 모델에 더합니다. 환산액은 두 줄로 나눠 보여 주며 합계는 각 CLI가 보고한 턴 비용과 같습니다. 환산액 표의 Claude에는 보조(Haiku)와 하위 에이전트 등이, GPT에는 Codex 하위 스레드가 들어 있습니다.": "Subagents etc. is the per-model usage Claude Code reports for each turn, less the main conversation's share (subagents and, if any, auto-mode checks or context compaction). Turns before 1.6.0 have none. Each Codex helper thread starts with its first observed total on the last recorded date. Later increases count only toward the day and model that reported them. The cost is split over the two rows. Together they equal the turn cost each CLI reported. In the cost tables, Claude includes the helper (Haiku) and subagents etc., and GPT includes Codex's helper threads."
 }

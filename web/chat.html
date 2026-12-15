@@ -1846,6 +1846,7 @@ async function loadUsage(){
     const barsLeft = sameDates ? report.querySelector('.bars').parentElement.scrollLeft : null;
     const open = [...report.querySelectorAll('details[open]')].map(el => el.id);
     report.innerHTML = summary+
+      '<div class="hint" id="usageRetention">'+T('모델별 사용 기록은 기한 없이 보관됩니다.')+'</div>'+
       (total.turns ? '' : '<p class="hint">'+T('선택한 기간에 사용 기록이 없습니다.')+'</p>')+
       '<h3>'+T('턴 · 토큰 (입력은 캐시 포함)')+'</h3><div class="tw"><table class="u" id="usageSelected"><tr><th></th><th>'+T('턴')+'</th><th>'+T('입력')+'</th><th>'+T('출력')+'</th></tr>'+
       selectedRows+'</table></div>'+
@@ -1862,7 +1863,7 @@ async function loadUsage(){
       +'<h3>'+T('선택 기간의 최근 턴')+'</h3><div class="tw"><table class="u"><tr><th>'+T('시각')+'</th><th>'+T('모델')+'</th><th>'+T('시간')+'</th><th>'+T('입력')+'</th><th>'+T('출력')+'</th></tr>'+recent+'</table></div>'
       +'<h3>'+T('API 환산 방법')+'</h3>'
       +T('<div class="hint">GPT·Gemini는 기록된 토큰에 표준 API 단가를 적용합니다. GPT-6.3 Astra는 한 요청의 입력이 272,000토큰을 넘으면 장문 단가를 씁니다. 요청 구분이 없는 기록과 다른 GPT 모델은 짧은 문맥 기준입니다. GPT 캐시 쓰기는 30분 기준입니다. Claude는 CLI 세션 누적액의 증가분을 쓰고, 외부 사용량을 가져온 첫 턴은 토큰으로 추정합니다. 도구 요금과 단가가 없는 턴은 제외합니다. 구독 청구액과 다를 수 있습니다.</div>')
-      +T('<div class="hint">하위 에이전트 등은 Claude Code가 턴마다 보고하는 모델별 사용량에서 본 대화 몫을 뺀 값입니다(하위 에이전트, 그리고 있으면 자동 모드 검토나 컨텍스트 압축). 1.6.0 이전 턴에는 없습니다. 하위 스레드는 Codex가 이 창의 턴에서 스스로 띄운 스레드마다 마지막으로 기록한 누적값이고, 마지막으로 쓴 날에 셉니다. 환산액은 두 줄로 나눠 보여 주며 합계는 각 CLI가 보고한 턴 비용과 같습니다. 환산액 표의 Claude에는 보조(Haiku)와 하위 에이전트 등이, GPT에는 Codex 하위 스레드가 들어 있습니다.</div>')
+      +T('<div class="hint">하위 에이전트 등은 Claude Code가 턴마다 보고하는 모델별 사용량에서 본 대화 몫을 뺀 값입니다(하위 에이전트, 그리고 있으면 자동 모드 검토나 컨텍스트 압축). 1.6.0 이전 턴에는 없습니다. Codex 하위 스레드는 처음 확인한 누적값을 마지막 기록일에 반영합니다. 그 뒤에는 새로 늘어난 토큰만 해당 날짜와 모델에 더합니다. 환산액은 두 줄로 나눠 보여 주며 합계는 각 CLI가 보고한 턴 비용과 같습니다. 환산액 표의 Claude에는 보조(Haiku)와 하위 에이전트 등이, GPT에는 Codex 하위 스레드가 들어 있습니다.</div>')
       +T('<div class="hint">이 창을 거친 턴만 집계됩니다(앱에서 직접 돌린 턴은 제외). Codex 한도는 Codex 세션 파일에 남은 최신 값, Claude 한도는 이 창의 Claude 턴이 보고한 값이나 claude /usage(모델 호출 없음, 많아야 10분에 한 번)로 읽은 값, Antigravity 한도는 agy의 /usage가 알려 준 남은 비율을 사용률로 바꾼 값입니다.</div>');
     for (const id of open) if (document.getElementById(id)) document.getElementById(id).open = true;
     $('#usageDaily .tw').scrollTop = dailyTop;

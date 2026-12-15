@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/how-it-works.md)
 
-> As of 2026-12-15 · v1.9.0
+> As of 2026-12-15 · v1.9.5
 
 ACC Studio is a program in which one Node server (`src/server/live-view.js`) starts the Claude Code, Codex and Antigravity CLIs installed on this PC as processes, runs them, and passes their output to the browser in real time. It never calls a model API directly, so it uses the subscription you are signed in to in each CLI as it is. This document explains what happens, and in what order, from the moment a request comes in until it is left behind as an answer and a record, and which files the results end up in.
 
@@ -304,7 +304,7 @@ The server finishes each turn in this order.
 2. Closes the approval cards still open for that turn with "The work has ended".
 3. Closes the work record: for a tracked-folder turn it closes the work version (`versions.finish`), and records the baseline comparison of registered projects and the files the model edited (`commitWatchedChanges`, `commitTouchedEdits`). When a record is made, it sends a **Per-turn change record** note.
 4. Schedules auto-push: if step 3 was a successful turn of a registered project with auto-push on, the push starts as soon as the same event loop is free (`runAutoPush`). The detailed conditions are in [projects.md](projects.md).
-5. Appends the changed files to `turn-files.jsonl` and the steps to `state/steps/<session>.jsonl`. With work versions off, a successful turn with no steps skips the step record. When the turn reports usage, it also appends a line to `state/usage.jsonl`. For a stopped or failed turn the step line also holds `ok: false`, `end`, the request (up to 8,000 characters), the error (up to 2,000) and the answer so far (up to 20,000), so after a reload or a server restart its card is drawn again, looking the same, right under its own request.
+5. Appends the changed files to `turn-files.jsonl` and the steps to `state/steps/<session>.jsonl`. With work versions off, a successful turn with no steps skips the step record. When the turn reports usage, it also appends a line to `state/usage.jsonl`. For a stopped or failed turn the step line also holds `ok: false`, `end`, the request (up to 8,000 characters), the error (up to 2,000) and the answer so far (up to 20,000), so after a reload or a server restart its card is drawn again, looking the same, right under its own request. Codex helper thread counters are saved in `state/usage-codex-children.jsonl`. Repeated measurements do not add to the totals.
 6. Closes the turn context record (`turn-context`). The next turn's carried-over context pack and the `turn_context` tool use this record.
 7. Sends `job.done`.
 8. Removes the turn from the running list, cleans up the messages between models that were in flight in this turn (`messenger.jobEnded`) and scans the queue again.
@@ -428,7 +428,7 @@ The default locations in the table below are for starting with `npm start` (`bin
 | Conversation grouping, last session per folder, names, pins, roles, reviews, settings, tombstones of deleted conversations (`deleted`) and clean-up still to do (`deletePending`) | `<state folder>/webchat-sessions.json` | Server |
 | Steps (the list of steps above the answer). For a stopped or failed turn also how it ended, the request, the error and the start of the answer | `<state folder>/steps/<session>.jsonl` | Server |
 | Changed files per turn | `<record folder>/turn-files.jsonl` | Server |
-| Usage | `<state folder>/usage.jsonl`, subscription limits in `usage-limits.json` | Server |
+| Usage | `<state folder>/usage.jsonl`, `usage-codex-children.jsonl`, subscription limits in `usage-limits.json` | Server |
 | The hooks' "last looked" time | `<state folder>/<agent>-<session>.json` (deleted after 30 days) | Hooks |
 | Project map for the hooks | `<state folder>/project-map.json` | Server |
 | Sign-in sessions | `<state folder>/webchat-logins.json` (30 days) | Server |

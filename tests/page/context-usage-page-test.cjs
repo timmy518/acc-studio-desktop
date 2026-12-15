@@ -170,6 +170,7 @@ try{
    state.usage.range.span===1&&state.usage.range.to==='2024-02-29'&&figures()[0]==='0'&&
    $('#usagePeriod').textContent==='2024-02-29 · KST'&&!$('#usageReport').textContent.includes('gpt-6.3-astra')&&
    $('#usageReport').textContent.includes(en?'No usage recorded':'사용 기록이 없습니다'),$('#usagePeriod').innerText);
+ check('model history has no expiration', $('#usageRetention').textContent===(en?'Usage by model is kept indefinitely.':'모델별 사용 기록은 기한 없이 보관됩니다.'));
  $('#usageDaily').open=true;
  pick('7');await tick();
  check('presets update both dates, keep open details and restore matching tokens',state.usage.range.span===7&&end.value===today&&start.value===state.usage.range.from&&$('#usageDaily').open&&figures()[0]==='30,500');

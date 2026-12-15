@@ -3,23 +3,125 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-function readUsageLog(file) {
-  const rows = [];
-  let text;
-  try { text = fs.readFileSync(file, 'utf8'); } catch { return rows; }
-  for (const line of text.split('\n')) {
-    if (!line) continue;
+// These are accounting records, independent of conversation and backup retention.
+// Read complete lines without converting years of history to a single JS string.
+function readRows(file, accept) {
+  const parse = line => {
+    let r;
+    try { r = JSON.parse(line); } catch { return; }
+    if (r && r.ts) accept(r);
+  };
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const decoder = new (require('node:string_decoder').StringDecoder)('utf8');
+    const buf = Buffer.allocUnsafe(128 * 1024);
+    let rest = '', n;
+    while ((n = fs.readSync(fd, buf, 0, buf.length, null))) {
+      const lines = (rest + decoder.write(buf.subarray(0, n))).split('\n');
+      rest = lines.pop();
+      for (const line of lines) if (line) parse(line);
+    }
+    if (rest) parse(rest + decoder.end());
+  } catch (e) {
+    if (!e.code) throw e;
+    // A new profile has no files. Never truncate a ledger after a failed read.
+  } finally { if (fd !== undefined) fs.closeSync(fd); }
+}
+
+function appender(file) {
+  let checkTail = true, pending = '', retryAt = 0;
+  return function append(rows) {
+    if (rows?.length) pending += rows.map(r => JSON.stringify(r) + '\n').join('');
+    else if (!pending || Date.now() < retryAt) return;
     try {
-      const row = JSON.parse(line);
-      if (row && row.ts) rows.push(row);
-    } catch { /* A partial line must not hide later turns. */ }
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      let separator = '';
+      // Keep a partial or unterminated last row separate from the next turn.
+      if (checkTail) {
+        const size = fs.statSync(file, { throwIfNoEntry: false })?.size;
+        if (size) {
+          const fd = fs.openSync(file, 'r');
+          try {
+            const last = Buffer.alloc(1);
+            fs.readSync(fd, last, 0, 1, size - 1);
+            if (last[0] !== 10) separator = '\n';
+          } finally { fs.closeSync(fd); }
+        }
+      }
+      fs.appendFileSync(file, separator + pending, { mode: 0o600 });
+      pending = '';
+      checkTail = false;
+    } catch {
+      // The rows stay in memory. Retry on the next append or subsequent read.
+      checkTail = true;
+      retryAt = Date.now() + 5000;
+    }
+  };
+}
+
+function* liveChildUsage({ getUsageLog, codexChildren, codexChildTotals }, checked) {
+  if (!codexChildren.children.size) return;
+  const owners = new Set();
+  for (const r of getUsageLog()) if (r.agent === 'codex' && r.session_id) owners.add(r.session_id);
+  for (const child of codexChildren.children.values()) {
+    // ChildSessions replaces the object on size or modification changes.
+    if (checked?.has(child)) continue;
+    const line = codexChildren.lineage(child.id);
+    if (!line || !owners.has(line.ancestor)) continue;
+    const t = codexChildTotals(child);
+    if (!t) continue;
+    yield { thread: child.id, ts: t.at || child.last_ts, model: t.model || '',
+      input: t.input, cached: t.cached, cache_write: t.cache_write ?? 0, output: t.output };
+    checked?.add(child);
   }
-  return rows;
+}
+
+// A rollout can disappear when the CLI cleans up old sessions. Persist only
+// measurements from native child threads belonging to a turn in this ledger.
+// A parent session_id is shared by siblings, so use the child's own id.
+function createChildUsageLog({ STATE_DIR, getUsageLog, codexChildren, codexChildTotals, kstDay }) {
+  const file = path.join(STATE_DIR, 'usage-codex-children.jsonl');
+  const append = appender(file), latest = new Map(), daily = new Map();
+  const fields = ['input', 'cached', 'cache_write', 'output'];
+  const { createHash } = require('node:crypto');
+  function accept(r) {
+    if (typeof r.thread !== 'string' || !/^[a-f0-9]{64}$/.test(r.thread) ||
+        typeof r.ts !== 'string' || !Number.isFinite(Date.parse(r.ts)) || typeof r.model !== 'string' ||
+        fields.some(k => !Number.isSafeInteger(r[k]) || r[k] < 0)) return false;
+    const prev = latest.get(r.thread);
+    if (prev && (Date.parse(r.ts) < Date.parse(prev.ts) || fields.some(k => r[k] < prev[k]))) return false;
+    if (!fields.some(k => r[k] > (prev?.[k] || 0))) return false;
+    // The CLI reports cumulative counters. Replay each increase once on the
+    // day and model observed, without moving older usage to the latest day.
+    const key = r.thread + '|' + kstDay(r.ts) + '|' + r.model;
+    let sum = daily.get(key);
+    if (!sum) {
+      sum = { thread: r.thread, ts: r.ts, model: r.model, input: 0, cached: 0, cache_write: 0, output: 0 };
+      daily.set(key, sum);
+    }
+    for (const k of fields) sum[k] += r[k] - (prev?.[k] || 0);
+    latest.set(r.thread, r);
+    return true;
+  }
+  readRows(file, accept);
+  const checked = new WeakSet();
+  function capture(checkFiles = false) {
+    const pending = [];
+    for (const row of liveChildUsage({ getUsageLog, codexChildren, codexChildTotals }, checkFiles ? null : checked)) {
+      row.thread = createHash('sha256').update(row.thread.toLowerCase()).digest('hex');
+      if (!row.model) row.model = latest.get(row.thread)?.model || '';
+      if (accept(row)) pending.push(row);
+    }
+    append(pending);
+  }
+  return { capture, getChildUsage() { capture(true); return daily.values(); } };
 }
 
 function createUsageLog({ STATE_DIR, USAGE_FILE, CODEX_SESSIONS, readHead, num, broadcast }) {
-  const usageLog = readUsageLog(USAGE_FILE);
-  const getUsageLog = () => usageLog;
+  const usageLog = [], append = appender(USAGE_FILE);
+  readRows(USAGE_FILE, r => usageLog.push(r));
+  const getUsageLog = () => { append(); return usageLog; };
 
   // Codex exec may omit the model. Read the start of the first matching session file.
   function codexModelOf(sessionId) {
@@ -67,14 +169,11 @@ function createUsageLog({ STATE_DIR, USAGE_FILE, CODEX_SESSIONS, readHead, num, 
       ...(u.sub ? { sub: u.sub } : {}),
     };
     usageLog.push(rec);
-    try {
-      fs.mkdirSync(STATE_DIR, { recursive: true });
-      fs.appendFileSync(USAGE_FILE, JSON.stringify(rec) + '\n');
-    } catch { /* The running server still has this entry in memory. */ }
+    append([rec]);
     broadcast('usage.turn', rec);
   }
 
   return { getUsageLog, recordUsage, codexModelOf };
 }
 
-module.exports = { createUsageLog };
+module.exports = { createUsageLog, createChildUsageLog, liveChildUsage };

@@ -4,6 +4,10 @@
 
 The server version is in `package.json` and the Windows app version is in `desktop/release.json`. The newest changes appear first.
 
+## Desktop 0.3.5 / ACC Studio 1.9.5 — 2026-12-15
+
+[Usage by model](docs/en/features.md#102-usage-panel) has no expiry date. The server saves the totals it observes for each Codex helper thread so they remain available after the CLI removes its records. Repeated readings count once. Only increases add to later dates and models.
+
 ## Desktop 0.3.4 / ACC Studio 1.9.4 — 2026-12-15
 
 If your session is active when you reach the [sign-in page](docs/en/security.md) during reconnection, the server now returns you to the chat. This fixes a `404 not found` response. If your session has expired, you still need to sign in.

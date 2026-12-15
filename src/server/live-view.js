@@ -157,17 +157,38 @@ const { ChildSessions, readWorkPage, tokenTotals: codexChildTotals } = require('
 const codexChildren = new ChildSessions();
 const claudeSubs = require('./claude-subagents'); // Claude subagents: a turn's live record of them, its usage outside the main loop, their files
 const claudeSubFiles = new claudeSubs.ClaudeSubagentFiles(CLAUDE_PROJECTS);
-const { getUsageLog, recordUsage, codexModelOf } = require('./usage-log').createUsageLog({
+const { createUsageLog, createChildUsageLog } = require('./usage-log');
+const { getUsageLog, recordUsage: appendUsage, codexModelOf } = createUsageLog({
   STATE_DIR, USAGE_FILE, CODEX_SESSIONS, readHead, num, broadcast,
 });
-const { conversationList, findConversation } = createConversations({
+const { capture: captureChildUsage, getChildUsage } = createChildUsageLog({
+  STATE_DIR, getUsageLog, codexChildren, codexChildTotals, kstDay,
+});
+const { conversationList, findConversation, refreshCodexChildren } = createConversations({
   getSessions: () => sessions, getEntries: () => cache.entries,
-  getRunning: () => running, getUsageLog,
+  getRunning: () => running, getUsageLog, captureChildUsage,
   AGENTS, CLAUDE_PROJECTS, CODEX_SESSIONS, CODEX_INDEX,
   AGY_BRAIN: path.join(importHome, '.gemini', 'antigravity-cli', 'brain'),
   LOG, HELPER_FALLBACK, INTERNAL_DIR, norm, refresh, isDeleted, rootOf,
   claudeAppLinks, claudeModelName, codexChildren, claudeSubFiles, convNameCache,
 });
+
+// Capture a finished Codex run even if its last window has closed. Share
+// discovery with the conversation list and coalesce simultaneous finishes.
+let childScanQueued = false;
+function queueChildScan() {
+  if (childScanQueued) return;
+  childScanQueued = true;
+  setImmediate(() => {
+    childScanQueued = false;
+    refreshCodexChildren();
+  });
+}
+if (getUsageLog().some(r => r.agent === 'codex' && r.session_id)) queueChildScan();
+function recordUsage(job, u) {
+  appendUsage(job, u);
+  if (u && job.agent === 'codex' && job.sessionId) queueChildScan();
+}
 
 // Prompt composition reads the current state without owning a second copy.
 const { fmtTurn, transcriptOf, instructionsFor, roleFor, composePrompt } = createPrompts({
@@ -282,7 +303,7 @@ const {
 // Usage reports share the same entries as conversation discovery and message forwarding.
 const usageInputs = {
   getUsageLog, getClaudeIds: () => getClaudeIds(),
-  claudeModelName, asAgent, codexChildren, codexChildTotals, claudeSubs, codexModelOf,
+  claudeModelName, asAgent, getChildUsage, claudeSubs, codexModelOf,
   getLimitsReport: () => ({ claude: (claudeLimitsRefresh(), limitView(limits.claude, { refresh: claudeLimitState() })), codex: limitView(codexLimitsFromRollouts()), antigravity: (agyLimitsRefresh(), limitView(limits.antigravity)) /* asking agy or claude /usage costs no turn; each at most once in ten minutes */ }),
 };
 const { claudeUsage, codexUsage, agyUsage } = createUsage(usageInputs);
