@@ -153,9 +153,21 @@ async function finish() {
   fs.appendFileSync(LOG, JSON.stringify({ ts: new Date().toISOString(), agent: 'claude', host: 'OTHER', cwd: WORK, project: 'work', session_id: extId, role: 'user', summary: '다른 프로세스가 쓴 줄' }) + '\n');
   await sleep(50);
   const tocAll = await toc(A.root);
+  // Conversation removal and the usage ledger have separate lifetimes.
+  const usageFile = path.join(STATE, 'usage.jsonl');
+  const turnRows = () => fs.readFileSync(usageFile, 'utf8').trim().split('\n').map(l => JSON.parse(l))
+    .filter(row => [a1, a2, a3].includes(row.jobId));
+  const modelCounts = async () => {
+    const report = (await call('GET', '/api/usage?period=all')).json;
+    return report.models.map(m => [m.agent, m.model, !!m.sub, m.input, m.cached, m.cache_write, m.output]).sort();
+  };
+  const kept = turnRows(), counts = await modelCounts();
+  check('the three turns in A have usage on both providers', kept.length === 3 &&
+    ['claude', 'codex'].every(agent => kept.some(row => row.agent === agent) && counts.some(row => row[0] === agent)), 'missing usage');
   const evFrom = events.length;
   r = await call('POST', '/api/delete', { root: A.root });
   check('delete A: ok and complete', r.status === 200 && r.json && r.json.ok && r.json.complete === true && Aids.every(id => r.json.members.includes(id)), JSON.stringify(r));
+  check('removing A keeps all three usage records', JSON.stringify(turnRows()) === JSON.stringify(kept), 'usage rows changed');
   const heard = await until(() => events.slice(evFrom).some(e => e.ev === 'conv.deleted' && e.d.root === A.root), 3000);
   check('…the other pages hear conv.deleted', !!heard, JSON.stringify([events.length, evFrom, events.slice(-5).map(e => e.ev)]));
   list = await mineConvs();
@@ -211,5 +223,7 @@ async function finish() {
   check('after a restart: A is still gone, B and the later conversation are there', !list.some(c => Aids.slice(1).includes(c.root)) && list.some(c => c.root === B.root) && (list.find(c => c.root === later) || {}).count === 2 && !list.some(c => c.root === crash), JSON.stringify(list.map(c => [c.root, c.count])));
   const purged = await until(() => !logText().includes(crash) && (state().deletePending || []).length === 0, 15000);
   check('…a delete cut short (tombstone written, purge pending) is finished at start', !!purged, JSON.stringify({ inLog: logText().includes(crash), pending: state().deletePending }));
+  check('the same per-model token counts survive removal, restart and pending cleanup',
+    JSON.stringify(turnRows()) === JSON.stringify(kept) && JSON.stringify(await modelCounts()) === JSON.stringify(counts), 'usage changed after restart');
   await finish();
 })().catch(async e => { console.error('harness error', e); try { await stop(); } catch (x) { /* gone */ } process.exit(2); });

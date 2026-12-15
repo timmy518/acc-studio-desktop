@@ -13,7 +13,7 @@ const FILE = path.resolve(process.argv[2] || path.join(__dirname, '..', '..', 's
 const PORT = 47847;
 const ST = fs.mkdtempSync(path.join(os.tmpdir(), 'agentchat-perm-'));
 const base = { host: '127.0.0.1', port: PORT };
-const server = spawn(process.execPath, [path.join(__dirname, '..', 'shared-conversation', 'instance.js'), FILE, String(PORT)], { env: { ...process.env, SHARED_TEST_DIR: ST }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+const server = spawn(process.execPath, [path.join(__dirname, '..', 'shared-conversation', 'instance.js'), FILE, String(PORT)], { env: { ...process.env, USERPROFILE: ST, HOME: ST, SHARED_TEST_DIR: ST }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 let serverOut = ''; server.stdout.on('data', d => { serverOut += d; }); server.stderr.on('data', d => { serverOut += d; });
 function finish(code) { try { server.kill(); } catch (e) { /* gone */ } setTimeout(() => { try { fs.rmSync(ST, { recursive: true, force: true }); } catch (e) { /* still in use: left in the temp folder */ } process.exit(code); }, 800); }
 const req = (m, p, b, extra) => new Promise((res, rej) => { const d = b ? JSON.stringify(b) : null; const r = http.request({ ...base, path: p, method: m, headers: { 'Content-Type': 'application/json', 'X-Agent-Chat': '1', ...(extra || {}), ...(d ? { 'Content-Length': Buffer.byteLength(d) } : {}) } }, x => { let s = ''; x.on('data', c => s += c); x.on('end', () => { try { res(JSON.parse(s)); } catch (e) { res({ raw: s, status: x.statusCode }); } }); }); r.on('error', rej); if (d) r.write(d); r.end(); });
@@ -22,12 +22,21 @@ let failed = 0; const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m);
 const events = [];
 const listen = () => http.get({ ...base, path: '/api/events' }, res => { let buf = ''; res.on('error', () => { /* the instance is stopped at the end */ }); res.on('data', d => { buf += d.toString('utf8'); let i; while ((i = buf.indexOf('\n\n')) >= 0) { const part = buf.slice(0, i); buf = buf.slice(i + 2); const ev = (part.match(/^event: (.*)$/m) || [])[1], data = (part.match(/^data: (.*)$/m) || [])[1]; if (ev && data) { try { events.push({ ev, d: JSON.parse(data) }); } catch (e) { /* skip */ } } } }); }).on('error', () => { /* the instance is stopped at the end */ });
 const has = (ev, f) => events.find(x => x.ev === ev && f(x.d));
-async function until(f, ms = 8000) { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = f(); if (v) return v; await sleep(100); } return null; }
+async function until(f, ms = 8000) { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = await f(); if (v) return v; await sleep(100); } return null; }
 const keys = {};
+const safeSession = require('node:crypto').randomUUID();
+const stopFake = turn => turn && keys[turn.id] ? req('POST', '/api/stop', { jobId: turn.id }) : null;
 // one Claude turn under a permission, kept running long enough to be asked about
 async function turn(mode) {
   const cwd = path.join(ST, 'work-' + mode); fs.mkdirSync(cwd, { recursive: true });
-  const r = await req('POST', '/api/send', { agent: 'claude', text: mode + ' 권한 시험', cwd, mode, resume: false });
+  // The fake CLI writes its first transcript only on completion. Start safe
+  // mode in an existing chat so the visibility check can run during the turn.
+  if (mode === 'safe') {
+    const record = { ts: new Date().toISOString(), agent: 'claude', cwd, session_id: safeSession, role: 'user', summary: 'earlier request' };
+    fs.appendFileSync(path.join(ST, 'handoff.jsonl'), JSON.stringify(record) + '\n');
+  }
+  const target = mode === 'safe' ? { sessionId: safeSession, direct: true } : { resume: false };
+  const r = await req('POST', '/api/send', { agent: 'claude', text: mode + ' 권한 시험', cwd, mode, ...target });
   if (!r.jobId) { ok(false, 'send (' + mode + '): ' + JSON.stringify(r).slice(0, 200)); return null; }
   await until(() => has('job.start', d => d.jobId === r.jobId));
   const argsOf = () => { try { return fs.readFileSync(path.join(ST, 'fake-args.jsonl'), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)).find(x => x.who === 'claude' && x.job === r.jobId); } catch (e) { return null; } };
@@ -55,7 +64,7 @@ async function asked(jobId, tool, input, allow) {
   for (let i = 0; i < 80 && !up; i++) { up = await new Promise(r => http.get({ ...base, path: '/' }, x => { x.resume(); r(x.statusCode === 200); }).on('error', () => r(false))); if (!up) await sleep(250); }
   if (!up) { console.log('FAIL the test instance did not start:\n' + serverOut.slice(-1500)); return finish(2); }
   listen(); await sleep(400);
-  fs.writeFileSync(path.join(ST, 'fake.json'), JSON.stringify({ delay: { claude: 4000 }, args: true }));
+  fs.writeFileSync(path.join(ST, 'fake.json'), JSON.stringify({ delay: { claude: 20000 }, args: true }));
 
   console.log('\n# 1. 권한 무시: nothing is asked');
   const by = await turn('bypass');
@@ -68,6 +77,9 @@ async function asked(jobId, tool, input, allow) {
     ok(!has('approval.ask', d => d.jobId === by.id), 'no card was shown');
     ok(!!has('job.tool', d => d.jobId === by.id && /자동 허용/.test(d.detail || '')), 'the turn\'s card says what was let through');
   }
+
+  // Keep auto and safe active together. Free a slot before starting another fake CLI.
+  await stopFake(by);
 
   console.log('\n# 2. 자동: Claude Code\'s own auto mode; what it still asks about is a card');
   const auto = await turn('auto');
@@ -104,6 +116,8 @@ async function asked(jobId, tool, input, allow) {
     ok(m.card && m.waited && m.answer && m.answer.behavior === 'deny', 'another tool is still asked about, never let through by itself');
   }
 
+  await stopFake(ro);
+
   console.log('\n# 5. 계획만');
   const plan = await turn('plan');
   if (plan) {
@@ -128,18 +142,24 @@ async function asked(jobId, tool, input, allow) {
     ok(await raw('/api/agent/conversations', { jobId: safe.id }) === 403, 'a call without the turn\'s key is refused (403)');
     ok(await raw('/api/agent/conversations', { jobId: safe.id }, { 'X-Agent-Key': keys[safe.id] }) === 200, '…and answered with it');
     const rootOf = async id => (await req('GET', '/api/job?id=' + encodeURIComponent(id))).root;
-    const safeRoot = await until(async () => await rootOf(safe.id), 5000) || await rootOf(safe.id);
+    const safeRoot = await until(() => rootOf(safe.id), 5000);
     const j = await tool(auto.id, 'job', { id: safe.id });
     ok(j.error === 'no such job', 'the job tool does not read another conversation\'s turn: ' + JSON.stringify(j).slice(0, 120));
     if (safeRoot) {
-      await req('POST', '/api/flag', { root: safeRoot, hidden: true });
+      const visible = await tool(auto.id, 'status', { conversation: safeRoot });
+      ok(safeRoot === safeSession && visible.id === safeRoot && !visible.me && visible.busy, 'the other turn sees the active conversation before it is hidden');
+      const flag = await req('POST', '/api/flag', { root: safeRoot, hidden: true });
+      ok(flag.ok && flag.hidden, 'the test conversation is hidden');
       const st = await tool(auto.id, 'status', { conversation: safeRoot });
       ok(!!st.error && !st.id, 'a conversation the user hid is out of another turn\'s reach: ' + JSON.stringify(st).slice(0, 120));
       const own = await tool(safe.id, 'status', { conversation: safeRoot });
-      ok(own.id === safeRoot, 'but its own turn still finds it');
+      ok(own.id === safeRoot && own.me && own.busy, 'but its own running turn still finds it');
       await req('POST', '/api/flag', { root: safeRoot, hidden: false });
+      const restored = await tool(auto.id, 'status', { conversation: safeRoot });
+      ok(restored.id === safeRoot && !restored.me, 'the other turn can find the conversation again after it is unhidden');
     } else ok(false, 'the safe turn\'s conversation root is known');
   }
+  await Promise.all([auto, safe, plan].map(stopFake));
   const csp = await new Promise(res => http.get({ ...base, path: '/' }, x => { x.resume(); res(String(x.headers['content-security-policy'] || '')); }).on('error', () => res('')));
   ok(/object-src 'none'/.test(csp) && /frame-ancestors 'none'/.test(csp) && /base-uri 'none'/.test(csp), 'pages carry the harmless parts of a content security policy: ' + csp);
 
