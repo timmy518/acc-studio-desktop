@@ -85,6 +85,9 @@ async function main() {
     fs.writeFileSync(path.join(dir, 'state/webchat-sessions.json'), JSON.stringify({
       byFolder: {}, settings: { autoName: false, snapshots: false, codexRunner: 'exec', parallel: 1 },
     }));
+    fs.writeFileSync(path.join(dir, 'state/usage.jsonl'), JSON.stringify({
+      ts: new Date().toISOString(), agent: 'codex', model: 'gpt-6.3-astra', input: 1000000, cached: 0, cache_write: 0, output: 0,
+    }) + '\n');
     fs.writeFileSync(path.join(dir, 'fake.json'), JSON.stringify({
       delay: { antigravity: 100, codex: 100 },
       acpAsks: [{ kind: 'execute', name: 'run_command', rawInput: { CommandLine: 'echo test' } }],
@@ -110,6 +113,13 @@ async function main() {
       assert.equal(status.generation, number);
     }
     await generation(1);
+    const first = (await call('/api/entries')).build;
+    assert.match(first, /^[a-f0-9]{10}$/);
+    assert.ok((await call('/')).includes('data-acc-build="' + first + '"'));
+    await call('/api/reload?check=1', undefined, 403, {});
+    assert.equal((await call('/api/reload?check=1')).pending, null);
+    const astraCost = async () => (await call('/api/usage?days=7')).models.find(m => m.model === 'gpt-6.3-astra').cost;
+    assert.equal(await astraCost(), 8);
     const stream = listen();
     streams.push(stream);
     await stream.wait('jobs.snapshot');
@@ -217,7 +227,24 @@ async function main() {
       assert.equal((await stream.wait('job.done', job.jobId)).ok, true);
       assert.equal(stream.all('job.start', job.jobId).length, 1);
     }
-    console.log('Live reload passed across three generations, with one listener and five independent approvals');
+    // A price-only edit must revalue existing records without reloading the ledger.
+    const rates = serverFile('usage-rates.js'), table = fs.readFileSync(rates, 'utf8');
+    const before = (await call('/api/entries')).build;
+    fs.writeFileSync(rates, table.replace('[8, 0.4, 40]', '[-1, 0.4, 40]'));
+    assert.equal((await call('/api/reload', {}, 422)).code, 'invalid_candidate');
+    assert.equal((await call('/api/reload?check=1')).pending.action, 'retry');
+    assert.equal(await astraCost(), 8);
+    fs.writeFileSync(rates, table.replace('[8, 0.4, 40]', '[9, 0.4, 40]'));
+    const priceUpdate = await call('/api/reload', {});
+    await generation(4);
+    assert.equal(await astraCost(), 9);
+    const after = (await call('/api/entries')).build;
+    assert.notEqual(before, after);
+    assert.equal(priceUpdate.pageBuild, after);
+    assert.equal((await call('/api/reload', {})).pageBuild, after);
+    assert.ok((await call('/')).includes('data-acc-build="' + after + '"'));
+    assert.equal((await call('/api/reload?check=1')).pending, null);
+    console.log('Live reload passed across four generations including rate changes, with one listener and five independent approvals');
   } catch (e) {
     console.error(output.slice(-1500));
     throw e;

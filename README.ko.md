@@ -6,7 +6,7 @@
 
 [English](README.md) | **한국어**
 
-**Windows 데스크톱 0.3.1** · [데스크톱 빌드](https://github.com/timmy518/acc-studio-desktop/actions/workflows/ci.yml?query=branch%3Amain)의 성공한 실행에서 `-Setup.exe` 파일 하나를 받으세요. WebView2가 없으면 함께 설치합니다. [연결 방식 선택](docs/ko/desktop.md)에서 **독립 실행**으로 내장 서버를 시작하거나, **기존 로컬 서버 연결**로 이 PC의 웹판을 이어 쓰거나, **원격 서버 연결**로 다른 PC의 HTTPS 주소에 로그인하세요. 원격 모드에서는 서버 PC에만 모델 CLI와 구독 로그인이 필요합니다. 업데이트 전에는 트레이에서 「프로그램 종료」를 선택하세요.
+**Windows 데스크톱 0.3.2** · [데스크톱 빌드](https://github.com/timmy518/acc-studio-desktop/actions/workflows/ci.yml?query=branch%3Amain)의 성공한 실행에서 `-Setup.exe` 파일 하나를 받으세요. WebView2가 없으면 함께 설치합니다. [연결 방식 선택](docs/ko/desktop.md)에서 **독립 실행**으로 내장 서버를 시작하거나, **기존 로컬 서버 연결**로 이 PC의 웹판을 이어 쓰거나, **원격 서버 연결**로 다른 PC의 HTTPS 주소에 로그인하세요. 원격 모드에서는 서버 PC에만 모델 CLI와 구독 로그인이 필요합니다. 업데이트 전에는 트레이에서 「프로그램 종료」를 선택하세요.
 
 <p align="center">
   <img src="docs/images/ko/dark/chat-overview.png" alt="대화창 전체: 강조색 머리줄, 왼쪽 대화 목록, 가운데 대화, 아래 두 줄 입력줄, 오른쪽 사용량 패널" width="100%">
@@ -50,7 +50,7 @@ Node 서버 하나가 이 PC에 설치된 CLI(`claude`, `codex`, `agy`)를 프�
 - **폴더를 프로젝트로 묶고, 끝난 턴을 자동으로 푸시합니다.** 폴더 여러 개를 한 프로젝트로 묶어 대화마다 정합니다. 작업 기록에 등록한 폴더는 턴이 끝나면 바뀐 파일을 커밋하고 GitHub에 푸시할 수 있습니다. 등록 폴더의 변경은 기본적으로 해당 프로젝트에서만 추적합니다. 12시간 넘게 계속되는 작업도 끝날 때까지 다른 턴과 구분합니다. 여러 턴이 같은 밀리초에 시작하거나 끝나도 처리 순서에 따라 각 턴이 고친 파일을 구분합니다. 자동 푸시는 `/cluster`의 등록 목록에서 프로젝트마다 켜고, 공개 저장소에는 그 프로젝트가 허용했을 때만 공개 푸시 검사를 거쳐 푸시합니다. → [프로젝트 등록과 자동 푸시](docs/ko/projects.md)
 - **작업 기록의 정정 내역을 확인합니다.** 대화에서 분리한 버전은 예전 링크로 원본을 볼 수 있습니다. 변경 목록을 복원한 버전은 확인에 사용한 Git 커밋을 보여 줍니다. → [작업 기록](docs/ko/version-control.md)
 - **자동으로 백업하고, 다른 기기에서도 접속합니다.** 아무 설정 없이 이 PC 폴더에 백업하고, NAS나 외장 디스크를 「추가 위치」로 더합니다. 다른 기기는 비밀번호로 로그인합니다. 다른 PC를 워커로 붙이는 클러스터도 있습니다. → [자동 백업과 복원](docs/ko/backup.md), [로그인·외부 접속·암호 금고](docs/ko/security.md), [다기기 클러스터](docs/ko/cluster.md)
-- **작업을 멈추지 않고 코드를 적용합니다.** 이 PC에서 「접속」 → 「무중단 적용」을 누르면 호환되는 대화창·요청·턴 처리 코드가 바뀝니다. 실행 중인 턴과 승인 카드는 유지됩니다. 최초 도입과 서버 시작·인증·저장소 변경에는 일반 재시작이 필요합니다. → [적용 범위와 확인 방법](docs/ko/operations.md#무중단-적용)
+- **상단 안내에서 업데이트 상태를 확인하세요.** 서버 PC에서 호환되는 변경은 「무중단 적용」으로 반영합니다. 진행 중인 턴과 승인 카드는 유지됩니다. 재시작이 필요한 변경은 작업을 마친 뒤 「서버 다시 시작」을 누르세요. 적용이 끝나면 각 창에서 「⟳ 새로고침」으로 쓰던 글을 유지한 채 갱신합니다. 웹판과 데스크톱판이 같은 서버에 연결되면 같은 단가로 사용량을 계산합니다. [적용 범위와 확인 방법](docs/ko/operations.md#무중단-적용)
 - **새 대화를 동시에 실행합니다.** 「설정 → 동시 실행」에서 모델별로 1~4개 또는 **무제한**을 고릅니다(기본 3개). 한도에 걸리면 대기 이유와 설정 단추가 표시됩니다. 같은 모델이 같은 대화나 세션에서 작업 중일 때만 「끊고 바로 실행」이 나타납니다. → [동시 실행 설정](docs/ko/settings.md)
 
 ## 작성자의 사용 환경
@@ -340,6 +340,7 @@ npm start
 | [`agy-cli.js`](src/server/agy-cli.js) | Antigravity 모델 목록과 구독 한도 조회 |
 | [`usage-log.js`](src/server/usage-log.js) | 턴별 사용량 파일 읽기·추가와 Codex 세션의 모델명 확인 |
 | [`usage.js`](src/server/usage.js) | 토큰 집계, 비용 추정과 사용량 보고서 |
+| [`usage-rates.js`](src/server/usage-rates.js) | 무중단 적용할 수 있는 API 환산 단가표와 검사 |
 | [`subscription-limits.js`](src/server/subscription-limits.js) | 구독 한도 표시, 저장과 위임 가능 여부 판단 |
 | [`claude-limits.js`](src/server/claude-limits.js) | Claude 한도와 갱신 상태 확인 |
 | [`codex-limits.js`](src/server/codex-limits.js) | Codex 한도 이벤트와 세션 기록 읽기 |

@@ -104,7 +104,31 @@ With the password file method, **Access** appears only on this PC when the serve
 
 The limits show the last value each tool reported. Hover over a number to see when it was recorded. Where the values come from is described in [features.md](features.md).
 
-When a new version of the page is available, **⟳ New version · reload** appears in the top bar. Clicking it reloads the page and keeps your draft and the selected conversation.
+When the installed and running versions differ, a banner on the server PC shows the next step. The running version is on the left and the version in the installation folder is on the right.
+
+Choose **Apply live** and confirm to check the files. Compatible changes take effect while work continues.
+
+<p align="center">
+  <img src="../images/en/dark/chat-update-pending.png" alt="Running and installed versions with the Apply live button" width="100%">
+</p>
+
+If you see **Restart server**, let running and queued work finish first. The banner stays visible if a restart is refused. If the check fails, finish copying or correcting the files and try again.
+
+<p align="center">
+  <img src="../images/en/dark/chat-update-restart.png" alt="A reminder to restart the server after work finishes" width="100%">
+</p>
+
+If validation fails, the error appears below the button. The option to try again stays visible after the message disappears.
+
+<p align="center">
+  <img src="../images/en/dark/chat-update-retry.png" alt="Validation error below the Apply live button" width="100%">
+</p>
+
+Once the server has applied the update, choose **⟳ Refresh** to keep your draft, attachments, conversation, recipient and permission mode. This button also works on other devices. [Updating the server](operations.md#apply-live)
+
+<p align="center">
+  <img src="../images/en/dark/chat-update-ready.png" alt="Refresh in an open window after applying a new version" width="100%">
+</p>
 
 ### Conversation list
 

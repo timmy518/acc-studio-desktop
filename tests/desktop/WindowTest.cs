@@ -29,6 +29,44 @@ namespace AccStudio
             }
             throw new Exception(label + " " + message);
         }
+        async Task CheckAstra(string expected, string mode)
+        {
+            await workspace.ExecuteScriptAsync("document.getElementById('usageBtn').click()");
+            await Ui(workspace, "Array.from(document.querySelectorAll('#usagePanel tr')).some(r=>" +
+                "r.innerText.includes('gpt-6.3-astra') && r.innerText.includes('" + expected + "'))",
+                mode + " prices historical Astra usage");
+            await workspace.ExecuteScriptAsync("document.getElementById('usageBtn').click()");
+        }
+        async Task CheckLiveRates(string fragment)
+        {
+            // Only the generated WebView2 test tree can be changed. Never touch
+            // a checkout, installation, or a user's ledger.
+            var output = Directory.GetParent(Runtime.Server).Parent;
+            Expect(output.Name == "test-out" && File.ReadAllText(Path.Combine(output.FullName, ".acc-generated")) ==
+                "ACC Studio Desktop build output", "isolated test bundle for live rates");
+            var table = Path.Combine(Runtime.Server, "src", "server", "usage-rates.js");
+            var original = File.ReadAllBytes(table);
+            var text = File.ReadAllText(table);
+            var changed = text.Replace("[8, 0.4, 40]", "[9, 0.4, 40]");
+            Expect(text != changed, "fixture rate present");
+            await CheckAstra("$8.00", "standalone");
+            await Ui(workspace, "document.querySelector('#updateNotice').hidden", "no notice for current app");
+            try
+            {
+                File.WriteAllText(table, changed);
+                await workspace.ExecuteScriptAsync("fetch('/api/reload',{method:'POST',headers:{" +
+                    "'Content-Type':'application/json','X-Agent-Chat':'1'},body:'{}'})" +
+                    ".then(r=>r.json()).then(v=>window.appliedRates=v.changed && v.ok);void 0");
+                await Ui(workspace, "window.appliedRates && document.getElementById('staleBtn').offsetWidth>0",
+                    "rate-only update offers refresh in the WebView");
+                await workspace.ExecuteScriptAsync("document.getElementById('staleBtn').click()");
+                await Ui(workspace, "!window.appliedRates && document.readyState==='complete' && " +
+                    "document.querySelector('#text')?.value==='Unsent desktop draft' && location.hash===" + fragment +
+                    " && document.querySelector('#updateNotice').hidden", "refresh keeps selected conversation and draft");
+                await CheckAstra("$9.00", "refreshed standalone");
+            }
+            finally { File.WriteAllBytes(table, original); }
+        }
         async Task CheckChromePairing(string mode)
         {
             await Ui(workspace, "window.SideBrowser && SideBrowser.state.chromeRegistered && state.sel && state.sel.root", mode + " Chrome extension available");
@@ -198,6 +236,7 @@ namespace AccStudio
                 await Ui(workspace, "localStorage.getItem(draftKey())==='Unsent desktop draft'", "unsent draft saved");
                 string fragment = await workspace.ExecuteScriptAsync("location.hash");
                 Expect(ConversationFragment(Runtime.Parse<string>(fragment)), "unsent draft belongs to a selected conversation");
+                await CheckLiveRates(fragment);
                 foreach (var route in new[] { "versions", "backup", "cluster" }) {
                     workspace.CoreWebView2.Navigate(new Uri(choice.Address, route).AbsoluteUri);
                     await Ui(workspace, "location.pathname==='/" + route + "' && document.readyState==='complete' && document.body.innerText.length>50", route);
@@ -249,6 +288,7 @@ namespace AccStudio
                 await Ui(workspace, "composerRouteReady() && location.hash===" + fragment +
                     " && ['desktop-ui-test','claude의 답','codex의 답','antigravity의 답'].every(t=>document.querySelector('#scroll').innerText.includes(t))",
                     "all recorded turns open in the attached workspace");
+                await CheckAstra("$8.00", "existing server");
                 await CheckChromePairing("existing server");
                 await workspace.ExecuteScriptAsync("document.querySelector('#text').value='Attached draft';document.querySelector('#text').dispatchEvent(new Event('input'))");
                 await Ui(workspace, "localStorage.getItem(draftKey())==='Attached draft'", "attached profile keeps its own draft");

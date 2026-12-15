@@ -180,3 +180,40 @@ test('optional translation or metadata trouble at boot preserves the ordinary se
     f.put(name, data);
   }
 });
+
+test('installed release checks share a read, never publish it and invalidate on apply', async t => {
+  let reads = 0;
+  const f = fixture(t, { read: dir => { reads++; return readCandidate(dir); } });
+  const live = f.make(), first = live.pageBuild();
+  f.put('package.json', '{"version":"1.1.0"}');
+  f.put('package-lock.json', '{"version":"1.1.0","packages":{"":{"version":"1.1.0"}}}');
+  for (const result of await Promise.all([live.inspect(), live.inspect()])) {
+    assert.equal(result.generation, 1);
+    assert.equal(result.version, '1.0.0');
+    assert.deepEqual(result.pending, { action: 'apply', version: '1.1.0' });
+  }
+  assert.equal(reads, 1);
+  assert.equal(f.holds(), 0);
+  assert.equal(live.pageBuild(), first);
+  assert.equal((await live.apply()).body.changed, true);
+  assert.notEqual(live.pageBuild(), first);
+  assert.equal((await live.inspect()).pending, null);
+  assert.equal(reads, 3); // check, then both independent apply reads
+});
+
+test('a rejected same-version change stays actionable without disturbing current requests', async t => {
+  const f = fixture(t), live = f.make(), first = live.pageBuild();
+  assert.equal((await live.inspect()).pending, null);
+  f.put('src/server/session-state.js', '//new host');
+  assert.equal((await live.apply()).body.code, 'restart_required');
+  assert.deepEqual((await live.inspect()).pending, { action: 'restart', version: '1.0.0' });
+  f.put('src/server/session-state.js', '//state');
+  f.put('src/server/turn-end.js', 'broken(');
+  assert.equal((await live.apply()).body.code, 'invalid_candidate');
+  assert.equal((await live.inspect()).pending.action, 'retry');
+  assert.equal(live.pageBuild(), first);
+  f.update();
+  assert.equal((await live.apply()).body.changed, true);
+  assert.equal((await live.inspect()).pending, null);
+  assert.equal(f.holds(), 0);
+});

@@ -13,7 +13,7 @@ const { execFile } = require('node:child_process'), { promisify } = require('nod
 const file = process.argv[2] || path.resolve(__dirname, '..', '..', 'src', 'server', 'live-view.js');
 const { readPage, webDirFor } = require('./read-page');
 const web = webDirFor(file);
-const page = readPage(file);
+const page = readPage(file).replace('{{ACC_BUILD}}', 'abcd0123aa');
 const FRAMES = ['ko', 'en'].flatMap(lang => [1366, 1000, 390].map(w => ({ w, lang })));
 const EN = JSON.parse(fs.readFileSync(path.join(web, 'i18n', 'en.json'), 'utf8'));
 const CTX = {
@@ -60,6 +60,47 @@ const R=e=>e.getBoundingClientRect();const apart=(a,b)=>{const x=R(a),y=R(b);ret
 const en=I18N.lang==='en';
 try{
  await until(()=>typeof state!=='undefined'&&state.meta&&state.meta.models&&state.convsReady);
+ const bar=$('#updateNotice'),refresh=$('#staleBtn'),action=$('#updateAction');
+ check('server stamp is available before the first build poll',updates.page==='abcd0123aa'&&bar.hidden);
+ const fits=button=>R(button).width>0&&R(button).right<=innerWidth+1&&R(button).left>=0&&
+   apart($('#updateMessage'),button)&&R(bar).bottom<=R($('#layout')).top+1&&button.scrollWidth<=button.clientWidth+1;
+ checkPageBuild('abcd0124aa');
+ check('a new server build on the first poll shows a usable refresh button',!bar.hidden&&action.hidden&&!refresh.hidden&&
+   refresh.textContent.includes(en?'Refresh':'새로고침')&&fits(refresh),[bar.innerText,R(bar),R(refresh)]);
+ checkPageBuild('abcd0123aa');
+ check('the current build clears the refresh prompt',bar.hidden);
+ const originalFetch=window.fetch, originalAsk=askYes;
+ let posts=0, status={ok:true,version:'1.0.0',pending:{action:'apply',version:'1.1.0'}};
+ window.fetch=async(url,opts)=>{
+   if(url==='/api/reload?check=1')return {ok:true,json:async()=>status};
+   if(url==='/api/reload'||url==='/api/restart'){
+     posts++;
+     check('local actions send only {} after confirmation',opts.body==='{}'&&opts.headers['X-Agent-Chat']==='1');
+     return {ok:false,json:async()=>({ok:false,code:'restart_required',error:'busy'})};
+   }
+   return originalFetch(url,opts);
+ };
+ updates.checkedAt=0;await checkInstalledUpdate();
+ check('a staged release offers apply and both versions',!bar.hidden&&refresh.hidden&&fits(action)&&
+   action.textContent===(en?'Apply live':'무중단 적용')&&bar.innerText.includes('1.0.0 → 1.1.0'),bar.innerText);
+ askYes=async()=>false;await action.onclick();
+ check('declining the update leaves it available',posts===0&&!bar.hidden&&!action.disabled);
+ askYes=async()=>true;await action.onclick();
+ check('a rejected apply turns into a lasting restart prompt',posts===1&&fits(action)&&
+   action.textContent===(en?'Restart server':'서버 다시 시작'),[bar.innerText,R(bar),R(action)]);
+ await action.onclick();
+ check('busy restart remains available',posts===2&&!bar.hidden&&!action.disabled);
+ const toastBox=$('#toasts');
+ check('status and error messages leave the banner clickable even when it wraps',
+   toastBox.children.length&&R(toastBox).top>=R(bar).bottom-1&&apart(action,toastBox),[R(toastBox),R(bar)]);
+ toastBox.replaceChildren();
+ state.meta.local=false;showUpdate();
+ check('remote pages have no local actions',bar.hidden);
+ checkPageBuild('abcd1234aa');
+ check('remote pages can still refresh',!bar.hidden&&!refresh.hidden&&action.hidden);
+ checkPageBuild('abcd0123aa');
+ state.meta.local=true;updates.pending=null;showUpdate();
+ window.fetch=originalFetch;askYes=originalAsk;
  const btn=$('#ctxBtn'),act=document.querySelector('.cact');
  const kids=[...act.children];
  check('the button sits in the row under the box, after 「권한·폴더 ▾」 and before the gap',btn&&btn.closest('.cact')===act&&kids.indexOf(btn.closest('.menuwrap'))===kids.indexOf($('#cfgToggle'))+1&&kids[kids.indexOf(btn.closest('.menuwrap'))+1].classList.contains('grow'));

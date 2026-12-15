@@ -26,6 +26,22 @@ module.exports = {
     title: 'The whole chat window',
     desc: 'The conversation "Fix the cart total bug" chosen and the Usage panel open. Conversation list on the left, the conversation in the middle, the composer below it, the drawer panel on the right.'
   },
+  'chat-update-pending': {
+    title: 'Update banner · Apply live',
+    desc: 'The window shows the running and installed versions on the server PC. Choose Apply live and confirm to validate the new files.'
+  },
+  'chat-update-restart': {
+    title: 'Update banner · Restart server',
+    desc: 'When files used by the running host have changed, the banner asks you to restart the server once work is done.'
+  },
+  'chat-update-retry': {
+    title: 'Update banner · Validation failed',
+    desc: 'If validation fails, the current code keeps running. The error appears below the button so you can try again after fixing the files.'
+  },
+  'chat-update-ready': {
+    title: 'Update banner · Refresh',
+    desc: 'Once the server is up to date, refresh the open window while keeping the current conversation and draft.'
+  },
   'chat-limits': {
     title: 'Top bar · plan limits',
     desc: 'The limits badge showing each model\'s usage of its 5-hour and weekly windows. The demo values (Claude 42% and 18%, and so on) were put in beforehand.',

@@ -174,12 +174,15 @@ function createLiveReload({ APP_ROOT, buildGeneration, holdWork, isRestarting, r
   const owners = new WeakMap();
   const allowed = new Set(), contracts = new Map();
   let active, applying = false;
+  // Stamp the document on delivery. Its first poll may reach a different
+  // generation, and prices can change without any change in the HTML.
+  const pageBuild = () => hash(active.handlers.assets.pageBuild() + '.' + (active.id || '')).slice(0, 10);
   const status = () => ({
     ok: true, pid: process.pid, generation: active.generation, version: active.version,
     build: active.id, enabled: !!active.id, applying,
   });
   const live = {
-    status, apply,
+    status, apply, inspect, pageBuild,
     get current() { return active.handlers; },
     handleRequest(req, res) { return active.handlers.handleRequest(req, res); },
     startJob(job) {
@@ -218,22 +221,70 @@ function createLiveReload({ APP_ROOT, buildGeneration, holdWork, isRestarting, r
     return { status, body: { ok: false, code, error, generation: active.generation } };
   }
 
+  // Poll just the installed manifest on local windows. A version change warrants
+  // one compatibility check, shared between windows and never used to commit.
+  let probe, rejected = null, staged;
+  function needsRestart(candidate) {
+    const names = new Set([...baseline.hashes.keys(), ...candidate.hashes.keys()]);
+    for (const name of names) {
+      if (allowed.has(name) || name === english || pages.includes(name)) continue;
+      if (baseline.hashes.get(name) !== candidate.hashes.get(name)) return name;
+    }
+    return null;
+  }
+  async function inspect() {
+    if (applying) return { ...status(), pending: null };
+    if (!probe || Date.now() >= probe.expires) {
+      const entry = { expires: Date.now() + 60000 };
+      probe = entry;
+      entry.result = (async () => {
+        try {
+          const pkg = JSON.parse(await fs.promises.readFile(path.join(APP_ROOT, 'package.json'), 'utf8'));
+          if (!pkg.version || typeof pkg.version !== 'string') throw Error('package.json');
+          if (pkg.version === active.version && !rejected) {
+            if (probe === entry) staged = undefined;
+            return null;
+          }
+          // A stable, already classified release can wait for a busy server
+          // for hours. Avoid scanning the source tree on every manifest poll.
+          if (staged?.version === pkg.version && Date.now() < staged.until) return staged.pending;
+          if (!baseline.id) return { action: 'restart', version: pkg.version };
+          const candidate = describe(await read(APP_ROOT));
+          if (candidate.id === active.id) return null;
+          const action = needsRestart(candidate) ? 'restart' :
+            rejected?.id === candidate.id ? 'retry' : 'apply';
+          const pending = { action, version: candidate.version };
+          if (probe === entry && action !== 'retry') {
+            staged = { version: candidate.version, until: Date.now() + 300000, pending };
+          }
+          return pending;
+        } catch (err) {
+          if (!active.version && err.code === 'ENOENT') return null;
+          return { action: 'retry', version: null };
+        }
+      })();
+    }
+    const entry = probe, pending = await entry.result;
+    return { ...status(), pending: entry === probe && !applying ? pending : null };
+  }
+
   async function apply() {
     if (!baseline.id) return failure(409, 'restart_required', T('서버 시작 시 파일을 확인할 수 없었습니다. 서버 로그를 확인한 뒤 다시 시작하세요.'));
     const busy = T('무중단 적용 또는 서버 재시작이 진행 중입니다. 잠시 뒤 다시 시도하세요.');
     if (applying || isRestarting()) return failure(409, 'busy', busy);
     applying = true;
     const release = holdWork(busy);
+    let checkedId;
     try {
       const bytes = await read(APP_ROOT);
       const candidate = describe(bytes);
-      const names = new Set([...baseline.hashes.keys(), ...candidate.hashes.keys()]);
-      for (const name of names) {
-        if (allowed.has(name) || name === english || pages.includes(name)) continue;
-        if (baseline.hashes.get(name) !== candidate.hashes.get(name)) {
-          return failure(409, 'restart_required', T('실행 중에 교체할 수 없는 파일이 바뀌었습니다({0}). 작업이 끝나면 서버를 다시 시작하세요.', name));
-        }
+      checkedId = candidate.id;
+      const name = needsRestart(candidate);
+      if (name) {
+        rejected = { id: checkedId };
+        return failure(409, 'restart_required', T('실행 중에 교체할 수 없는 파일이 바뀌었습니다({0}). 작업이 끝나면 서버를 다시 시작하세요.', name));
       }
+      rejected = null;
       if (candidate.id === active.id) return { status: 200, body: { ...status(), applying: false, changed: false } };
       validatePage(bytes);
       const dictionary = translations(bytes);
@@ -241,6 +292,7 @@ function createLiveReload({ APP_ROOT, buildGeneration, holdWork, isRestarting, r
       // Reject overlapping copies. The commit below never awaits and never
       // rereads mutable files. Both HTTP and queue dispatch see one new owner.
       if (describe(await read(APP_ROOT)).id !== candidate.id) {
+        rejected = { id: checkedId };
         return failure(409, 'files_changed', T('검사 중 파일이 바뀌었습니다. 복사가 끝난 뒤 다시 적용하세요.'));
       }
       const next = buildGeneration(checkedLoader(load, contracts, false), assetsFor(APP_ROOT, bytes), live, false);
@@ -249,9 +301,11 @@ function createLiveReload({ APP_ROOT, buildGeneration, holdWork, isRestarting, r
       active = { ...candidate, generation, handlers: next };
       return { status: 200, body: { ...status(), applying: false, changed: true } };
     } catch (error) {
+      rejected = { id: checkedId };
       console.error('Live update rejected:', error.message);
       return failure(422, 'invalid_candidate', T('새 파일을 읽거나 검사하지 못해 기존 코드를 유지했습니다. 서버 로그를 확인하세요.'));
     } finally {
+      probe = staged = undefined;
       applying = false;
       release();
     }

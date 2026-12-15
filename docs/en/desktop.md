@@ -23,6 +23,8 @@ Use Windows 10 or 11 x64 with .NET Framework 4.8 or later. Install the CLIs for 
 
 ### Other packages and updates
 
+**Check which server you use.** Standalone uses the bundled server. Finish your work, quit from the tray and update the app. When connected to an existing or remote server, that server calculates usage. [Apply the update or restart](operations.md#apply-live) on the server PC, then choose **⟳ Refresh** in the app. A web window on the same server shows the same estimates.
+
 These two formats require WebView2 on the PC. Skip them if you used the setup program.
 
 - Open the **MSI** to install under `%LOCALAPPDATA%\Programs\ACC Studio Desktop` for this Windows account. Open **ACC Studio Desktop** from the Start menu or desktop shortcut.
@@ -74,7 +76,7 @@ The build includes Node.js 24, jj, Dolt and node-pty for Windows. The dedicated 
 
 ### Use the Chrome extension
 
-Starting with 0.3.0, the setup EXE, MSI and ZIP include **ACC Studio for Chrome**. Load `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension` in Chrome once, or use the folder beside `ACC Studio.exe` in the ZIP. If you already use the web edition’s extension, keep that copy. Standalone in Desktop 0.3.1 includes server 1.9.1 with [GPT-6.3 Astra cost estimates](operations.md#cost-estimates-in-the-usage-tab). Update existing servers to 1.9.0 or later. For remote connections, pair in a local window on the server PC and approve in Chrome there. [Connection steps](side-pane.md#connect-a-chrome-tab)
+Starting with 0.3.0, the setup EXE, MSI and ZIP include **ACC Studio for Chrome**. Load `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension` in Chrome once, or use the folder beside `ACC Studio.exe` in the ZIP. If you already use the web edition’s extension, keep that copy. Standalone in Desktop 0.3.2 includes server 1.9.2 with [GPT-6.3 Astra cost estimates](operations.md#cost-estimates-in-the-usage-tab). Update existing servers to 1.9.0 or later. For remote connections, pair in a local window on the server PC and approve in Chrome there. [Connection steps](side-pane.md#connect-a-chrome-tab)
 
 Install the CLIs you want on the **server PC** and sign in using your subscriptions. Choose **＋ New conversation**, select a model and send your first message. See [setup](../../README.md) and [lead mode](lead-mode.md).
 

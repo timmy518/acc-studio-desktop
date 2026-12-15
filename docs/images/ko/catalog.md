@@ -22,6 +22,10 @@
 | **desktop-recovery**<br>[그림](dark/desktop-recovery.png) | **데스크톱 · 자동 복구 중단 안내** · 1024px<br>전용 서버는 실행 중이고 자동 복구만 중단됐을 때의 안내입니다. | 서버의 관리 프로세스가 종료된 상태를 표시 |
 | **desktop-bar**<br>[그림](dark/desktop-bar.png) | **데스크톱 · 도구 모음** · 1120px<br>뒤로, 앞으로, 새로고침, 연결 상태, 브라우저에서 열기, 데스크톱 설정입니다. | 시연용 연결 정보를 사용한 내장 도구 모음 |
 | **chat-overview**<br>[그림](dark/chat-overview.png) | **대화창 전체** · 1366px<br>대화 「장바구니 합계 버그 수정」을 고르고 사용량 패널을 연 모습. 왼쪽 대화 목록, 가운데 대화, 아래 입력줄, 오른쪽 서랍 패널. | 실제 |
+| **chat-update-pending**<br>[그림](dark/chat-update-pending.png) | **상단 업데이트 안내 · 무중단 적용** · 1366px<br>서버 PC에 복사한 버전이 실행 중인 버전과 다를 때 두 버전을 보여 줍니다. 무중단 적용을 누르면 확인한 뒤 새 파일을 검사합니다. | 실제 |
+| **chat-update-restart**<br>[그림](dark/chat-update-restart.png) | **상단 업데이트 안내 · 서버 다시 시작** · 1366px<br>실행 중에 교체할 수 없는 파일이 바뀌면 작업을 마친 뒤 서버를 다시 시작하도록 안내합니다. | 실제 |
+| **chat-update-retry**<br>[그림](dark/chat-update-retry.png) | **상단 업데이트 안내 · 적용 실패** · 1366px<br>파일 검사에 실패하면 기존 코드로 작업을 계속합니다. 오류는 버튼 아래에 보이고, 새 파일을 확인한 뒤 다시 적용할 수 있습니다. | 실제 |
+| **chat-update-ready**<br>[그림](dark/chat-update-ready.png) | **상단 업데이트 안내 · 새로고침** · 1366px<br>서버가 새 버전을 적용하면 열린 창에서 새로고침할 수 있습니다. 쓰던 글과 선택한 대화는 유지됩니다. | 실제 |
 | **chat-limits**<br>[그림](dark/chat-limits.png) | **위쪽 줄 · 구독 한도 표시** · 1366px<br>모델마다 5시간 창과 주간 창의 사용률을 보여 주는 한도 표시. 시연 값(Claude 42%·18% 등)은 미리 넣어 둔 것입니다. | 재현: 한도 값은 시연용 파일(usage-limits.json)에 미리 넣음 |
 | **chat-menu-tools**<br>[그림](dark/chat-menu-tools.png) | **「도구 ▾」 메뉴** · 1366px<br>위쪽 줄의 「도구 ▾」를 연 모습. 작업 기록·다기기 클러스터·자동 백업 화면으로 가는 링크와 옆 패널·사용량·예약·팀·프로젝트·Codex 승인·접속 패널, 맨 아래 연결 상태. | 실제 |
 | **chat-menu-filter**<br>[그림](dark/chat-menu-filter.png) | **「필터」 메뉴** · 1366px<br>위쪽 줄의 「필터」를 연 모습. 보이는 항목(모델별 답변, 사용자 입력)과 전체 보기에서 폴더·컴퓨터로 좁히는 선택. | 실제 |

@@ -6,7 +6,7 @@
 
 **English** | [한국어](README.ko.md)
 
-**Windows desktop 0.3.1** · Download the single `-Setup.exe` file from a successful [desktop build](https://github.com/timmy518/acc-studio-desktop/actions/workflows/ci.yml?query=branch%3Amain). It installs WebView2 if needed. [Choose a connection](docs/en/desktop.md). **Standalone** starts the bundled server. **Existing local server** continues your web session on this PC. **Remote server** signs in to another computer over HTTPS. Only the server PC needs the model CLIs and subscription logins. Choose **Quit** in the tray before updating.
+**Windows desktop 0.3.2** · Download the single `-Setup.exe` file from a successful [desktop build](https://github.com/timmy518/acc-studio-desktop/actions/workflows/ci.yml?query=branch%3Amain). It installs WebView2 if needed. [Choose a connection](docs/en/desktop.md). **Standalone** starts the bundled server. **Existing local server** continues your web session on this PC. **Remote server** signs in to another computer over HTTPS. Only the server PC needs the model CLIs and subscription logins. Choose **Quit** in the tray before updating.
 
 <p align="center">
   <img src="docs/images/en/dark/chat-overview.png" alt="The whole chat window: the accent-coloured top bar, conversation list on the left, conversation in the middle, the two-line composer at the bottom, usage panel on the right" width="100%">
@@ -50,7 +50,7 @@ A single Node server starts the CLIs installed on this PC (`claude`, `codex`, `a
 - **Group folders into projects and push finished turns automatically.** Several folders can be grouped into one project, chosen per conversation. Folders registered with the work record can commit changed files and push them to GitHub when a turn ends. By default each project tracks its own registered folders. The server keeps concurrent turns separate until they finish, including runs longer than 12 hours. When turns start or finish in the same millisecond, the server uses event order to tell which files belong to each turn. Auto-push is turned on per project in the registered list on `/cluster`, and it pushes to a public repository only when that project allows it, after the public push check. → [Project registration and auto-push](docs/en/projects.md)
 - **Review corrected work history.** An old link to a detached version still opens the original snapshot. A restored change list shows the Git commits used to verify it. → [Work history](docs/en/version-control.md)
 - **Automatic backups and access from other devices.** Without any setup it backs up to a folder on this PC, and you can add a NAS or external disk as an **Extra location**. Other devices log in with a password. There is also a cluster mode that attaches other PCs as workers. → [Automatic backup and restore](docs/en/backup.md), [Login, remote access, secret vault](docs/en/security.md), [Multi-device cluster](docs/en/cluster.md)
-- **Update code while jobs run.** Choose **Access → Apply live** on the server PC to switch compatible chat files and request and turn handlers. Running turns and their approval cards stay active. The first upgrade and changes to startup, authentication or storage require a normal restart. → [Scope and verification](docs/en/operations.md#apply-live)
+- **Follow the update banner.** Choose **Apply live** on the server PC for compatible changes. Running turns and approval cards stay active. If the banner calls for a restart, finish work first and choose **Restart server**. Once applied, choose **⟳ Refresh** in each window to keep your draft. Web and Desktop windows connected to the same server use the same rates. [Scope and verification](docs/en/operations.md#apply-live)
 - **Run conversations in parallel.** Choose 1–4 or **Unlimited** under **Settings → Concurrent runs** (default 3 per model). At capacity the window explains the wait and links to settings. It offers **Interrupt and run now** only for the same model in the same conversation or session. → [Concurrency settings](docs/en/settings.md)
 
 ## The author's setup
@@ -340,6 +340,7 @@ Expand a group to open its source files. The [implementation guide](docs/en/how-
 | [`agy-cli.js`](src/server/agy-cli.js) | Read Antigravity models and subscription limits |
 | [`usage-log.js`](src/server/usage-log.js) | Reading and appending turn usage and looking up Codex session models |
 | [`usage.js`](src/server/usage.js) | Count tokens, estimate costs and build usage reports |
+| [`usage-rates.js`](src/server/usage-rates.js) | Validate API rates and load them with live updates |
 | [`subscription-limits.js`](src/server/subscription-limits.js) | Store and display subscription limits and check delegation availability |
 | [`claude-limits.js`](src/server/claude-limits.js) | Check Claude limits and refresh status |
 | [`codex-limits.js`](src/server/codex-limits.js) | Read Codex limit events and session logs |

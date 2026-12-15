@@ -20,6 +20,13 @@ const { remoteFixture } = require('./https-fixture');
         encoding: 'utf8', env: f.env, cwd: f.profile });
     if (!output.includes('ACC_TERMINAL_OK')) throw Error('Missing native terminal output');
     console.log('PASS native terminal output and natural cleanup');
+    // A historical record (no per-request breakdown) in this fixture alone.
+    const state = path.join(f.root, 'handoff', 'state');
+    fs.mkdirSync(state, { recursive: true });
+    fs.writeFileSync(path.join(state, 'usage.jsonl'), JSON.stringify({
+      ts: new Date().toISOString(), agent: 'codex', model: 'gpt-6.3-astra',
+      input: 1000000, cached: 0, cache_write: 0, output: 0,
+    }) + '\n', { flag: 'wx' });
     proxy = await remoteFixture(f);
     const child = spawn(exe, [String(f.port), ...proxy.args], {
       env: { ...f.env, AGENT_CHAT_CLI_RUNNER: path.join(process.argv[2],'server/node.exe') },

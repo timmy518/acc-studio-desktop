@@ -1439,5 +1439,10 @@
  "이전에 발급한 코드가 없으면 연결을 끊고 다시 발급하세요.": "If you no longer have the code, disconnect and generate a new one.",
  "코드는 5분 동안 한 번만 쓸 수 있습니다. 대화에 보내지 마세요.": "This code works once within five minutes. Keep it out of chats.",
  "코드를 복사했습니다.": "Code copied.",
- "선택한 코드를 직접 복사하세요.": "Copy the selected code manually."
+ "선택한 코드를 직접 복사하세요.": "Copy the selected code manually.",
+ "새 버전이 적용됐습니다. 이 창을 새로고침하세요.": "An update is ready. Reload this window.",
+ "작업이 끝나면 서버를 다시 시작해야 업데이트가 적용됩니다.": "Restart the server after all jobs finish to apply the update.",
+ "서버에 적용할 업데이트가 있습니다.": "A server update is ready to apply.",
+ "업데이트를 확인하지 못했습니다. 파일을 확인한 뒤 다시 시도하세요.": "Could not verify the update. Check the files and try again.",
+ "서버 다시 시작": "Restart server"
 }

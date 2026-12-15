@@ -280,11 +280,12 @@ const {
 });
 
 // Usage reports share the same entries as conversation discovery and message forwarding.
-const { claudeUsage, codexUsage, agyUsage, usageReport } = createUsage({
+const usageInputs = {
   getUsageLog, getClaudeIds: () => getClaudeIds(),
   claudeModelName, asAgent, codexChildren, codexChildTotals, claudeSubs, codexModelOf,
   getLimitsReport: () => ({ claude: (claudeLimitsRefresh(), limitView(limits.claude, { refresh: claudeLimitState() })), codex: limitView(codexLimitsFromRollouts()), antigravity: (agyLimitsRefresh(), limitView(limits.antigravity)) /* asking agy or claude /usage costs no turn; each at most once in ten minutes */ }),
-});
+};
+const { claudeUsage, codexUsage, agyUsage } = createUsage(usageInputs);
 const { limits, noteLimits, epochIso, limitView, limitLine, availability, modelsSummary } = require('./subscription-limits').createSubscriptionLimits({
   STATE_DIR, LIMITS_FILE, broadcast, T, AGENTS, running, getSettings: () => sessions.settings, agentLimitsOf, hasAgentAvailable,
 });
@@ -523,7 +524,10 @@ function buildGeneration(require, assets, live, initial) {
     antigravity: { agyCreditsOn, AGY_CREDITS_MSG, startAgyAcp, AGY_PRINT },
   });
 
-  const { PAGE, pageAssets, i18nScript, pageBuild } = assets;
+  const { PAGE, pageAssets, i18nScript } = assets;
+  // The ledger and active turns stay with the host. Each new report uses this
+  // generation's validated rates, even for usage recorded before the update.
+  const { usageReport } = createUsage({ ...usageInputs, rates: require('./usage-rates').createRates() });
   const clusterRoutes = require('./cluster-routes').createClusterRoutes({
     cluster, versions, remoteTaskJobs, WEB_DIR, isLoopback, workRemoteOk, json, readBody,
     handleLine: live.handleLine, broadcast, approvalAsk, approvalSummary, askTool,
@@ -536,7 +540,7 @@ function buildGeneration(require, assets, live, initial) {
   });
 
   const historyRoutes = require('./history-routes').createHistoryRoutes({
-    json, readBody, pageBuild, NAME, norm, workRemoteOk,
+    json, readBody, pageBuild: live.pageBuild, NAME, norm, workRemoteOk,
     conversations: { sessions, rootOf, membersOf, findConversation, conversationList, summarize },
     log: { cache, refresh, isDeleted, getUsageLog, usageReport, turnQuery, ctxView },
     children: { claudeSubFiles, claudeModelName, codexChildren, readWorkPage },

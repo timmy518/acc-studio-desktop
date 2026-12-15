@@ -106,7 +106,10 @@ function createWindowHttp() {
           if (!isLoopback(req) || req.headers['x-agent-chat'] !== '1') {
             return json(res, 403, { error: T('이 PC의 창에서만 할 수 있습니다') });
           }
-          if (req.method === 'GET') return json(res, 200, live.status());
+          if (req.method === 'GET') {
+            if (url.searchParams.get('check') === '1') return json(res, 200, await live.inspect());
+            return json(res, 200, live.status());
+          }
           if (req.method !== 'POST') return json(res, 405, { error: 'GET or POST' });
           // The caller cannot select code, a URL, a path, or a force option.
           try {
@@ -114,6 +117,7 @@ function createWindowHttp() {
             if (!body || Array.isArray(body) || typeof body !== 'object' || Object.keys(body).length) throw new Error();
           } catch { return json(res, 400, { error: 'Expected {}' }); }
           const result = await live.apply();
+          if (result.body.ok && live.pageBuild) result.body.pageBuild = live.pageBuild();
           return json(res, result.status, result.body);
         }
         if (req.method === 'GET' && url.pathname === '/i18n.js') return languageScript(req, res);
@@ -162,7 +166,7 @@ function createWindowHttp() {
 
         if (url.pathname === '/' || url.pathname === '/index.html') {
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-          return res.end(PAGE);
+          return res.end(live?.pageBuild ? PAGE.replace('{{ACC_BUILD}}', live.pageBuild()) : PAGE);
         }
         res.writeHead(404); res.end('not found');
       } catch (err) {

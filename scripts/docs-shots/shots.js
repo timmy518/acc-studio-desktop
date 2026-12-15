@@ -42,6 +42,22 @@
 //   how      a note for the catalog's 「만든 방법」 column (재현 …)
 const openTools = [{ click: '#toolsBtn' }];
 const panel = btn => [{ click: '#toolsBtn' }, { click: btn, wait: 900 }];
+// Use real window controls with deterministic, locally staged release states.
+const invalidUpdate = '새 파일을 읽거나 검사하지 못해 기존 코드를 유지했습니다. 서버 로그를 확인하세요.';
+const updateBanner = action => [{ eval: `(() => {
+  ++updates.request;
+  updates.checkedAt = Date.now();
+  updates.version = '1.9.1';
+  updates.pending = ${action === 'refresh' ? 'null' : JSON.stringify({ action, version: '1.9.2' })};
+  if (${action === 'refresh'}) {
+    const current = updates.page;
+    updates.page = '0000000000';
+    checkPageBuild(current);
+  }
+  showUpdate();
+  if (${action === 'retry'}) toast(I18N.lang === 'en'
+    ? ${JSON.stringify(require('../../src/i18n/en.json')[invalidUpdate])} : ${JSON.stringify(invalidUpdate)}, 'err');
+})()` }, { waitFor: '#updateNotice:not([hidden])' }];
 const usagePanel = () => [...panel('#usageBtn'), { eval: `(() => {
   const row = [...document.querySelectorAll('#usagePanel table.u tr')].find(tr => tr.querySelector('th')?.textContent.includes('gpt-6.3-astra'));
   if (!row || !row.lastElementChild.textContent.includes('$')) throw Error('Astra estimate missing from the usage panel');
@@ -177,6 +193,14 @@ return [
   { name: 'chat-overview', title: '대화창 전체', url: '/#c=@fix',
     desc: '대화 「장바구니 합계 버그 수정」을 고르고 사용량 패널을 연 모습. 왼쪽 대화 목록, 가운데 대화, 아래 입력줄, 오른쪽 서랍 패널.',
     prep: [{ scroll: '#scroll', to: 'bottom' }, ...usagePanel()] },
+  { name: 'chat-update-pending', title: '상단 업데이트 안내 · 무중단 적용', url: '/', clip: 'header|#updateNotice', pad: 0,
+    prep: updateBanner('apply'), desc: '서버 PC에 복사한 버전이 실행 중인 버전과 다를 때 두 버전을 보여 줍니다. 무중단 적용을 누르면 확인한 뒤 새 파일을 검사합니다.' },
+  { name: 'chat-update-restart', title: '상단 업데이트 안내 · 서버 다시 시작', url: '/', clip: 'header|#updateNotice', pad: 0,
+    prep: updateBanner('restart'), desc: '실행 중에 교체할 수 없는 파일이 바뀌면 작업을 마친 뒤 서버를 다시 시작하도록 안내합니다.' },
+  { name: 'chat-update-retry', title: '상단 업데이트 안내 · 적용 실패', url: '/', clip: 'header|#updateNotice|#toasts', pad: 0,
+    prep: updateBanner('retry'), desc: '파일 검사에 실패하면 기존 코드로 작업을 계속합니다. 오류는 버튼 아래에 보이고, 새 파일을 확인한 뒤 다시 적용할 수 있습니다.' },
+  { name: 'chat-update-ready', title: '상단 업데이트 안내 · 새로고침', url: '/', clip: 'header|#updateNotice', pad: 0,
+    prep: updateBanner('refresh'), desc: '서버가 새 버전을 적용하면 열린 창에서 새로고침할 수 있습니다. 쓰던 글과 선택한 대화는 유지됩니다.' },
   { name: 'chat-limits', title: '위쪽 줄 · 구독 한도 표시', url: '/', clip: '#limitBadge', pad: 6,
     desc: '모델마다 5시간 창과 주간 창의 사용률을 보여 주는 한도 표시. 시연 값(Claude 42%·18% 등)은 미리 넣어 둔 것입니다.', how: '재현: 한도 값은 시연용 파일(usage-limits.json)에 미리 넣음' },
   { name: 'chat-menu-tools', title: '「도구 ▾」 메뉴', url: '/', prep: openTools, clip: '#toolsBtn|#toolsBtn + .menu', pad: 6,

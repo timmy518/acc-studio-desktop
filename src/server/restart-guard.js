@@ -5,7 +5,7 @@ const childProcess = require('node:child_process');
 
 // After the entry point, check the extracted modules in this order. The first failure is shown in the window.
 const CHECKED_MODULES = Object.freeze([
-  'prompts.js', 'usage.js', 'claude-limits.js', 'claude-cli.js',
+  'prompts.js', 'usage.js', 'usage-rates.js', 'claude-limits.js', 'claude-cli.js',
   'codex-limits.js', 'agy-cli.js', 'subscription-limits.js', 'context-monitor.js',
   'approvals.js', 'job-queue.js', 'agent-command.js', 'window-settings.js',
   'conversation-purge.js', 'server-listeners.js', 'snapshot-git.js', 'file-scope.js',

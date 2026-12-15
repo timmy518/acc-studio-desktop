@@ -30,6 +30,7 @@ function pageWith() {
   const waits = [];
   const c = { T: identityT, state, fetch: url => new Promise(res => waits.push({ res, url })), document: { hidden: false, createElement: () => ({ className: '' }) }, location: {},
     $: s => (s === '#list' ? list : el), card: e => ({ key: e.ts, className: 'card' }), kday: () => 'day', passes: () => true, routeViewReady: () => true,
+    updates: {}, checkPageBuild: noop, checkInstalledUpdate: noop, showUpdate: noop,
     markSeen: noop, rootOfEntry: noop, groupAnswers: noop, scrollBottom: noop, markHits: noop, addOptions: noop, kst: noop, netNote: noop, settleLive: noop, loadConvs: noop, renderConvs: noop,
     sameSend: () => null, noteUser: noop, foldLiveUser: noop, whoLabel: noop, ultraChip: noop, endedReq: () => null, drawEnded: noop };
   vm.createContext(c);

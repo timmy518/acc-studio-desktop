@@ -15,7 +15,7 @@
 <script src="/side-terminal.js" defer></script>
 <script src="/side-browser.js" defer></script>
 </head>
-<body>
+<body data-acc-build="{{ACC_BUILD}}">
 <header>
   <button class="icon" id="sideToggle" title="대화 목록" aria-label="대화 목록">☰</button>
   <h1><span class="dot" id="dot"></span><span class="ttl">{{CHAT_HEADING}}</span></h1>
@@ -32,7 +32,6 @@
       <label class="mi col">컴퓨터 <select id="fHost"><option value="">전체</option></select></label>
     </div></span>
   <span class="grow"></span>
-  <button class="tb" id="staleBtn" style="display:none" title="이 창을 연 뒤에 화면이 새 버전으로 바뀌었습니다. 누르면 쓰던 글, 고른 대화, 받는 모델을 그대로 두고 새로고침합니다" aria-label="새 버전으로 새로고침">⟳<span class="lbl"> 새 버전 · 새로고침</span></button>
   <button id="limitBadge" title="구독 한도 · 숫자에 마우스를 올리면 기록 시각 · 누르면 사용량 패널을 엽니다"></button>
   <span class="menuwrap"><button class="tb" id="toolsBtn" data-menu>도구 ▾</button>
     <div class="menu">
@@ -52,6 +51,11 @@
     </div></span>
   <button class="icon" id="settingsBtn" title="설정 · 모델별 기본값, 처음 열었을 때의 선택, 알림" aria-label="설정">⚙</button>
 </header>
+<div id="updateNotice" hidden>
+  <span id="updateMessage" role="status"></span>
+  <button type="button" id="staleBtn" hidden title="이 창을 연 뒤에 화면이 새 버전으로 바뀌었습니다. 누르면 쓰던 글, 고른 대화, 받는 모델을 그대로 두고 새로고침합니다" aria-label="새 버전으로 새로고침">⟳ <span>새로고침</span></button>
+  <button type="button" id="updateAction" hidden></button>
+</div>
 <div id="layout">
 <aside id="side">
   <div class="side-head">
@@ -464,7 +468,86 @@ document.addEventListener('scroll',ev=>{const t=ev.target;if(t&&t.classList&&t.c
 function stepsKeep(rows,change){const end=!rows._away,top=rows.scrollTop;change();rows.scrollTop=end?rows.scrollHeight:top}
 function addOptions(sel,set,current){const vals=[...set].sort((a,b)=>a.localeCompare(b));sel.innerHTML=T('<option value="">전체</option>{0}', vals.map(v=>'<option'+(v===current?' selected':'')+'>'+esc(v)+'</option>').join(''))}
 function mergeEntries(fresh){const added=[];const have=new Set(state.entries.map(e=>e.ts+'|'+e.agent+'|'+e.session_id+'|'+(e.role||'')));for(const e of fresh){const k=e.ts+'|'+e.agent+'|'+e.session_id+'|'+(e.role||'');if(have.has(k))continue;have.add(k);state.entries.push(e);added.push(e);if(e.project)state.projects.add(e.project);if(e.host)state.hosts.add(e.host);if(String(e.ts)>state.lastTs)state.lastTs=String(e.ts)}if(added.length)state.entries.sort((a,b)=>String(a.ts).localeCompare(String(b.ts)));return added} /* the records that were not here yet: only these may become new cards */
-// ---- a newer page on the server: the header says so, and the reload keeps what was being typed, the conversation picked and the models chosen ----
+// A window can be older than the first poll it receives. Keep the identity
+// from the HTML, and use the first poll only for unstamped legacy pages.
+const installedPage = document.body.dataset.accBuild || '';
+const updates = {
+  page: /^[a-f0-9]{10}$/.test(installedPage) ? installedPage : '',
+  stale: false, pending: null, version: '', request: 0, checkedAt: 0,
+};
+function showUpdate() {
+  const notice = $('#updateNotice');
+  const pending = state.meta?.local ? updates.pending : null;
+  const action = updates.stale ? 'refresh' : pending?.action;
+  const visible = !!action;
+  document.body.classList.toggle('has-update', visible);
+  notice.hidden = !visible;
+  if (!visible) return;
+  const refresh = action === 'refresh', restart = action === 'restart';
+  const next = pending?.version;
+  const versions = !refresh && next && updates.version && next !== updates.version
+    ? ' · ' + updates.version + ' → ' + next : '';
+  const text = refresh ? T('새 버전이 적용됐습니다. 이 창을 새로고침하세요.')
+    : restart ? T('작업이 끝나면 서버를 다시 시작해야 업데이트가 적용됩니다.')
+    : action === 'retry' ? T('업데이트를 확인하지 못했습니다. 파일을 확인한 뒤 다시 시도하세요.')
+    : T('서버에 적용할 업데이트가 있습니다.');
+  const label = text + versions;
+  if ($('#updateMessage').textContent !== label) $('#updateMessage').textContent = label;
+  $('#staleBtn').hidden = !refresh;
+  const button = $('#updateAction');
+  button.hidden = refresh;
+  if (!refresh) {
+    button.textContent = restart ? T('서버 다시 시작') : state.applyingLive ? T('적용 중…') : T('무중단 적용');
+    button.disabled = !!state.applyingLive || !!state.restartRequested;
+    button.onclick = restart ? restartServer : applyLive;
+  }
+}
+function checkPageBuild(build) {
+  if (!build) return;
+  if (!updates.page) updates.page = build;
+  const stale = updates.page !== build;
+  if (updates.stale === stale) return;
+  updates.stale = stale;
+  showUpdate();
+}
+async function checkInstalledUpdate() {
+  if (!state.meta?.local || state.applyingLive || state.restartRequested || document.hidden || Date.now() - updates.checkedAt < 60000) return;
+  updates.checkedAt = Date.now();
+  const request = ++updates.request;
+  try {
+    const res = await fetch('/api/reload?check=1', { headers: { 'X-Agent-Chat': '1' }, cache: 'no-store' });
+    if (!res.ok) return;
+    const info = await res.json();
+    if (request !== updates.request || !info.ok || info.applying || !state.meta?.local) return;
+    updates.version = info.version;
+    updates.pending = info.pending || null;
+    showUpdate();
+  } catch { /* Offline: leave the last known action in place until we reconnect. */ }
+}
+setInterval(checkInstalledUpdate, 15000);
+document.addEventListener('visibilitychange', checkInstalledUpdate);
+async function restartServer() {
+  if (!state.meta?.local || state.restartRequested || state.applyingLive) return;
+  if (!await askYes(T('서버를 다시 시작할까요? 진행 중인 작업이 있으면 거부됩니다.'))) return;
+  ++updates.request;
+  state.restartRequested = true;
+  showUpdate();
+  const result = await fetch('/api/restart', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Agent-Chat': '1' }, body: '{}',
+  }).then(r => r.json()).catch(() => ({ error: T('요청 실패') }));
+  if (!result.ok) {
+    state.restartRequested = false;
+    showUpdate();
+    return toast(result.error || T('요청 실패'), 'err');
+  }
+  toast(result.note || T('다시 시작합니다'));
+  // Wait for a successful poll of the replacement instead of reloading
+  // after an arbitrary timeout while the listener may still be offline.
+  updates.pending = null;
+  updates.restartAck = true;
+  showUpdate();
+}
+
 function reloadKeep(){draftSave();if(state.sel)try{history.replaceState(null,'','#c='+encodeURIComponent(state.sel.root))}catch(e){}try{sessionStorage.setItem('agentchat.keep',JSON.stringify({text:$('#text').value,att:state.attachments,sel:state.sel?state.sel.root:'',agent:state.agent,mode:$('#mode').value}))}catch(e){}location.reload()}
 function restoreKept(){let k=null;try{const v=sessionStorage.getItem('agentchat.keep');k=v?JSON.parse(v):null}catch(e){}if(!k||typeof k!=='object')return;state.kept=k;
   /* what was being typed comes back through its conversation's own draft (draftSave): it is put there only when that draft is missing, and never into the box of another conversation */
@@ -477,10 +560,18 @@ async function poll(){
   /* one request at a time: two that overlap (a busy server answers late) ask with the same since= and get the same records, and every
      answer used to put its own copy of the new answers on the page until a reload. A request that hangs is given up after 20 s. */
   if(state.pollAt&&Date.now()-state.pollAt<20000)return;
+  const afterRestart = updates.restartAck;
   const mine=state.pollAt=Date.now();const ac=typeof AbortController==='function'?new AbortController():null;const stop=ac?setTimeout(()=>ac.abort(),20000):0;
   try{const r=await fetch('/api/entries?'+(state.lastTs?'since='+encodeURIComponent(state.lastTs):'limit=400'),ac?{signal:ac.signal}:undefined);
     if(r.status===401){location.href='/login';return}
-    const j=await r.json();state.lastOk=Date.now();if(j.build){if(!state.build)state.build=j.build;else if(j.build!==state.build)$('#staleBtn').style.display=''} /* the server now serves a newer page than this one */
+    const j=await r.json();state.lastOk=Date.now();
+    if (afterRestart && j.build && r.ok) {
+      updates.restartAck = state.restartRequested = false;
+      updates.checkedAt = 0;
+      checkInstalledUpdate();
+      showUpdate();
+    }
+    checkPageBuild(j.build);
     if(j.error){$('#err').style.display='block';$('#err').textContent=j.error}else{$('#err').style.display='none'}
     const fresh=j.entries||[];
     if(fresh.length){const first=state.entries.length===0;const added=mergeEntries(fresh);addOptions($('#fProject'),state.projects,$('#fProject').value);addOptions($('#fHost'),state.hosts,$('#fHost').value);
@@ -797,7 +888,7 @@ async function selectConv(c,options){
   render();settleDone();
 }
 // ---- composer / jobs ----
-async function loadMeta(){try{const r=await fetch('/api/meta');state.meta=await r.json();$('#leadBtn').style.display=state.meta.leadMode?'':'none';if(!state.meta.leadMode)leadMode.clear();((state.meta.models&&state.meta.models.claude)||[]).forEach(y=>{if(!y.slug)y.name=T(y.name)});const dl=$('#folders');dl.innerHTML=state.meta.folders.map(f=>'<option value="'+esc(f)+'">').join('');if(!$('#folder').value)$('#folder').value=state.meta.defaultCwd;$('#autoName').checked=!!(state.meta.settings&&state.meta.settings.autoName);$('#parallel').value=String((state.meta.settings&&state.meta.settings.parallel)||3);$('#ctxReset').value=String((state.meta.settings&&state.meta.settings.contextResetTokens!=null)?state.meta.settings.contextResetTokens:200000);turnLimitFill();$('#missedRuns').value=(state.meta.settings&&state.meta.settings.missedRuns)||'skip';alFill();fillModels();updateSess();refreshInstrBadge();accessUi();if($('#settingsPanel')&&$('#settingsPanel').style.display!=='none')fillSettings();if(!state.dfApplied){state.dfApplied=true;const d=dfAll();if(d.mode)$('#mode').value=d.mode;if(d.agent&&d.agent!==state.agent&&!state.sel&&!(d.agent==='antigravity'&&state.meta.agy===false))setAgent(d.agent)}keptApply()}catch(e){}}
+async function loadMeta(){try{const r=await fetch('/api/meta');state.meta=await r.json();checkInstalledUpdate();$('#leadBtn').style.display=state.meta.leadMode?'':'none';if(!state.meta.leadMode)leadMode.clear();((state.meta.models&&state.meta.models.claude)||[]).forEach(y=>{if(!y.slug)y.name=T(y.name)});const dl=$('#folders');dl.innerHTML=state.meta.folders.map(f=>'<option value="'+esc(f)+'">').join('');if(!$('#folder').value)$('#folder').value=state.meta.defaultCwd;$('#autoName').checked=!!(state.meta.settings&&state.meta.settings.autoName);$('#parallel').value=String((state.meta.settings&&state.meta.settings.parallel)||3);$('#ctxReset').value=String((state.meta.settings&&state.meta.settings.contextResetTokens!=null)?state.meta.settings.contextResetTokens:200000);turnLimitFill();$('#missedRuns').value=(state.meta.settings&&state.meta.settings.missedRuns)||'skip';alFill();fillModels();updateSess();refreshInstrBadge();accessUi();if($('#settingsPanel')&&$('#settingsPanel').style.display!=='none')fillSettings();if(!state.dfApplied){state.dfApplied=true;const d=dfAll();if(d.mode)$('#mode').value=d.mode;if(d.agent&&d.agent!==state.agent&&!state.sel&&!(d.agent==='antigravity'&&state.meta.agy===false))setAgent(d.agent)}keptApply()}catch(e){}}
 // ---- access from other devices: password, login count and rotation (this PC only); remote users get a logout button ----
 function accessUi(){const m=state.meta;if(!m)return;$('#accessBtn').style.display=((m.local&&(m.lan||m.proxy||m.tunnel))||m.authMode==='hash')?'':'none';$('#logoutBtn').style.display=m.local?'none':''}
 // The access panel can be rebuilt while a live update is in flight.
@@ -818,17 +909,27 @@ function updateLiveApplyButton() {
   button.textContent = state.applyingLive ? T('적용 중…') : T('무중단 적용');
 }
 async function applyLive() {
-  if (state.applyingLive || !state.meta?.local) return;
+  if (state.applyingLive || state.restartRequested || !state.meta?.local) return;
   state.applyingLive = true;
   try {
     const message = T('서버 변경 사항을 지금 적용할까요?\n진행 중인 작업은 계속됩니다. 호환되는 변경 사항은 새 요청과 새로 시작하는 턴부터 적용됩니다. 호환되지 않는 변경이 있으면 서버를 다시 시작해야 합니다.');
     if (!await askYes(message, { ok: T('무중단 적용') })) return;
+    ++updates.request;
     updateLiveApplyButton();
+    showUpdate();
     const response = await fetch('/api/reload', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Agent-Chat': '1' }, body: '{}',
     });
     const result = await response.json();
-    if (!response.ok || !result.ok) return toast(result.error || T('요청 실패'), 'err');
+    if (!response.ok || !result.ok) {
+      if (result.code === 'restart_required') updates.pending = { action: 'restart', version: updates.pending?.version };
+      else if (['invalid_candidate', 'files_changed'].includes(result.code)) updates.pending = { action: 'retry' };
+      return toast(result.error || T('요청 실패'), 'err');
+    }
+    updates.pending = null;
+    updates.version = result.version;
+    if (result.pageBuild) checkPageBuild(result.pageBuild);
+    else if (result.changed) updates.stale = true;
     const note = result.changed ? T('서버를 멈추지 않고 변경 사항을 적용했습니다.') : T('적용할 변경 사항이 없습니다.');
     toast(result.version ? note + ' · ' + result.version : note);
   } catch {
@@ -836,6 +937,7 @@ async function applyLive() {
   } finally {
     state.applyingLive = false;
     updateLiveApplyButton();
+    showUpdate();
   }
 }
 function openAccess(){const m=state.meta||{};const box=$('#accessPanel');box.style.display='block';
@@ -860,7 +962,7 @@ function openAccess(){const m=state.meta||{};const box=$('#accessPanel');box.sty
     +T('{0}<div class="row act"><button class="sm" id="tokRotate">비밀번호 새로 만들기 (모든 기기 로그아웃)</button><button class="sm" id="srvRestart" title="코드를 고친 뒤 새로 읽게 할 때. 자동 실행 루프가 10초 안에 다시 띄웁니다">서버 다시 시작</button></div><div class="hint">비밀번호 파일의 첫 줄을 원하는 문자열로 고쳐 저장해도 됩니다. 서버가 바로 다시 읽고, 다른 기기는 다시 로그인하게 됩니다.</div>', (m.proxy?T('<div class="hint">외부 프록시 모드(--proxy): 프록시·터널을 거쳐 온 요청은 이 PC에서 왔더라도 비밀번호를 요구하고, 10회 틀리면 그 주소를 15분 잠급니다. https로 전달되면 Secure 쿠키를 씁니다.</div>'):''));
   $('#accessClose').onclick=()=>{box.style.display='none'};
   addLiveApplyButton($('#tokRotate'));
-  $('#srvRestart').onclick=async()=>{if(!await askYes(T('서버를 다시 시작할까요? 진행 중인 작업이 있으면 거부됩니다.')))return;const r=await fetch('/api/restart',{method:'POST',headers:{'Content-Type':'application/json','X-Agent-Chat':'1'},body:'{}'}).then(x=>x.json()).catch(()=>({error:T('요청 실패')}));alert(r.error||r.note||T('다시 시작합니다'));if(!r.error)setTimeout(()=>location.reload(),15000)};
+  $('#srvRestart').onclick=restartServer;
   $('#tokCopy').onclick=()=>{copyText(m.token||'');$('#tokCopy').textContent=T('복사됨')};
   $('#tokRotate').onclick=async()=>{if(!await askYes(T('비밀번호를 새로 만들고 다른 기기의 로그인을 모두 해제할까요?')))return;const r=await fetch('/api/token/rotate',{method:'POST',headers:{'Content-Type':'application/json','X-Agent-Chat':'1'},body:'{}'}).then(x=>x.json());if(r.error){alert(r.error);return}await loadMeta();openAccess()}}
 $('#accessBtn').onclick=()=>{if($('#accessPanel').style.display!=='none')$('#accessPanel').style.display='none';else openAccess()};
@@ -2076,7 +2178,7 @@ $('#text').addEventListener('keydown',ev=>{const t=$('#text'),at=()=>hist.list[h
 // one thin bar above the records while the server cannot be reached
 function netNote(k){const b=$('#netbar');if((b.dataset.k||'')===k)return;b.dataset.k=k;b.style.display=k?'flex':'none';b.textContent=k==='off'?T('서버에 연결할 수 없습니다. 다시 연결되면 자동으로 이어집니다.'):''}
 // a newer page on the server (the header button of reloadKeep): a tab left in the background takes it by itself, as long as nothing is running and no panel is open
-function staleQuiet(){return document.hidden&&$('#staleBtn').style.display!=='none'&&!Object.values(state.jobs).some(j=>j.status!=='done')&&!document.body.classList.contains('has-drawer')}
+function staleQuiet(){return document.hidden&&updates.stale&&!Object.values(state.jobs).some(j=>j.status!=='done')&&!document.body.classList.contains('has-drawer')}
 document.addEventListener('visibilitychange',()=>{if(staleQuiet())reloadKeep()});setInterval(()=>{if(staleQuiet())reloadKeep()},20000);
 document.addEventListener('keydown',ev=>{if((ev.ctrlKey||ev.metaKey)&&!ev.shiftKey&&!ev.altKey&&ev.key.toLowerCase()==='k'){ev.preventDefault();if(matchMedia('(max-width:900px)').matches)sideShow(true);$('#convSearch').focus();$('#convSearch').select()}});
 // ---- questions inside the page instead of the browser's own boxes: askText answers like prompt (the text, or null), askYes like confirm ----

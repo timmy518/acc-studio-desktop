@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/features.md)
 
-> As of 2026-12-15 · v1.9.1
+> As of 2026-12-15 · v1.9.2
 
 This document collects every feature a person can use in the chat window (address `/`). For each feature it says what it is, where on the screen you find it, what happens when you use it, and what to keep in mind. The screen layout itself is covered in detail by the [screen guide](screens.md), and permissions and approval cards by [Permissions and approval cards](permissions.md).
 
@@ -697,7 +697,7 @@ These features work only on Windows. The server uses `cmd.exe`, `start`, Windows
 
 ### 13.3 New version notice and automatic reload
 
-- **What**: when **Apply live** or a server restart makes newer screen files available, a **⟳ New version · reload** button appears in the header.
+- **The update banner** compares the open window with the running server. Even a server-only change can show **⟳ Refresh**. On the server PC, a staged version can also show **Apply live** or **Restart server**. [See the three banners](screens.md)
 - **When clicked**: it reloads while keeping your draft, attachments, selected conversation, receiving model and permission.
 - **Automatic**: when the tab is hidden, no work is running and no right-side panel is open, it reloads by itself (checked every 20 seconds).
 
@@ -773,9 +773,9 @@ These features work only on Windows. The server uses `cmd.exe`, `start`, Windows
 
 ### 15.4 Apply live
 
-In **Access** on this PC, click **Apply live** and confirm. The server loads compatible changes to the interface, HTTP handlers and turn handlers from the trusted local installation. Running turns and pending approval cards stay in place. New requests and newly started turns use the updated code, including queued turns when they start.
+In the banner or **Access** on the server PC, click **Apply live** and confirm. The server loads compatible changes to the interface, HTTP handlers and turn handlers from the trusted local installation. Running turns and pending approval cards stay in place. New requests and newly started turns use the updated code, including queued turns when they start.
 
-If the interface changed, click **⟳ New version · reload** in the header to update an open window. Changes to server startup, authentication or storage require a normal restart after work finishes. See [Operations and troubleshooting](operations.md) for supported changes and the local API to use when **Access** is hidden.
+Once the server applies the update, choose **⟳ Refresh** at the top. After the server has started on 1.9.2, live changes to the price table also recalculate earlier usage. Changes to startup, authentication or storage require a restart after work finishes. [Compatibility and local API](operations.md#apply-live)
 
 ---
 

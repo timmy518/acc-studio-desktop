@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/operations.md)
 
-> As of 2026-12-15 · v1.9.1
+> As of 2026-12-15 · v1.9.2
 
 This document covers how to keep the server running, when to use **Apply live** and **Restart server**, how the Claude CLI auto-update and the limit numbers are read, billing cautions, where to look at logs, a troubleshooting table, and how to run the tests. The repository has no autostart tool, so it describes the author's setup in general terms.
 
@@ -97,12 +97,23 @@ If a new conversation is waiting for capacity, open **Concurrency settings** on 
 
 **Rollout order** — verify the files, restart once, then apply compatible updates live. Copying the new files onto a server older than `1.7.0` leaves the old process in charge of requests. For that first upgrade, wait for all running and queued work to finish, then [restart the server](#restart-server).
 
+**When upgrading to 1.9.2 for the first time**, the server startup code also changes. Let running and queued work finish, then [restart the server once](#restart-server). After that, the banner tracks the update. [See the three buttons](screens.md).
+
+A visible window on the server PC checks the installed `package.json` about once a minute. A different version or a previous rejection prompts the server to check the files. Windows share the result. A release published only on GitHub does not appear. If you edited files without changing the version, check manually with **Access → Apply live** or the API below.
+
+- Choose **Apply live** and confirm to validate the current files again. If files are incomplete or a rate is invalid, the running code stays in use. Correct the files and try again.
+- **Restart server** appears for changes the running process cannot load. The banner stays if work is in progress or the autostart loop is missing. Refreshing the window alone leaves the server version unchanged.
+- **⟳ Refresh** appears when the server has applied an update and the window still has an older build. The first check also catches updates that arrived just after the page loaded. Remote windows show only this button.
+
+When Web and Desktop share a server, the **running server** calculates both cost estimates. If Astra still shows **Cannot convert**, check `version` in the API below. Once a server with Astra rates is running, reopen Usage to include past records.
+
 ### Which changes qualify?
 
 | Change | How to apply it |
 |---|---|
-| Chat HTML, scripts and styles bundled with the chat page, English translations | Apply live, then choose **⟳ New version · reload** in open windows. |
+| Chat HTML, scripts and styles bundled with the chat page, English translations | Apply live, then choose **⟳ Refresh** in open windows. |
 | Request and turn modules loaded directly by `buildGeneration` in `live-view.js` | Apply live. New requests and newly started turns use the update. |
+| Price changes in `src/server/usage-rates.js` after starting on 1.9.2 | Apply live and reopen Usage to recalculate costs with the new rates. The original records stay intact. |
 | Startup, sign-in, ports, queue, session storage, scheduled timers, database or package dependencies | Restart normally after work finishes. |
 | Launchers, hooks, environment variables, installed packages themselves and local configuration | Outside the live update checks. Update those components separately and restart as needed. |
 
@@ -111,7 +122,7 @@ Running turns finish with the code they started with. Turns already in the queue
 ### Applying and verifying a change
 
 1. Back up the previous files. Copy the complete, trusted release into the **running installation** before applying it. This code runs with the server’s privileges.
-2. On the server PC, choose **Tools ▾ → Access → Apply live** and confirm. In password file mode with remote access off, **Access** is hidden. Use the local API below. In hash mode the button appears in the local Access panel.
+2. On the server PC, choose **Apply live** in the banner or in **Tools ▾ → Access** and confirm. With password file mode and remote access off, **Access** is hidden. Use the banner or the local API below.
 3. Check that `generation` increased under the same PID. Identical files return `changed: false` without advancing the generation. To switch back, restore the saved files and apply again. Running turns and stored data keep their state.
 
 Run this example in PowerShell on the server PC. Adjust the address if you changed the default port. The first three lines only read status. The last line applies the update.
@@ -124,6 +135,8 @@ Invoke-RestMethod -Method Post -Uri $uri -Headers $headers -ContentType 'applica
 ```
 
 Both requests require a local, authenticated window request, the origin check and the dedicated header. They accept no file path or URL. In the `GET` response, `version` is the active package version, `generation` starts at 1 per process and `build` identifies the checked files. If `enabled` is false the server could not verify its baseline at startup.
+
+`GET /api/reload?check=1` also returns `pending` without applying anything. A value of `null` means there is no action to show. Otherwise `action` is `apply`, `restart` or `retry`, with the installed version when available.
 
 - **409** — Retry if another update or restart is in progress or the files changed during verification. For `restart_required`, restart normally when work has finished. The server never forces an exit or starts an automatic restart on rejection.
 - **422** — Reading files, parsing code, validating translations or building handlers failed. Check the server log, correct the files and apply again.
@@ -186,7 +199,7 @@ The `busy` field of `GET /api/meta` identifies work that would be interrupted. I
 - While the server is down, "Cannot reach the server. It resumes automatically once reconnected." appears at the top of open windows.
 - When the server is back, the window reconnects through the lookup it does about every 2 seconds.
 - Side pane: shells you opened end, and their tab says **This terminal has ended: the server restarted or the terminal was closed.** (open shells do not block a restart). The browser tab list is gone; only the sign-ins in its own profile stay. File tabs come back as they were ([Side pane](side-pane.md#reloading-and-restarting-the-server)).
-- If the page files the server serves changed after the window was opened, **⟳ New version · reload** appears in the header. Pressing it reloads while keeping your draft, the selected conversation and the receiving model. A tab hidden in the background reloads by itself when it has no running turn and no open panel.
+- If the server build has changed since the window opened, **⟳ Refresh** appears at the top. It keeps your draft, conversation and recipient. A hidden tab reloads on its own when there is no active turn and the panel is closed.
 - The button's description says "The autostart loop brings the server back within 10 seconds". The actual time depends on the loop (the author's loop restarts it about 2 seconds later).
 
 ### Restarting when things are quiet
@@ -259,7 +272,7 @@ When the Codex app server reports individual calls, the total input for each cal
 
 Older records without a breakdown, `codex exec` aggregates and cumulative helper-thread totals use the short rate. The server calculates the estimate when you open the report, leaving the original records intact. Codex records lack a retention interval, so the estimate assumes [30-minute cache writes](https://developers.openai.com/api/docs/guides/prompt-caching). Long calls or 12-hour writes in these totals may make the estimate too low. Other GPT models retain their existing reference rates.
 
-The rates are in the code (`apiRates` and `claudeRates` in `src/server/usage.js`). They do not follow rate changes automatically.
+Reference rates live in `apiRates`, `longAstraRates` and `claudeRates` in `src/server/usage-rates.js`. The table needs updating when providers change their prices.
 
 ## Billing cautions
 
@@ -547,8 +560,9 @@ What is in `.gitignore` and the check before pushing are in [security.md](securi
 - `src/server/codex-limits.js` — merging server and worker limit events (`noteCodexLive`) and checking session files (`codexLimitsFromRollouts`)
 - `src/server/agy-cli.js` — model list updates from the CLI and sessions (`agyModels`, `noteAgySessionModels`), quota checks and usage conversion (`agyLimitsRefresh`, `parseAgyUsage`)
 - `src/server/claude-limits.js` — matching window names (`normalizeClaudeLimits`), cache and CLI checks (`claudeLimitsRefresh`), last check and next attempt (`claudeLimitState`)
-- `src/server/usage.js` — `createUsage`, `claudeUsage`, `codexUsage`, `agyUsage`, `claudeTurnCosts`, `apiEquivalent`, `usageReport`, `kstDay`, `apiRates`, `claudeRates`
-- `web/chat.html` — the **Access** panel and the **Restart server** button, **⟳ New version · reload**, the disconnected notice, the limit display (`limitsBadge`, `limState`), usage panel text, waiting card text, approval cards
+- `src/server/usage.js` — `createUsage`, `claudeUsage`, `codexUsage`, `agyUsage`, `claudeTurnCosts`, `apiEquivalent`, `usageReport`, `kstDay`
+- `src/server/usage-rates.js` — `createRates`, `apiRates`, `longAstraRates`, `claudeRates`
+- `web/chat.html` — the **Access** panel and the **Restart server** button, **⟳ Refresh**, the disconnected notice, the limit display (`limitsBadge`, `limState`), usage panel text, waiting card text, approval cards
 - `src/server/launch-guard.js` — removing the API billing environment variables (`BILLING_ENV`, `stripApiKeys`), Node version check (`checkNode`)
 - `package.json` — `npm test`, `npm run test:all`, `npm run check`, `npm run docs:check`, `npm run docs:stamp`, `engines`
 - `scripts/run-all-tests.js` — test suites and groups, files left out on purpose

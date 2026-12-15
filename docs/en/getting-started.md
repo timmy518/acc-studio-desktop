@@ -352,7 +352,7 @@ Keeping the work record DB (SQLite) on a local disk of the PC is recommended. Th
 
 1. Stop the server while no turn is running (Ctrl+C in the terminal, or **Restart server** if you have an autostart loop).
 2. In the program folder, run `git pull` and then `npm ci`. When the new version raised the pinned jj or Dolt version, `npm ci` replaces the copy in `tools\bin` with that version (tools you installed yourself stay as they are).
-3. Start the server again. Open windows show **⟳ New version · reload**. Pressing it reloads while keeping your draft and the selected conversation.
+3. Start the server again. Open windows show **⟳ Refresh**. Pressing it reloads while keeping your draft and the selected conversation.
 
 The data folders (`handoff\`, `backups\`, `lab-data\`, `access\`) are in `.gitignore`, so `git pull` does not touch them ([security.md](security.md#files-you-must-not-commit)). When you update from 1.3.0 or earlier, the server moves the password folder `접속용 비밀번호\` to `access\` on its first start and keeps the password ([security.md](security.md#password-file-method)).
 

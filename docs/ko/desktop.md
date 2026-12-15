@@ -23,6 +23,8 @@ Windows 10 또는 11 x64에서 .NET Framework 4.8 이상을 사용하세요. 서
 
 ### 다른 배포 형식과 업데이트
 
+**어느 서버의 버전인지 먼저 확인하세요.** 독립 실행은 앱에 포함된 서버를 사용합니다. 작업을 마친 뒤 트레이에서 종료하고 앱을 업데이트하세요. 기존 서버나 원격 서버에 연결한 경우 그 서버에서 사용량을 계산합니다. 서버 PC에서 [무중단 적용 또는 서버 다시 시작](operations.md#무중단-적용)을 마친 뒤, 앱 상단의 「⟳ 새로고침」으로 갱신하세요. 웹판과 같은 서버를 쓰면 두 창의 환산액도 같습니다.
+
 다음 두 배포본은 WebView2가 설치된 PC에서 사용할 수 있습니다. 설치 프로그램을 실행한 경우 추가로 받을 필요가 없습니다.
 
 - **MSI**를 열면 현재 Windows 사용자 계정의 `%LOCALAPPDATA%\Programs\ACC Studio Desktop`에 설치하고 시작 메뉴와 바탕 화면에 바로 가기를 만듭니다. 설치한 뒤 **ACC Studio Desktop**을 실행하세요.
@@ -74,7 +76,7 @@ Node.js 24, jj, Dolt와 Windows용 node-pty를 포함합니다. 전용 서버는
 
 ### Chrome 확장 사용
 
-0.3.0부터 설치 EXE와 MSI, ZIP에 **ACC Studio for Chrome**이 포함됩니다. 설치했다면 `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension`을 Chrome에서 한 번 로드하세요. ZIP판은 `ACC Studio.exe` 옆의 같은 폴더를 선택합니다. 이미 웹판에서 확장을 추가했다면 그대로 사용할 수 있습니다. 0.3.1의 독립 실행에는 [GPT-6.3 Astra 비용 환산](operations.md#사용량-탭의-환산액)을 지원하는 서버 1.9.1이 포함됩니다. 기존 서버는 1.9.0 이상으로 업데이트하세요. 원격 연결에서는 서버 PC의 로컬 창에서 연결하고 그 PC의 Chrome에서 승인합니다. [연결 단계](side-pane.md#chrome-탭-연결)
+0.3.0부터 설치 EXE와 MSI, ZIP에 **ACC Studio for Chrome**이 포함됩니다. 설치했다면 `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension`을 Chrome에서 한 번 로드하세요. ZIP판은 `ACC Studio.exe` 옆의 같은 폴더를 선택합니다. 이미 웹판에서 확장을 추가했다면 그대로 사용할 수 있습니다. 0.3.2의 독립 실행에는 [GPT-6.3 Astra 비용 환산](operations.md#사용량-탭의-환산액)을 지원하는 서버 1.9.2이 포함됩니다. 기존 서버는 1.9.0 이상으로 업데이트하세요. 원격 연결에서는 서버 PC의 로컬 창에서 연결하고 그 PC의 Chrome에서 승인합니다. [연결 단계](side-pane.md#chrome-탭-연결)
 
 이용할 모델의 CLI는 **서버 PC**에 설치하고 구독 계정으로 로그인하세요. 「＋ 새 대화」를 누르고 모델을 고른 다음 첫 메시지를 보내세요. [설치 안내](../../README.ko.md)와 [지휘 모드](lead-mode.md)를 참고하세요.
 

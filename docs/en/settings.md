@@ -58,7 +58,7 @@ Press the **⚙** button at the right end of the top bar and the **⚙ Settings*
 
 | Name (on screen) | What it does | Default | Values | Takes effect | Saved in | Agent |
 |---|---|---|---|---|---|---|
-| Language | The language of every screen (chat window, work history, backup, cluster, sign-in) and of the notices and error messages the server sends | Auto | Auto (the language of the computer the server runs on), 한국어, English | Right away. The window where you chose it reloads and keeps your draft; other open windows show **⟳ New version · reload** | Server (`settings.lang`) | Yes (`lang`) |
+| Language | The language of every screen (chat window, work history, backup, cluster, sign-in) and of the notices and error messages the server sends | Auto | Auto (the language of the computer the server runs on), 한국어, English | Right away. The window where you chose it reloads and keeps your draft; other open windows show **⟳ Refresh** | Server (`settings.lang`) | Yes (`lang`) |
 
 - **Auto** uses the environment variable `AGENTCHAT_LANG` (`ko` or `en`) if it is set, and otherwise the language setting of the server computer. Anything other than Korean means English.
 - What changes: buttons, menus, notes and confirmation dialogs, how dates and times are written, the errors, notices, approval cards and step names the server sends, the recognition language of voice input, and what the window writes for the models (the window tools notice, delegated and branch tasks, notes, the automatic review and its default prompt, team and debate instructions, messages between running turns, the attached files list, and what it asks of the helper that writes automatic titles, summaries and the digest, which come out in that language).
@@ -519,7 +519,7 @@ The values below live only in the browser's localStorage (sessionStorage for att
 | `agentchat.history` | The last 30 inputs (recalled with the ↑ key) | Automatically when sending | Empty |
 | `agentchat.draft.<conversation>` | The draft you were writing, per conversation | Automatically when typing in the input box | Empty |
 | `agentchat.draft.<conversation>.attachments` | Attachment draft (sessionStorage, gone when the tab is closed) | Automatically when attaching | None |
-| `agentchat.keep` | Briefly keeps the draft, attachments, conversation, model and permission during **⟳ New version · reload** (sessionStorage) | The reload button | None |
+| `agentchat.keep` | Briefly keeps the draft, attachments, conversation, model and permission during **⟳ Refresh** (sessionStorage) | The reload button | None |
 | `agentchat.seen` | How far you have read in each conversation (the unread mark) | When opening a conversation, **Mark all read** | Empty |
 | `agentchat.lastConv` | The conversation last chosen | When choosing a conversation | None |
 | `agentchat.diff-layout` | Code diff view | Code diff screen | Unified view |
