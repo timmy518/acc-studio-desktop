@@ -59,6 +59,9 @@ const updateBanner = action => [{ eval: `(() => {
     ? ${JSON.stringify(require('../../src/i18n/en.json')[invalidUpdate])} : ${JSON.stringify(invalidUpdate)}, 'err');
 })()` }, { waitFor: '#updateNotice:not([hidden])' }];
 const usagePanel = (custom = false) => [...panel('#usageBtn'), { eval: `(async () => {
+  const limits = document.querySelector('#usageOverview .item'), comparison = document.querySelector('#usageCompare');
+  if (!limits || !comparison.offsetHeight || limits.offsetTop >= comparison.offsetTop ||
+      comparison.offsetTop >= document.querySelector('#usagePicker').offsetTop) throw Error('Usage overview is not first');
   if (${custom}) {
     const from = document.querySelector('#usageFrom');
     from.value = state.usage.days.at(-7).day;
@@ -475,8 +478,8 @@ return [
     clip: [{ sel: '#settingsPanel > h3', text: ui('옆 패널') }, { sel: '#spTermRow' }, { sel: '#spBrowserRow' }], pad: 8,
     desc: '⚙ 설정의 「옆 패널」 묶음. 「다른 기기에서 터미널 입력 허용」과 「다른 기기에서 브라우저 조작 허용」(둘 다 기본 꺼짐)과 각 설명. 켤 때 한 번 묻고, 이 PC에서 연 창에서만 바꿀 수 있습니다. 이 PC에 터미널을 띄울 방법(node-pty나 Codex CLI)이 없으면 터미널 줄이, Chrome도 Chromium도 없으면 브라우저 줄이 나오지 않습니다.' },
   // taken late, after chat-steps-subagent: its subagent fills the subagent rows
-  { name: 'chat-panel-usage', title: '사용량 패널', url: '/', prep: usagePanel(true), clip: '#drawer > .panel', pad: 0, height: 3330, late: true,
-    desc: '직접 선택한 한국 시간 7일의 총 토큰, 입력·출력과 API 환산액. 도구별 사용량 아래에 현재 구독 한도, 일별 토큰과 환산액, 모델별 합계와 하위 에이전트 기록이 나옵니다.' },
+  { name: 'chat-panel-usage', title: '사용량 패널', url: '/', prep: usagePanel(true), clip: '#drawer > .panel', pad: 0, height: 3600, late: true,
+    desc: '맨 위에 도구별 구독 한도와 사용률, 오늘·최근 7일·전체 비교표, 최근 7일 API 환산액이 보입니다. 그 아래에서 한국 시간 기준 7일을 직접 선택해 토큰과 환산액을 일별·모델별로 확인한 모습입니다.' },
   { name: 'chat-panel-schedule', title: '예약 패널', url: '/', prep: panel('#schedBtn'), clip: '#drawer > .panel', pad: 0, height: 1300,
     desc: '예약: 정한 시각에 지시를 실행하는 예약(시연: 평일 09:00 「아침 테스트 점검」)과 하루 한 번 다이제스트.' },
   { name: 'chat-panel-team', title: '팀 패널', url: '/', prep: panel('#teamBtn'), clip: '#drawer > .panel', pad: 0, height: 1300,

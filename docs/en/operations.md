@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/operations.md)
 
-> As of 2026-12-16 · v1.9.6
+> As of 2026-12-16 · v1.9.7
 
 This document covers how to keep the server running, when to use **Apply live** and **Restart server**, how the Claude CLI auto-update and the limit numbers are read, billing cautions, where to look at logs, a troubleshooting table, and how to run the tests. The repository has no autostart tool, so it describes the author's setup in general terms.
 
@@ -264,7 +264,7 @@ The amounts in the **Usage** panel are not actual charges but an estimate of "wh
 - **Codex (GPT)** includes cache reads and writes in input. The ledger subtracts reads, then the estimate separates writes from ordinary input. Each write counts once in the displayed input. Estimates exclude tool fees and speed-tier adjustments.
 - **Antigravity:** it already reports plain input and cache reads separately, so the cache is not subtracted from the input. Entries before 2026-12-08 often have an input of 0 (the cache was subtracted once more back then). Gemini models use Gemini rates, and Claude models reached through Antigravity use Claude rates.
 - Models not in the rate table and turns that cannot be converted are left out of the total.
-- The period in **Usage** controls token totals, breakdowns by tool, model and day, subagents and estimated costs. Unpriced turns still count toward tokens. The subscription limits and the collapsible comparison are independent of the selected dates. Antigravity shows each effort count on the same model row.
+- The period in **Usage** controls token totals, breakdowns by tool, model and day, subagents and estimated costs. Unpriced turns still count toward tokens. The subscription limits, comparison table and seven-day estimates above the date controls stay independent of the selected dates. Antigravity shows each effort count on the same model row.
 - `GET /api/usage?from=2026-12-01&to=2026-12-07` covers December 1 at midnight through the instant before December 8 at midnight in Korea. The response gives dates and duration in `range` and subtotals in `totals.selected`. The existing `days=7` includes today. The `period` options are `yesterday`, `month`, `previous` and `all`. Combining selectors, omitting an endpoint or using a future date returns HTTP 400.
 - When first upgrading to **1.9.3**, restart the server once after all work finishes to load the updated usage calculations. Existing usage records stay intact.
 

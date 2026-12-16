@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/features.md)
 
-> As of 2026-12-16 · v1.9.6
+> As of 2026-12-16 · v1.9.7
 
 This document collects every feature a person can use in the chat window (address `/`). For each feature it says what it is, where on the screen you find it, what happens when you use it, and what to keep in mind. The screen layout itself is covered in detail by the [screen guide](screens.md), and permissions and approval cards by [Permissions and approval cards](permissions.md).
 
@@ -577,7 +577,7 @@ The sender shown on a request card is one of **User**, **Handed over by another 
 </p>
 
 <p align="center">
-  <img src="../images/en/dark/chat-panel-usage.png" alt="Usage for seven selected dates with total tokens, API estimates, daily figures and per-model rows" width="464">
+  <img src="../images/en/dark/chat-panel-usage.png" alt="Subscription limits and a usage comparison above tokens and API estimates for seven selected dates" width="464">
 </p>
 
 ### 10.1 Limit badges in the header
@@ -590,11 +590,12 @@ The sender shown on a request card is one of **User**, **Handed over by another 
 
 - **Where**: **Tools ▾** → **Usage**, or the limit badges.
 - **Contents**:
-  - The default is the last 14 days. Select today, yesterday, the last 7, 14, 30 or 90 days, this month, last month or all time for an immediate report.
+  - **Subscription limits** appear first. Check five-hour and weekly usage, reset times and the latest update for each model. Some tools also report the plan, credit balance and overage status. Claude lists model-specific limits such as **Fable · Weekly** below the combined five-hour and weekly limits.
+  - The table below compares **today, the last 7 days and all time**. The API estimates for the past seven days follow. These figures stay the same when you change the dates below.
+  - Click **Date range ↓** to jump to the controls below the comparison. The default is the last 14 days. Choose today, yesterday, the last 7, 14, 30 or 90 days, this month, last month or all time for an immediate report. Reopening the panel takes you back to the limits and keeps the selected dates.
   - Choose a **Start date** and **End date** and click **Apply**. Both dates count in Korea time (KST). Set both to the same day for a single day. The latest possible date is today. While you edit, the dates above the totals identify the last applied range.
   - **Total tokens** adds output to input, including cache. It counts each subagent, helper thread and helper model once. For subagent and helper thread rows the Turns column counts agents or threads.
-  - In **API estimate for selected dates**, Claude includes the helper and subagents. GPT includes Codex helper threads. Expand **Compare today, the last 7 days and all time** for the original comparison and seven-day costs.
-  - **Subscription limits**: per model the update time, plan, credit balance, whether overage is in use, and the use and reset time of each window (5-hour, weekly and others). For Claude, **5-hour** and **Weekly** count all models together; below them, one row per weekly window that counts a single model (such as **Fable · Weekly**).
+  - In **API estimate for selected dates**, Claude includes the helper and subagents. GPT includes Codex helper threads.
   - The server keeps token usage by model indefinitely. Choose **All time** to see it from the first recorded day. Selecting a period changes only the view. Saved totals survive server restarts and CLI cleanup. Each local, standalone or remote server keeps its own history.
   - Expand **Daily tokens and API estimates** for input, output, total tokens and costs by date. Periods longer than 366 days show only days with usage. **By model** and **Subagents by day** follow the same selection. The last 15 turns in the period show subagent usage below input and output with a plus sign.
 - **How subagents etc. are counted**: when a turn ends, Claude Code reports the usage per model (`model_usage_since_last_result`) and the main conversation's own usage (`usage`) apart. What the first has beyond the second is **Subagents etc.**: mostly subagents, plus, if any, calls made outside the main conversation such as an auto-mode check or a context compaction. A turn with several results, like one with a background agent, adds them all up. Turns that ended before 1.6.0 have no such figure. **Helper threads** belong to Codex turns in this window. The first observed total counts on the date of the latest measurement at that point. Later increases count toward the date and model of the new measurement. A thread active on several days counts once in the thread count for the whole period.

@@ -1762,14 +1762,20 @@ function setupUsagePanel(box) {
     ['month', T('이번 달')], ['previous', T('지난달')], ['all', T('전체 기간')], ['custom', T('직접 선택')]
   ];
   const options = presets.map(([value,label]) => '<option value="'+value+'">'+label+'</option>').join('');
-  box.innerHTML = '<div class="ph"><b>'+T('사용량')+'</b><select id="usageDays" aria-label="'+T('조회 기간')+'">'+options+'</select>'+
+  box.innerHTML = '<div class="ph"><b>'+T('사용량')+'</b><button type="button" class="sm" id="usageJump" aria-controls="usageDays">'+T('조회 기간')+' ↓</button>'+
     '<button type="button" class="sm" id="usageClose">'+T('닫기')+'</button></div>'+
+    '<div id="usageOverview"></div>'+
+    '<h3 id="usagePicker"><label for="usageDays">'+T('조회 기간')+'</label><select id="usageDays">'+options+'</select></h3>'+
     '<form id="usageRange" novalidate><label>'+T('시작일')+'<input id="usageFrom" type="date" min="1000-01-01" required></label>'+
     '<label>'+T('종료일')+'<input id="usageTo" type="date" min="1000-01-01" required></label>'+
     '<button type="submit" class="sm" id="usageApply">'+T('적용')+'</button></form>'+
     '<div id="usageError" role="alert"></div><div id="usageReport"></div>';
   const select = $('#usageDays'), from = $('#usageFrom'), to = $('#usageTo');
   select.value = usagePeriod;
+  $('#usageJump').onclick = () => {
+    $('#usagePicker').scrollIntoView({ block: 'start' });
+    select.focus({ preventScroll: true });
+  };
   $('#usageClose').onclick = () => { box.style.display = 'none'; };
   function editDates() {
     usageEditing = true;
@@ -1863,11 +1869,16 @@ async function loadUsage(){
       '<div class="usageFigures">'+[[T('총 토큰'),exact(total.input+total.output)],[T('입력'),exact(total.input)],
       [T('출력'),exact(total.output)],[T('API 환산액 · USD'),fmtApiCost(total)]].map(([label,value]) =>
         '<div><span>'+label+'</span><strong>'+value+'</strong></div>').join('')+'</div></div>';
-    const compare = '<details id="usageCompare"><summary>'+T('오늘 · 최근 7일 · 전체 비교')+'</summary>'+
-      '<div class="tw"><table class="u"><tr><th></th><th colspan="3">'+T('오늘')+'</th><th colspan="3">'+T('최근 {0}일',7)+'</th><th colspan="2">'+T('전체')+'</th></tr>'+
+    const overview = $('#usageOverview');
+    const compareLeft = $('#usageCompare')?.scrollLeft || 0;
+    overview.innerHTML = '<h3>'+T('구독 한도 · 각 도구가 마지막으로 보고한 값')+'</h3>'+
+      limitBlock('claude',u.limits.claude)+limitBlock('codex',u.limits.codex)+(state.meta&&state.meta.agy?limitBlock('antigravity',u.limits.antigravity):'')+
+      '<h3>'+T('오늘 · 최근 7일 · 전체 비교')+'</h3>'+
+      '<div class="tw" id="usageCompare"><table class="u"><tr><th></th><th colspan="3">'+T('오늘')+'</th><th colspan="3">'+T('최근 {0}일',7)+'</th><th colspan="2">'+T('전체')+'</th></tr>'+
       '<tr><th></th>'+[T('턴'),T('입력'),T('출력'),T('턴'),T('입력'),T('출력'),T('턴'),T('출력')].map(x=>'<th>'+x+'</th>').join('')+'</tr>'+
       entries.map(([label,k,tip])=>row(label,k,!!tip,tip)).join('')+'</table></div>'+
-      '<h3>'+T('최근 7일 API 환산액 · USD 추정')+'</h3>'+prices(tot.week)+'</details>';
+      '<h3>'+T('최근 7일 API 환산액 · USD 추정')+'</h3>'+prices(tot.week);
+    $('#usageCompare').scrollLeft = compareLeft;
     // A new turn should not move the reader away from an older day.
     const sameDates = $('#usagePeriod')?.textContent === period;
     const dailyTop = sameDates ? $('#usageDaily .tw').scrollTop : 0;
@@ -1878,9 +1889,7 @@ async function loadUsage(){
       (total.turns ? '' : '<p class="hint">'+T('선택한 기간에 사용 기록이 없습니다.')+'</p>')+
       '<h3>'+T('턴 · 토큰 (입력은 캐시 포함)')+'</h3><div class="tw"><table class="u" id="usageSelected"><tr><th></th><th>'+T('턴')+'</th><th>'+T('입력')+'</th><th>'+T('출력')+'</th></tr>'+
       selectedRows+'</table></div>'+
-      '<h3>'+T('선택 기간 API 환산액 · USD 추정')+'</h3>'+prices(selected)+compare+
-      '<h3>'+T('구독 한도 · 각 도구가 마지막으로 보고한 값')+'</h3>'+
-      limitBlock('claude',u.limits.claude)+limitBlock('codex',u.limits.codex)+(state.meta&&state.meta.agy?limitBlock('antigravity',u.limits.antigravity):'')+
+      '<h3>'+T('선택 기간 API 환산액 · USD 추정')+'</h3>'+prices(selected)+
       '<h3>'+T('일별 사용량')+'</h3>'+
       (span > 366 ? '<div class="hint">'+T('366일을 넘는 기간은 사용 기록이 있는 날만 표시합니다.')+'</div>' : '')+
       '<div class="hint">'+T('턴 수')+' · <span style="color:var(--claude)">■</span> Claude <span style="color:var(--codex)">■</span> Codex <span style="color:var(--agy)">■</span> Antigravity <span style="color:var(--muted)">■</span> '+T('보조')+'</div>'+
@@ -2304,8 +2313,16 @@ document.addEventListener('click',ev=>{
 function sideShow(on){$('#side').classList.toggle('open',!!on);document.body.classList.toggle('side-open',!!on)}
 const PANELS=[...document.querySelectorAll('#drawer>.panel')];
 function panelSync(p){const shown=x=>x.style.display!=='none';
-  if(p&&shown(p)){for(const x of PANELS)if(x!==p&&shown(x))x.style.display='none';if(!p._on){p._on=true;$('#drawer').scrollTop=0}}else if(p)p._on=false;
-  document.body.classList.toggle('has-drawer',PANELS.some(shown))}
+  if(p&&shown(p)){
+    for(const x of PANELS)if(x!==p&&shown(x))x.style.display='none';
+    // A hidden drawer ignores scrollTop. Reset only on open, never on live updates.
+    document.body.classList.add('has-drawer');
+    if(!p._on){p._on=true;$('#drawer').scrollTop=0}
+  }else{
+    if(p)p._on=false;
+    document.body.classList.toggle('has-drawer',PANELS.some(shown));
+  }
+}
 const panelWatch=new MutationObserver(recs=>{for(const r of recs)panelSync(r.target)});for(const p of PANELS)panelWatch.observe(p,{attributes:true,attributeFilter:['style']});
 function closePanels(){for(const p of PANELS)if(p.style.display!=='none'){const x=p.querySelector('button[id$="Close"]');if(x)x.click();else p.style.display='none'}}
 $('#scrim').onclick=()=>{closePanels();sideShow(false)};

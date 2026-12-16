@@ -1,7 +1,7 @@
 {
   "name": "acc-studio",
   "description": "ACC Studio — Agent Chat & Code: Claude Code, Codex and Antigravity in one browser window, with a work record for every turn",
-  "version": "1.9.6",
+  "version": "1.9.7",
   "license": "Apache-2.0",
   "private": true,
   "scripts": {

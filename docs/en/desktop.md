@@ -80,7 +80,7 @@ Desktop 0.3.6 adds [attachments without size or count limits](features.md#27-att
 
 ### Usage dates and connection status
 
-Open **Tools ▾ → Usage**, choose both dates and click **Apply**. The connected server calculates the [selected period](features.md#102-usage-panel). Standalone uses server 1.9.6 bundled with Desktop 0.3.6. For an existing local or remote server, update that server on its host PC. Server 1.9.5 also [keeps usage for Codex helper threads](operations.md#usage-retention). Switching servers leaves each history on its own server.
+Open **Tools ▾ → Usage** to see subscription limits, the comparison table and estimated API costs for the past week. Click **Date range ↓** to reach the calendar below, choose both dates and click **Apply**. The connected server calculates the [selected period](features.md#102-usage-panel). Standalone uses server 1.9.7 bundled with Desktop 0.3.7. For an existing local or remote server, update that server on its host PC. Server 1.9.5 also [keeps usage for Codex helper threads](operations.md#usage-retention). Switching servers leaves each history on its own server.
 
 The desktop app now recognizes local server versions with build metadata such as `+local.2`. This fixes an incorrect “Reconnecting…” status while the server is reachable.
 

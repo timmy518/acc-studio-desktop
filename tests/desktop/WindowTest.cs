@@ -54,6 +54,16 @@ namespace AccStudio
             await Ui(workspace, "Array.from(document.querySelectorAll('#usagePanel tr')).some(r=>" +
                 "r.innerText.includes('gpt-6.3-astra') && r.innerText.includes('" + expected + "'))",
                 mode + " prices historical Astra usage");
+            await Ui(workspace, "document.querySelector('#drawer').scrollTop===0 && " +
+                "document.querySelector('#usageOverview .item').offsetTop < document.querySelector('#usageCompare').offsetTop && " +
+                "document.querySelector('#usageCompare').offsetHeight>0 && " +
+                "document.querySelector('#usageOverview .tw:last-child').offsetTop < document.querySelector('#usagePicker').offsetTop",
+                mode + " opens at subscription limits and shows the comparison before the date picker");
+            await workspace.ExecuteScriptAsync("document.getElementById('usageJump').click()");
+            await Ui(workspace, "document.activeElement.id==='usageDays' && " +
+                "document.querySelector('#usageDays').getBoundingClientRect().top >= document.querySelector('#usagePanel .ph').getBoundingClientRect().bottom && " +
+                "document.querySelector('#usageApply').getBoundingClientRect().bottom <= innerHeight",
+                mode + " moves to the date controls");
             await workspace.ExecuteScriptAsync("document.getElementById('usageFrom').value='2020-01-02';" +
                 "document.getElementById('usageTo').value='2020-01-02';document.getElementById('usageApply').click()");
             await Ui(workspace, "document.getElementById('usagePeriod')?.textContent==='2020-01-02 · KST' && " +

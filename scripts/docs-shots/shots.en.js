@@ -247,7 +247,7 @@ module.exports = {
   },
   'chat-panel-usage': {
     title: 'Usage panel',
-    desc: 'Seven calendar days selected in Korea time. The panel shows total, input and output tokens, estimated API costs, usage by tool, current subscription limits, daily figures, models and subagents.'
+    desc: 'The panel opens with subscription limits, a comparison of today, the past seven days and all time, and estimated API costs for the past week. Below that, a custom seven-day range in Korea time shows token counts and estimates by day and model.'
   },
   'chat-panel-schedule': {
     title: 'Schedules panel',

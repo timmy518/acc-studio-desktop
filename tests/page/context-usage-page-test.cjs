@@ -154,12 +154,21 @@ try{
  check('localized context pricing note',$('#usagePanel').textContent.includes(en?'272,000 input tokens':'272,000토큰'));
  await tick();
  const start=$('#usageFrom'),end=$('#usageTo'),applyDates=$('#usageApply'),options=$('#usageDays');
+ const drawer=$('#drawer'),headline=$('#usageOverview h3'),comparison=$('#usageCompare'),week=$('#usageOverview .tw:last-child');
+ const above=(a,b)=>R(a).bottom<=R(b).top+1;
+ check('limits appear first and the comparison and weekly estimates are expanded above dates',
+   drawer.scrollTop===0&&headline.textContent.includes(en?'Subscription limits':'구독 한도')&&R(headline).top>=0&&R(headline).bottom<innerHeight&&
+   above($('#usageOverview .item'),comparison)&&R(comparison).height>0&&above(comparison,week)&&R(week).height>0&&above(week,options)&&above(options,start)&&above(start,$('.usageSummary')));
+ $('#usageJump').click();
+ check('date shortcut puts the selector and dates in view below the sticky heading',
+   document.activeElement===options&&above($('#usagePanel .ph'),options)&&R(applyDates).bottom<innerHeight);
  const figures=()=>[...document.querySelectorAll('.usageFigures strong')].map(x=>x.textContent);
  const pick=v=>{options.value=v;options.dispatchEvent(new Event('change'))};
  const fill=(el,value)=>{el.value=value;el.dispatchEvent(new Event('input'))};
  check('calendar controls visible and in bounds', [start,end,applyDates].every(el=>R(el).left>=0&&R(el).right<=innerWidth+1&&R(el).width>0)&&apart(start,end)&&apart(applyDates,end),[R(start),R(end),R(applyDates)]);
  check('exact total includes output and counts cache writes once',figures().join('|')==='30,500|30,000|500|$0.11',figures());
  const today=end.value;
+ const fixedUsage=$('#usageOverview').textContent;
  fill(start,'2024-02-29');fill(end,'2024-02-28');applyDates.click();
  check('reversed dates keep the last applied report',!!$('#usageError').textContent&&state.usage.range.to===today&&options.value==='custom');
  fill(end,'2024-02-29');
@@ -170,6 +179,7 @@ try{
    state.usage.range.span===1&&state.usage.range.to==='2024-02-29'&&figures()[0]==='0'&&
    $('#usagePeriod').textContent==='2024-02-29 · KST'&&!$('#usageReport').textContent.includes('gpt-6.3-astra')&&
    $('#usageReport').textContent.includes(en?'No usage recorded':'사용 기록이 없습니다'),$('#usagePeriod').innerText);
+ check('an empty date range leaves the overview intact',fixedUsage===$('#usageOverview').textContent);
  check('model history has no expiration', $('#usageRetention').textContent===(en?'Usage by model is kept indefinitely.':'모델별 사용 기록은 기한 없이 보관됩니다.'));
  $('#usageDaily').open=true;
  pick('7');await tick();
@@ -189,6 +199,8 @@ try{
  chart.scrollLeft=0;
  await loadUsage();
  check('live updates preserve day and chart positions',dailyAt>0&&$('#usageDaily .tw').scrollTop===dailyAt&&$('#usageReport .bars').parentElement.scrollLeft===0,dailyAt);
+ $('#usageClose').click();await tick();$('#usageBtn').click();await tick();
+ check('reopening starts at limits with the date selection preserved',drawer.scrollTop===0&&R($('#usageOverview h3')).bottom<innerHeight&&options.value==='14',[drawer.scrollTop,R($('#usageOverview h3')).top,options.value]);
  check('no browser errors',testErrors.length===0,testErrors);
 }catch(e){results.push({name:W+'px: test exception',ok:false,info:String(e&&e.stack||e)})}
 parent.postMessage({width:W,results},'*');

@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/screens.md)
 
-> As of 2026-12-16 · v1.9.6
+> As of 2026-12-16 · v1.9.7
 
 ACC Studio has five screens: the chat window (`/`), the work record (`/versions`), automatic backup (`/backup`), the multi-device cluster (`/cluster`), and the login screen (`/login`) that appears when another device connects for the first time.
 This document shows, with screenshots, where everything is on each screen. Detailed usage is in the documents linked from each area.
@@ -468,7 +468,7 @@ The **Commit credit** group. In **Author** you choose whether commits are author
   <img src="../images/en/dark/chat-panel-usage.png" alt="Usage" width="464">
 </p>
 
-The **Usage** panel after choosing both dates and clicking **Apply**. The top shows total tokens, input, output and estimated API cost for those dates. Expand **Daily tokens and API estimates** to see each day. Subscription limits always show the latest values from each tool. A note below the totals explains how long usage by model is kept.
+**Usage** opens with the latest subscription limits and usage reported by each tool. Scroll down to compare today, the last seven days and all time, followed by estimated API costs for the past week. **Date range ↓** takes you straight to the date controls below. This example shows two dates applied with **Daily tokens and API estimates** expanded.
 
 <p align="center">
   <img src="../images/en/dark/chat-panel-schedule.png" alt="Schedules" width="464">
