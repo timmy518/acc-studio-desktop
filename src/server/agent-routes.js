@@ -448,7 +448,7 @@ function createAgentRoutes({
     const rank = { readonly: 0, plan: 0, safe: 1, auto: 2, bypass: 3 };
     const want = ['readonly', 'safe', 'auto'].includes(b.permission) ? b.permission : 'readonly';
     const mode = rank[want] > (rank[me.mode] || 0) ? (me.mode === 'plan' ? 'readonly' : me.mode) : want; // never more than the caller's own permission
-    const files = (Array.isArray(b.files) ? b.files : []).map(f => String(f || '').trim()).filter(f => { try { return f && path.isAbsolute(f) && fs.statSync(f).isFile(); } catch (e) { return false; } }).slice(0, 10);
+    const files = (Array.isArray(b.files) ? b.files : []).map(f => String(f || '').trim()).filter(f => { try { return f && path.isAbsolute(f) && fs.statSync(f).isFile(); } catch (e) { return false; } });
     const attachments = files.map(f => ({
       path: path.resolve(f).replace(/\\/g, '/'),
       name: path.basename(f),

@@ -113,7 +113,18 @@ function createAgentCommand({
     if (model) args.push('-m', model);
     if (effort) args.push('-c', `model_reasoning_effort="${effort}"`);
     args.push(...codexToolArgs(job));
-    if (!resumeId) for (const a of job.attachments || []) if (IMAGE_TYPES.test(a.type)) args.push('-i', a.path); // Codex attaches images to a new thread's first prompt
+    if (!resumeId) {
+      // Paths for every image also travel on stdin. Leave room for Windows
+      // quoting and the CLI launcher so optional -i arguments cannot prevent startup.
+      let room = 30000 - [CODEX_BIN, ...args, '-C', cwd, '-'].reduce((n, a) => n + String(a).length + 3, 0);
+      for (const a of job.attachments || []) {
+        if (!IMAGE_TYPES.test(a.type)) continue;
+        const cost = a.path.length + 6;
+        if (cost > room) continue;
+        args.push('-i', a.path);
+        room -= cost;
+      }
+    }
     if (resumeId) args.push('resume', resumeId, '-');
     else args.push('-C', cwd, '-');
     return { bin: CODEX_BIN, args }; // '-' = prompt from stdin

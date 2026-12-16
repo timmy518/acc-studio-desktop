@@ -2,7 +2,7 @@
 
 [English](../en/how-it-works.md) | **한국어**
 
-> 2026-12-15 기준 · 1.9.5
+> 2026-12-16 기준 · 1.9.6
 
 ACC Studio는 Node 서버 하나(`src/server/live-view.js`)가 이 PC에 설치된 Claude Code·Codex·Antigravity CLI를 프로세스로 띄워 돌리고, 그 출력을 브라우저에 실시간으로 넘기는 프로그램입니다. 모델 API를 직접 부르지 않으므로 각 CLI에 로그인해 둔 구독을 그대로 씁니다. 이 문서는 요청 하나가 들어와서 답과 기록으로 남기까지 무엇이 어떤 순서로 일어나는지, 그리고 그 결과가 어느 파일에 남는지를 설명합니다.
 
@@ -144,9 +144,11 @@ sequenceDiagram
 
 ### 1. 보내기와 대기열
 
+파일을 고르면 화면이 `POST /api/upload/start`로 이름, 형식, 크기를 보냅니다. 서버가 돌려준 전송 ID와 바이트 위치를 붙여 `POST /api/upload/chunk`로 최대 1 MiB씩 순서대로 올립니다. 마지막 조각까지 길이가 맞아야 서버가 임시 파일을 첨부 폴더로 옮기고 경로를 돌려줍니다. 취소는 `POST /api/upload/cancel`로 처리합니다. 첨부 목록이 길면 `POST /api/upload/list`로 경로를 나누어 보내고 최종 요청에 목록 ID와 전체 개수를 담습니다. 서버는 수량과 순서를 확인하고 목록을 한 번만 사용합니다.
+
 1. 입력줄에서 보내면 화면이 `POST /api/send`를 부릅니다. 본문에는 모델(`agent`), 내용, 작업 폴더(`cwd`), 권한(`safe`·`auto`·`readonly`·`plan`), 모델과 강도, 첨부, 이어 갈 대화(`sessionId`), 여러 모델 묶음 표시(`group`)가 들어갑니다.
 2. 서버는 폴더가 실제로 있는지 확인합니다. 대화가 쓰던 폴더가 없어졌으면 그 대화가 마지막으로 쓴 폴더 중 아직 있는 곳으로 옮겨 실행하고 그렇다고 알립니다.
-3. `job-routes.js`는 첨부 경로의 실제 위치를 확인합니다. 업로드 폴더 안에 있는 일반 파일 중 앞에서부터 최대 10개를 골라 요청 끝에 `[첨부 파일]` 목록과 여는 방법을 덧붙입니다. Codex에서 `persistent`를 고르면 모델 목록을 갱신한 뒤 선택한 모델이나 기본 모델의 지원 여부를 확인합니다. 지원하지 않으면 대기열에 넣기 전에 오류를 돌려줍니다.
+3. `job-routes.js`는 첨부 경로의 실제 위치를 확인합니다. 업로드 폴더 안에 있는 모든 일반 파일을 요청 순서대로 골라 요청 끝에 `[첨부 파일]` 목록과 여는 방법을 덧붙입니다. Codex에서 `persistent`를 고르면 모델 목록을 갱신한 뒤 선택한 모델이나 기본 모델의 지원 여부를 확인합니다. 지원하지 않으면 대기열에 넣기 전에 오류를 돌려줍니다.
 4. 어느 대화에 붙을지 정합니다. 규칙은 [대화와 세션](#대화와-세션)에 있습니다.
 5. `src/server/job-queue.js`의 `enqueue`가 `blockedBy`로 다음 조건을 차례로 확인합니다. 처음 맞는 조건이 대기 이유가 됩니다.
    - `update` — Claude CLI 업데이트가 끝날 때까지 Claude 턴만 기다립니다.
@@ -444,6 +446,7 @@ CLI가 결과를 보내거나 프로세스가 종료되면 서버는 `src/server
 | 작업 기록 DB | `<작업 상태 폴더>/work-versions.sqlite` (`WORK_VERSION_STATE_DIR`, 기본은 상태 폴더). 턴 컨텍스트와 프로젝트 등록부도 같은 DB를 씁니다. `WORK_VERSIONS_DISABLE=1`이면 `turn-context.sqlite`, `projects.sqlite`를 상태 폴더에 따로 만듭니다 | `src/server/work-stores.js` |
 | 작업공간 폴더 | `<작업 상태 폴더>/projects` (`WORK_VERSION_AREA`) | 서버 |
 | `/work-git/`용 git 저장소 | `<작업 상태 폴더>/project-git/<해시>.git` | 서버 |
+| 업로드 중 | `<기록 폴더>/uploads.pending/*.part` | 서버 |
 | 첨부 | `<기록 폴더>/uploads/<YYYYMMDD>/` | 서버 |
 | 하루 요약 | `<기록 폴더>/digests/<날짜>.md` | 서버 |
 | 도움 실행 작업 폴더 | `<기록 폴더>/helper/` | 서버 |
@@ -492,7 +495,8 @@ API 묶음입니다(전부 나열하지 않았습니다).
 | 클러스터 | `/api/cluster/status`, `/api/cluster/dispatch`, `/api/cluster/fanout`, `/api/cluster/dispatch-agent`, 워커용 `register`·`heartbeat`·`poll`·`stream`·`approval`·`complete`·`unregister` | [cluster.md](cluster.md) |
 | 접속 | `/api/login`, `/api/logout`, `/api/auth/*`, `/api/token/rotate` | [security.md](security.md) |
 | 스냅샷 | `/api/snapshot`, `/api/snapshots`, `/api/restore`, `/api/gitinit` | 예전 방식의 턴 전 git 스냅샷과 되돌리기 |
-| 운영 | `/api/reload`, `/api/restart`, `/api/upload` | 무중단 적용과 상태 확인, 서버 다시 시작, 첨부 올리기. [operations.md](operations.md) |
+| 첨부 | `/api/upload/start`, `/api/upload/chunk`, `/api/upload/list`, `/api/upload/cancel` | 전송 시작, 조각 저장, 목록 전송, 취소. 기존 창은 `/api/upload`를 씁니다. |
+| 운영 | `/api/reload`, `/api/restart` | 무중단 적용과 상태 확인, 서버 다시 시작. [operations.md](operations.md) |
 
 몇 가지 조회 API의 모양:
 

@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/features.md)
 
-> As of 2026-12-15 · v1.9.5
+> As of 2026-12-16 · v1.9.6
 
 This document collects every feature a person can use in the chat window (address `/`). For each feature it says what it is, where on the screen you find it, what happens when you use it, and what to keep in mind. The screen layout itself is covered in detail by the [screen guide](screens.md), and permissions and approval cards by [Permissions and approval cards](permissions.md).
 
@@ -106,8 +106,9 @@ At 641 px and wider, 1 and 2 are always two lines whatever model is picked, so s
 - **Where**: **＋** at the lower right of the input box. You can also paste into the input box (Ctrl+V) or drag files onto the composer.
 - **What happens**: the file is uploaded to the server and saved in `<program folder>\handoff\uploads` (`uploads` next to the shared record folder), and a chip appears above the input box (a preview for images, ❐ for anything else). Remove it with the chip's **✕**. When you send, `[Attached files]` and the list of file paths are added to the end of the request, and the model reads those paths.
 - **Keep in mind**:
-  - One file can be up to 25 MB. Up to 10 files per request.
-  - Images go along as images with the first request of a new Codex thread, and into the request as images for Antigravity when they are 8 MB or less. Claude opens the path with its Read tool.
+  - The app sets no limit on file size or the number of files in a request. It saves files with identical names separately. Check available server space and how much the selected model can read.
+  - Files selected together upload in order. Track each file above the composer. Click **✕** to cancel a queued file or one in progress. **Send** becomes available once this draft finishes uploading. Switching conversations keeps files with the original draft.
+  - The request includes every file path. Claude uses its Read tool. A new Codex thread also receives images with its first request. If the launch command would be too long, Codex can open the remaining images by path. Over ACP, Antigravity receives images of up to 8 MB each directly in the request, up to 80 MB in total. It can open the rest by path.
   - No approval card is shown when a model reads a file uploaded through this window.
   - The list of attachments not yet sent stays per conversation in this browser tab (`sessionStorage`).
 

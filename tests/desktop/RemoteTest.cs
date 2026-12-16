@@ -184,6 +184,7 @@ namespace AccStudio
                 "temporary outage keeps the open chat and draft");
             await workspace.ExecuteScriptAsync("document.querySelector('#agClaude').click()");
             await Ui(workspace, "state.agent==='claude' && !state.sending && composerRouteReady()", "remote composer ready");
+            await CheckUpload("remote HTTPS");
             await workspace.ExecuteScriptAsync("document.querySelector('#text').value='remote-continue-test';" +
                 "document.querySelector('#text').dispatchEvent(new Event('input'));document.querySelector('#go').click()");
             await Ui(workspace, "Object.values(state.jobs).some(j=>j.jobId && j.status!=='done' && j.text==='remote-continue-test')",

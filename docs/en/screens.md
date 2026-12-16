@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/screens.md)
 
-> As of 2026-12-15 · v1.9.5
+> As of 2026-12-16 · v1.9.6
 
 ACC Studio has five screens: the chat window (`/`), the work record (`/versions`), automatic backup (`/backup`), the multi-device cluster (`/cluster`), and the login screen (`/login`) that appears when another device connects for the first time.
 This document shows, with screenshots, where everything is on each screen. Detailed usage is in the documents linked from each area.
@@ -215,7 +215,7 @@ The four choices of **Permission**. An expanded select list does not show up in 
   <img src="../images/en/dark/chat-composer-attach.png" alt="Attached files" width="100%">
 </p>
 
-When you choose a file with ＋, paste it, or drag and drop it, an attachment chip (image preview, name, size, ×) appears at the top of the composer. When you send, a list of the attached files is added to the end of the request and the model reads those files. Up to 10 files at a time, up to 25 MB per file.
+The picture and CSV have finished uploading. The 32 MiB file archive.bin is at 50%. Click **✕** beside the progress to cancel that transfer, or beside a completed file to remove it from the draft. Scroll the list to see more files. The send button becomes available when uploads finish.
 
 <p align="center">
   <img src="../images/en/dark/chat-composer-options.png" alt="Options ▾" width="100%">

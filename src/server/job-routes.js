@@ -1,22 +1,139 @@
 'use strict';
 
 const fs = require('node:fs');
+const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { needsCatalog, MODEL_TOKEN } = require('./model-choices');
 const { T } = require('./i18n');
 const { byLang, CONTEXT_END, ultraLine } = require('./prompts');
 
 // The model approval routes use the same file check as a send from the page.
-function createUploads(UPLOAD_DIR) {
-  function saveUpload(name, type, base64) {
-    const d = new Date(); const p = n => String(n).padStart(2, '0');
+// One request carries at most one piece. The upload itself has no byte quota.
+// Keep unfinished files beside uploads, outside both attachment access and backups.
+const CHUNK_BYTES = 1024 * 1024;
+function createUploads(UPLOAD_DIR, { transfers = new Map(), holdWork, idleMs = 10 * 60 * 1000 } = {}) {
+  const staging = path.resolve(UPLOAD_DIR) + '.pending';
+
+  function destination(name, type) {
+    const d = new Date(), p = n => String(n).padStart(2, '0');
     const day = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}`;
-    const dir = path.join(UPLOAD_DIR, day); fs.mkdirSync(dir, { recursive: true });
-    const safe = String(name || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').slice(-80) || 'file';
-    const file = path.join(dir, `${Date.now().toString(36)}-${safe}`);
+    const dir = path.join(UPLOAD_DIR, day);
+    const safe = Array.from(String(name || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_'))
+      .slice(-80).join('').replace(/[. ]+$/, '') || 'file';
+    const file = path.join(dir, Date.now().toString(36) + '-' + randomUUID() + '-' + safe);
+    return { path: file.replace(/\\/g, '/'), name: safe, type: String(type || '').slice(0, 255) };
+  }
+
+  // Compatibility with older windows posting one base64 JSON request.
+  function saveUpload(name, type, base64) {
+    const result = destination(name, type);
     const buf = Buffer.from(String(base64 || ''), 'base64');
-    fs.writeFileSync(file, buf);
-    return { path: file.replace(/\\/g, '/'), name: safe, type: String(type || ''), size: buf.length };
+    fs.mkdirSync(path.dirname(result.path), { recursive: true });
+    fs.writeFileSync(result.path, buf, { flag: 'wx', mode: 0o600 });
+    return { ...result, size: buf.length };
+  }
+
+  async function discard(part) {
+    if (!transfers.delete(part.id)) return;
+    clearTimeout(part.timer);
+    try {
+      if (part.file) await part.file.close().catch(() => {});
+      if (part.created) await fs.promises.unlink(part.temp).catch(() => {});
+    } finally { part.release?.(); }
+  }
+
+  function waitNext(part) {
+    part.writing = false;
+    part.timer = setTimeout(() => discard(part), idleMs);
+    part.timer.unref();
+  }
+
+  function startUpload({ name, type, size }) {
+    if (!Number.isSafeInteger(size) || size < 0) return null;
+    const id = randomUUID();
+    const part = {
+      id, temp: path.join(staging, id + '.part'), result: { ...destination(name, type), size },
+      offset: 0, release: holdWork?.(T('파일 업로드가 끝난 뒤 다시 시작하세요')),
+    };
+    transfers.set(id, part);
+    waitNext(part);
+    return { uploadId: id, chunkSize: CHUNK_BYTES };
+  }
+
+  async function cancelUpload(id) {
+    const part = transfers.get(id);
+    if (!part) return;
+    part.cancelled = true;
+    if (!part.writing) await discard(part);
+  }
+
+  // A long list of paths can itself outgrow the normal JSON request.
+  // Keep it in the same short-lived registry and consume it on exactly one send.
+  function appendList({ listId, offset, files }) {
+    if (!Array.isArray(files) || !files.length || !files.every(a => typeof a?.path === 'string')) return null;
+    const part = listId === undefined && offset === 0 ? { id: randomUUID(), items: [] } : transfers.get(listId);
+    if (!part?.items || part.items.length !== offset) return null;
+    clearTimeout(part.timer);
+    for (const { path, name, type } of files) part.items.push({ path, name, type });
+    transfers.set(part.id, part);
+    waitNext(part);
+    return { listId: part.id, next: part.items.length };
+  }
+
+  function takeList({ listId, count }) {
+    const part = transfers.get(listId);
+    if (!part?.items || part.items.length !== count) return null;
+    clearTimeout(part.timer);
+    transfers.delete(listId);
+    return part.items;
+  }
+
+  async function writeUpload(req) {
+    const part = transfers.get(req.headers['x-upload-id']);
+    const invalid = () => Object.assign(new Error(T('업로드가 중단되었습니다. 파일을 다시 선택하세요.')), { status: 409 });
+    if (!part?.result || part.writing || req.headers['x-upload-offset'] !== String(part.offset)) {
+      req.resume();
+      throw invalid();
+    }
+    part.writing = true;
+    clearTimeout(part.timer);
+    try {
+      const expected = Math.min(CHUNK_BYTES, part.result.size - part.offset);
+      const length = req.headers['content-length'];
+      if (length !== undefined && Number(length) !== expected) { req.resume(); throw invalid(); }
+      // Bound memory even for a chunked HTTP request with no Content-Length.
+      const bytes = Buffer.allocUnsafe(expected);
+      let used = 0;
+      for await (const block of req) {
+        if (part.cancelled || used + block.length > expected) throw invalid();
+        block.copy(bytes, used);
+        used += block.length;
+      }
+      if (used !== expected || part.cancelled) throw invalid();
+      if (!part.file) {
+        await fs.promises.mkdir(staging, { recursive: true });
+        part.file = await fs.promises.open(part.temp, 'wx', 0o600);
+        part.created = true;
+      }
+      await part.file.writeFile(bytes);
+      part.offset += used;
+      if (part.cancelled) throw invalid();
+      if (part.offset < part.result.size) {
+        waitNext(part);
+        return { next: part.offset };
+      }
+      await part.file.close();
+      part.file = null;
+      await fs.promises.mkdir(path.dirname(part.result.path), { recursive: true });
+      if ((await fs.promises.stat(part.temp)).size !== part.result.size || part.cancelled) throw invalid();
+      await fs.promises.rename(part.temp, part.result.path);
+      part.created = false;
+      await discard(part);
+      return part.result;
+    } catch (e) {
+      await discard(part);
+      throw e;
+    }
   }
 
   function validAttachment(a) {
@@ -29,12 +146,12 @@ function createUploads(UPLOAD_DIR) {
     } catch { return null; }
   }
 
-  return { saveUpload, validAttachment };
+  return { saveUpload, validAttachment, startUpload, writeUpload, cancelUpload, appendList, takeList };
 }
 
 function createJobRoutes({
   command,
-  json, readBody, broadcast, uploads: { saveUpload, validAttachment },
+  json, readBody, broadcast, uploads: { saveUpload, validAttachment, startUpload, writeUpload, cancelUpload, appendList, takeList },
   jobs, queues, nextJobId, enqueue, preemptJob, finishJob,
   conversations: { sessions, skey, cache, refresh, rootOf, membersOf, findConversation, sendBatch, sharedConversationOf },
   messaging: { jobRoot, attachToConversation, lastAgentOf, lastChoiceFor, quoteRecent },
@@ -52,6 +169,19 @@ function createJobRoutes({
 
   const actions = new Map([
     ['/api/lead-models', post(async res => json(res, 200, await command.menu()))],
+    ['/api/upload/start', post((res, b) => {
+      const result = b && startUpload(b);
+      return result ? json(res, 200, result) : json(res, 400, { error: T('파일 크기가 올바르지 않습니다') });
+    })],
+    ['/api/upload/chunk', uploadChunk],
+    ['/api/upload/list', post((res, b) => {
+      const result = b && appendList(b);
+      return result ? json(res, 200, result) : listError(res);
+    })],
+    ['/api/upload/cancel', post(async (res, b) => {
+      await cancelUpload(b?.uploadId);
+      return json(res, 200, { ok: true });
+    })],
     ['/api/upload', upload], ['/api/send', post(send)], ['/api/preempt', post(preempt)],
     ['/api/stop', post(stop)], ['/api/relay', post(relay)], ['/api/fork', post(fork)],
   ]);
@@ -61,14 +191,27 @@ function createJobRoutes({
     return req.method === 'POST' ? actions.get(url.pathname) || null : null;
   }
 
+  function listError(res) {
+    return json(res, 409, { error: T('첨부 목록을 확인하지 못했습니다. 다시 보내세요.') });
+  }
+
+  async function uploadChunk(req, res) {
+    try { return json(res, 200, await writeUpload(req)); }
+    catch (e) {
+      if (req.aborted || res.destroyed) return;
+      if (e.status === 409) return json(res, 409, { error: e.message });
+      return json(res, 500, { error: T('저장 실패: {0}', e.message) });
+    }
+  }
+
   async function upload(req, res) {
     let b;
     try { b = JSON.parse(await readBody(req, 40e6) || '{}'); }
     catch (e) {
-      if (e.status === 413) return json(res, 413, { error: T('파일이 너무 큽니다. 25MB 이하만 올릴 수 있습니다.') });
-      return json(res, 400, { error: T('업로드 내용을 읽지 못했습니다(25MB 이하만 가능)') });
+      if (e.status === 413) return json(res, 413, { error: T('이전 첨부 방식입니다. 창을 새로고침하고 파일을 다시 선택하세요.') });
+      return json(res, 400, { error: T('업로드 내용을 읽지 못했습니다') });
     }
-    if (!b.data) return json(res, 400, { error: T('파일 내용이 없습니다') });
+    if (!b?.data) return json(res, 400, { error: T('파일 내용이 없습니다') });
     try { return json(res, 200, saveUpload(b.name, b.type, b.data)); } catch (e) { return json(res, 500, { error: T('저장 실패: {0}', e.message) }); }
   }
 
@@ -99,7 +242,15 @@ function createJobRoutes({
 
   async function send(res, b) {
     const agent = asAgent(b.agent);
-    const attachments = Array.isArray(b.attachments) ? b.attachments.map(validAttachment).filter(Boolean).slice(0, 10) : [];
+    const files = b.fileList ? takeList(b.fileList) : (Array.isArray(b.attachments) ? b.attachments : []);
+    if (!files) return listError(res);
+    const attachments = [];
+    for (let i = 0; i < files.length; i++) {
+      const file = validAttachment(files[i]);
+      if (file) attachments.push(file);
+      else if (b.fileList) return listError(res);
+      if (i % 64 === 63) await new Promise(resolve => setImmediate(resolve));
+    }
     let text = String(b.text || '').trim();
     if (attachments.length) text += (text ? '\n\n' : '') + byLang('[첨부 파일]', '[Attached files]') + '\n' + attachments.map(a => `- ${a.path}${a.type ? ' (' + a.type + ')' : ''}`).join('\n') + '\n' + byLang(`(위 파일을 읽어 참고하라. ${agent === 'claude' ? '이미지는 Read 도구로 열면 보인다' : agent === 'codex' ? '이미지는 view_image 도구로 볼 수 있다' : '이미지는 이 메시지에 함께 붙어 있다. 보이지 않으면 파일 보기 도구로 열어 보라'}.)`,
       `(Read the files above for reference. ${agent === 'claude' ? 'Images show when you open them with the Read tool' : agent === 'codex' ? 'Images can be seen with the view_image tool' : 'Images come attached to this message; if you cannot see them, open them with a file viewing tool'}.)`);

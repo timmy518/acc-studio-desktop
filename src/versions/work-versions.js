@@ -970,8 +970,8 @@ class WorkVersions {
         reviewOf:job.reviewOf || null,relayFrom:job.relayFrom || null,relayKind:job.relayKind || null,concurrent:concurrent.map(r=>r.id),catalogVersion:declared.catalog_version||null,host:require('node:os').hostname(),root:job.root||null,resume:job.resumeId||null,parentJob:job.delegateFrom||null,teamRun:job.teamRun||null,debate:job.debateId||null,job:job.id,request:job.text,agent:job.agent,config,workflow,prompt,
         configVersion:hash(JSON.stringify(config)),workflowVersion:hash(JSON.stringify(workflow)),contextVersion:hash(prompt),
         attachments:(job.attachments||[]).map(a=>{
-          const data=fs.readFileSync(a.path);
-          return {name:a.name,path:a.path,type:a.type,bytes:data.length,sha256:this.put(data)};
+          const bytes=fs.statSync(a.path).size;
+          return {name:a.name,path:a.path,type:a.type,bytes,sha256:objects.putFile(this.db,a.path,bytes)};
         }),base};
       initial.promptSha256=hash(prompt);
       initial.contextVersion=hash(JSON.stringify({prompt:initial.promptSha256,attachments:initial.attachments.map(a=>a.sha256),materials:initial.materials.map(m=>m.sha256)}));

@@ -435,6 +435,8 @@ const windowStatus = createWindowStatus({
 
 const AGY_PRINT = process.env.AGY_PRINT === '1';
 const sequences = { team: 0, debate: 0 };
+// A live update may arrive between two requests for the same file.
+const uploadTransfers = new Map();
 const live = require('./live-reload').createLiveReload({ APP_ROOT, buildGeneration, holdWork, isRestarting });
 
 // Only per-request and per-turn factories belong here. The host above owns all
@@ -444,7 +446,7 @@ const live = require('./live-reload').createLiveReload({ APP_ROOT, buildGenerati
 function buildGeneration(require, assets, live, initial) {
   const { createJobRoutes, createUploads } = require('./job-routes');
   const { createAgentRoutes, settingsToolOn } = require('./agent-routes');
-  const uploads = createUploads(UPLOAD_DIR);
+  const uploads = createUploads(UPLOAD_DIR, { transfers: uploadTransfers, holdWork });
   const { validAttachment } = uploads;
   // the terminal tool goes to the same turns as the settings tool, and only when this PC can start a terminal
   function termToolOn(job) { return terminals.on && settingsToolOn(job); }

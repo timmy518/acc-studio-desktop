@@ -294,8 +294,23 @@ return [
     desc: '입력칸 아래의 컨텍스트 사용률 단추(지금 고른 모델 세션의 %)를 눌러 펼친 모습. 대화 「반올림 정책 의견 모으기」의 회사별 줄(Claude, Codex, Antigravity): 이름, 모델, 막대와 새 세션 기준 눈금, 「N% 사용 (쓴 토큰 / 창 크기 토큰)」, 잰 시각, 추정치에는 「추정」.',
     how: '재현: 턴마다 쓴 컨텍스트 크기는 가짜 CLI가 보고한 시연 값. Claude 창 크기는 가짜 CLI의 `claude -p /context` 답(1M), Codex는 시연이 exec 방식이라 알림이 없어 표의 값(추정), Antigravity는 늘 추정' },
   { name: 'chat-composer-attach', title: '입력줄 · 첨부한 파일', url: '/#c=@fix',
-    prep: [{ files: { sel: '#fileIn', paths: ['@attach\\' + D.attach.png, '@attach\\' + D.attach.csv] }, wait: 1500 }, { eval: `(() => { const t = document.querySelector('#text'); t.value = ${JSON.stringify(D.composerText)}; t.dispatchEvent(new Event('input')); })()` }],
-    clip: '#composer', pad: 0, desc: '＋로 파일 두 개(그림 1, CSV 1)를 붙이고 글을 쓴 입력줄. 입력줄 맨 위에 첨부 칩(그림 미리보기·이름·크기·×)이 나옵니다.' },
+    prep: [{ files: { sel: '#fileIn', paths: ['@attach\\' + D.attach.png, '@attach\\' + D.attach.csv] }, wait: 1500 }, { eval: `(() => { const t = document.querySelector('#text'); t.value = ${JSON.stringify(D.composerText)}; t.dispatchEvent(new Event('input')); })()` },
+      // Pause a real file transfer halfway so both languages capture the same progress.
+      { eval: `(() => {
+        const send = window.fetch.bind(window);
+        window.fetch = async (url, opts) => {
+          if (url === '/api/upload/chunk' && opts.headers['X-Upload-Offset'] === String(16 * 1024 * 1024)) {
+            window.fetch = send;
+            await new Promise(resolve => { window.resumeFile = resolve; });
+          }
+          return send(url, opts);
+        };
+        const dt = new DataTransfer();
+        dt.items.add(new File([new Uint8Array(32 * 1024 * 1024)], 'archive.bin'));
+        document.querySelector('#composer').dispatchEvent(new DragEvent('drop', { dataTransfer: dt }));
+      })()` }, { waitFor: '#chips .fileProgress', re: '50%', ms: 15000 }],
+    after: [{ eval: 'window.resumeFile?.()', wait: 800 }],
+    clip: '#composer', pad: 0, desc: '그림과 CSV 파일은 첨부가 끝났고, archive.bin(32 MiB)은 절반을 올렸습니다. 진행률 옆의 ×를 누르면 해당 파일의 업로드를 취소합니다.' },
   { name: 'chat-new', title: '새 대화', url: '/', prep: [{ click: '#newChat', wait: 800 }],
     desc: '「＋ 새 대화」를 누른 모습. 대화 영역에 새 대화 안내가 나오고, 폴더 줄에 새 대화의 프로젝트 선택(「프로젝트: … ▾」)이 나옵니다.' },
   { name: 'chat-new-project', title: '새 대화 · 프로젝트 고르기와 폴더 경고', url: '/',

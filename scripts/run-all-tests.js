@@ -23,7 +23,7 @@ const TIMEOUT_MS = 15 * 60 * 1000;
 //   unit    node:test files, no server (what `npm test` runs, plus the ones it leaves out)
 //   page    the page script, checked without a browser or server
 //   window  a second server instance on its own port, fake claude / codex / agy CLIs, temp profile
-//   browser needs Google Chrome (CHROME_BIN or the default install path); fake APIs only. SKIP without Chrome
+//   browser needs Google Chrome (CHROME_BIN or the default install path); fake APIs or isolated fake CLIs. SKIP without Chrome
 //   tools   optional programs (jj, dolt, doltgres, python): most of these skip their own parts when a program is
 //           missing; full-upgrade does not, so the runner skips it unless jj, dolt and python are all found
 const t = f => [node, '--test', f];
@@ -77,6 +77,7 @@ const SUITES = [
   ['i18n', 'window', s('tests/i18n/i18n-test.js')],
   ['prompt-language', 'window', s('tests/prompt-language/prompt-language-test.js')],
   ['codex-appserver/fake', 'window', s('tests/codex-appserver/fake-test.js')],
+  ['page/attachment-upload', 'browser', s('tests/page/attachment-upload-test.cjs'), { needs: ['chrome'] }],
   ['page/conversation-routing', 'browser', s('tests/page/conversation-routing-test.cjs'), { needs: ['chrome'] }],
   ['page/studio-layout', 'browser', t('tests/page/studio-layout-test.js'), { needs: ['chrome'] }],
   ['page/live-cards', 'browser', s('tests/page/live-cards-test.cjs'), { needs: ['chrome'] }],

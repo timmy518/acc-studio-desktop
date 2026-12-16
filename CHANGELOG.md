@@ -4,6 +4,11 @@
 
 The server version is in `package.json` and the Windows app version is in `desktop/release.json`. The newest changes appear first.
 
+## Desktop 0.3.6 / ACC Studio 1.9.6 — 2026-12-16
+
+- Removed the 25 MB per-file limit and the ten-file limit per request. Delegated tasks also keep the full file list.
+- Uploads travel in 1 MiB pieces. Check progress or cancel an individual file in the composer. In windows already open, click **⟳ Refresh** after updating the server.
+
 ## Desktop 0.3.5 / ACC Studio 1.9.5 — 2026-12-15
 
 [Usage by model](docs/en/features.md#102-usage-panel) has no expiry date. The server saves the totals it observes for each Codex helper thread so they remain available after the CLI removes its records. Repeated readings count once. Only increases add to later dates and models.

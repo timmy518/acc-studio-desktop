@@ -252,3 +252,23 @@ test('ACP decodes JSON updates and process errors even when each byte arrives se
     else assert.equal(result.finalText, value);
   }
 });
+
+test('large or numerous images use their prompt paths without reading unbounded inline data', async t => {
+  const f = fixture();
+  const names = Array.from({ length: 14 }, (_, i) => 'image-' + i);
+  f.job.attachments = names.map(path => ({ type: 'image/png', path }));
+  const reads = [];
+  const stat = fs.statSync, read = fs.readFileSync;
+  t.mock.method(fs, 'statSync', (p, ...args) => names.includes(p)
+    ? { size: p === names[0] ? 8e9 : 8e6 } : stat(p, ...args));
+  t.mock.method(fs, 'readFileSync', (p, ...args) => {
+    if (!names.includes(p)) return read(p, ...args);
+    reads.push(p);
+    return { length: 8e6, toString: () => 'YQ==' };
+  });
+  await f.run();
+  assert.deepEqual(reads, names.slice(1, 11));
+  const prompt = f.calls.find(m => m.method === 'session/prompt').params.prompt;
+  assert.equal(prompt.filter(item => item.type === 'image').length, reads.length);
+  assert.equal(f.job.attachments.length, names.length);
+});

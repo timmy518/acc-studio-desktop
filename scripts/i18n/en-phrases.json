@@ -758,7 +758,6 @@
  "(작업 허용)": "(work allowed)",
  "(읽기 허용)": "(read allowed)",
  "토론 중단": "Stop debate",
- "{0}: 25MB를 넘습니다": "{0}: over 25MB",
  "업로드 실패: {0}": "Upload failed: {0}",
  "마이크를 사용할 수 없습니다. 이 서버의 마이크 권한과 기기의 음성 입력 설정을 확인하세요.": "Microphone access was denied. Check the microphone permission for this server and your device’s voice input settings.",
  "음성 인식 오류: {0}": "Speech recognition error: {0}",
@@ -1554,5 +1553,11 @@
  "선택 기간의 최근 턴": "Recent turns in this period",
  "모델별": "By model",
  "하위 에이전트 · 일별": "Subagents by day",
- "하위 에이전트 등은 Claude Code가 턴마다 보고하는 모델별 사용량에서 본 대화 몫을 뺀 값입니다(하위 에이전트, 그리고 있으면 자동 모드 검토나 컨텍스트 압축). 1.6.0 이전 턴에는 없습니다. Codex 하위 스레드는 처음 확인한 누적값을 마지막 기록일에 반영합니다. 그 뒤에는 새로 늘어난 토큰만 해당 날짜와 모델에 더합니다. 환산액은 두 줄로 나눠 보여 주며 합계는 각 CLI가 보고한 턴 비용과 같습니다. 환산액 표의 Claude에는 보조(Haiku)와 하위 에이전트 등이, GPT에는 Codex 하위 스레드가 들어 있습니다.": "Subagents etc. is the per-model usage Claude Code reports for each turn, less the main conversation's share (subagents and, if any, auto-mode checks or context compaction). Turns before 1.6.0 have none. Each Codex helper thread starts with its first observed total on the last recorded date. Later increases count only toward the day and model that reported them. The cost is split over the two rows. Together they equal the turn cost each CLI reported. In the cost tables, Claude includes the helper (Haiku) and subagents etc., and GPT includes Codex's helper threads."
+ "하위 에이전트 등은 Claude Code가 턴마다 보고하는 모델별 사용량에서 본 대화 몫을 뺀 값입니다(하위 에이전트, 그리고 있으면 자동 모드 검토나 컨텍스트 압축). 1.6.0 이전 턴에는 없습니다. Codex 하위 스레드는 처음 확인한 누적값을 마지막 기록일에 반영합니다. 그 뒤에는 새로 늘어난 토큰만 해당 날짜와 모델에 더합니다. 환산액은 두 줄로 나눠 보여 주며 합계는 각 CLI가 보고한 턴 비용과 같습니다. 환산액 표의 Claude에는 보조(Haiku)와 하위 에이전트 등이, GPT에는 Codex 하위 스레드가 들어 있습니다.": "Subagents etc. is the per-model usage Claude Code reports for each turn, less the main conversation's share (subagents and, if any, auto-mode checks or context compaction). Turns before 1.6.0 have none. Each Codex helper thread starts with its first observed total on the last recorded date. Later increases count only toward the day and model that reported them. The cost is split over the two rows. Together they equal the turn cost each CLI reported. In the cost tables, Claude includes the helper (Haiku) and subagents etc., and GPT includes Codex's helper threads.",
+ "업로드 취소": "Cancel upload",
+ "업로드 중 {0}%": "Uploading {0}%",
+ "서버의 업로드 응답을 확인할 수 없습니다": "Unexpected upload response from the server",
+ "업로드 중": "Uploading",
+ "첨부 파일이 모두 올라가면 보낼 수 있습니다": "Wait for the attachments to finish uploading before sending",
+ "첨부 목록을 확인하지 못했습니다. 다시 보내세요.": "Could not verify the attachment list. Send again."
 }

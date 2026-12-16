@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/agent-tools.md)
 
-> As of 2026-12-15 · v1.9.0
+> As of 2026-12-16 · v1.9.6
 
 Apart from the buttons people press, the model in a turn sent from this window (Claude, Codex, Antigravity) can call tools the window attaches for it. This document describes those tools one by one: what each does, its arguments, what it returns, which turns get it, what each permission blocks, and how long it waits. What you can ask the models to do, from the user's point of view, is collected separately in [What you can hand to the agents](agent-settings.md).
 
@@ -187,7 +187,7 @@ Hands a subtask to another company's model. A turn of that model runs within the
 | `instruction` | The work to hand over (purpose, input, result format) | Required |
 | `skill` | Name of a skill or tool for it to use (up to 80 characters) | None |
 | `permission` | `readonly`, `safe`, `auto` | `readonly` |
-| `files` | Absolute paths of files to attach (images included, up to 10, existing files only) | None |
+| `files` | Absolute paths of files to attach, including images. All existing files are passed on in order, with no count limit. | None |
 | `model` | Specific model | The value that model last used in the conversation; if none, the ⚙ default |
 | `effort` | Effort | Same as above |
 | `wait` | Whether to wait until it finishes | `true` |

@@ -297,7 +297,13 @@ button.stop{height:34px;padding:0 12px;border:1px solid var(--danger);background
 .sess b{color:var(--text)}
 .debate{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;background:var(--sel);border:1px solid var(--accent);padding:8px 12px;margin-bottom:8px;font-size:13px}
 .debate #dbCost{flex:1 1 100%;max-width:none;white-space:normal;overflow:visible;text-overflow:clip}
-#chips{flex-wrap:wrap;gap:6px;margin:0 0 6px}
+#chips{flex-wrap:wrap;gap:6px;margin:0 0 6px;max-height:min(24vh,240px);overflow-y:auto}
+.fileChip{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-width:0;padding:2px 8px;border:1px solid var(--line2);font-size:12px;background:var(--panel2)}
+.fileChip img{max-width:40px;height:22px;object-fit:contain}
+.fileChipName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.fileChipSize,.fileProgress{color:var(--muted);white-space:nowrap}
+.fileProgress{color:var(--accent)}
+.fileChip button{flex:none}
 /* ---- side panel (usage, schedules, team, ...): an accent title over a 1px line, compact rows ---- */
 .panel{padding:0 10px 20px;font-size:13px;line-height:1.5}
 .ph{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:8px;margin:0 -10px 10px;padding:6px 8px 6px 10px;background:var(--panel);border-bottom:1px solid var(--line)}

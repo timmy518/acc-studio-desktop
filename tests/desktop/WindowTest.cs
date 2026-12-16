@@ -29,6 +29,25 @@ namespace AccStudio
             }
             throw new Exception(label + " " + message);
         }
+        async Task CheckUpload(string mode)
+        {
+            // The WebView posts real Blob slices to this test's isolated server.
+            await Ui(workspace, "composerRouteReady() && !state.sending && !state.attachments.length", mode + " fresh attachment list");
+            await workspace.ExecuteScriptAsync(@"(() => {
+                const transfer = new DataTransfer();
+                transfer.items.add(new File([new Uint8Array(27 * 1024 * 1024 + 7)], 'large.bin'));
+                for (let i = 1; i <= 12; i++) transfer.items.add(new File([String(i)], 'item-' + i + '.txt'));
+                document.querySelector('#composer').dispatchEvent(new DragEvent('drop', {dataTransfer:transfer}));
+                window.uploadBlockedSend = document.querySelector('#go').disabled && document.querySelectorAll('.fileProgress').length === 13;
+            })()");
+            await Ui(workspace, "window.uploadBlockedSend && !draftUploads().length && state.attachments.length===13 && " +
+                "state.attachments[0].size===27*1024*1024+7 && state.attachments[12].name==='item-12.txt' && " +
+                "document.querySelectorAll('.fileChip').length===13 && !document.querySelector('#go').disabled",
+                mode + " one file above 25 MB and all 13 attachments");
+            await workspace.ExecuteScriptAsync("for (let n=0; n<13; ++n) document.querySelector('#chips button').click()");
+            await Ui(workspace, "!state.attachments.length && !document.querySelector('#chips .fileChip')", mode + " remove attachments");
+        }
+
         async Task CheckAstra(string expected, string mode)
         {
             await workspace.ExecuteScriptAsync("document.getElementById('usageBtn').click()");
@@ -246,6 +265,7 @@ namespace AccStudio
                 await workspace.ExecuteScriptAsync("document.querySelector('#leadCancel').click();document.querySelector('#agClaude').click()");
                 await workspace.ExecuteScriptAsync("document.querySelector('#newChat').click()");
                 await Ui(workspace, "state.fresh && !state.sel && composerRouteReady()", "new conversation");
+                await CheckUpload("standalone");
                 await workspace.ExecuteScriptAsync("document.querySelector('#text').value='desktop-ui-test';document.querySelector('#text').dispatchEvent(new Event('input'));document.querySelector('#go').click()");
                 await Ui(workspace, "document.body.innerText.includes('desktop-ui-test')", "submit through composer");
                 Close();
@@ -330,6 +350,7 @@ namespace AccStudio
                 await Ui(workspace, "composerRouteReady() && location.hash===" + fragment +
                     " && ['desktop-ui-test','claude의 답','codex의 답','antigravity의 답'].every(t=>document.querySelector('#scroll').innerText.includes(t))",
                     "all recorded turns open in the attached workspace");
+                await CheckUpload("existing server");
                 await CheckAstra("$8.00", "existing server");
                 await CheckChromePairing("existing server");
                 await workspace.ExecuteScriptAsync("document.querySelector('#text').value='Attached draft';document.querySelector('#text').dispatchEvent(new Event('input'))");

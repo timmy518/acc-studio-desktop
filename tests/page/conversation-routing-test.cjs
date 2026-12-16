@@ -11,7 +11,7 @@ window.testConvs=['model-chat','nas-terminal'].map((root,i)=>({root,members:[roo
 window.sent=[];window.entryRequests=[];window.holdEntries=false;window.holdSessions=true;window.sendError=false;
 window.resolveSessions=null;window.resetResolve=null;window.holdReset=false;
 window.testConvs[1].childSessions=[{id:'child-worker',parent:'nas-terminal',name:'review'}];
-window.uploadRequests=[];window.holdSend=false;window.resolveSend=null;
+window.uploadRequests=[];window.uploadsById=new Map();window.cancelledUploads=[];window.holdSend=false;window.resolveSend=null;
 window.EventSource=class {constructor(){this.handlers={};window.lastTestStream=this}addEventListener(name,fn){this.handlers[name]=fn}close(){}};
 window.fetch=async(url,opts)=>{
  let data={};
@@ -20,7 +20,18 @@ window.fetch=async(url,opts)=>{
  else if(url.startsWith('/api/entries?session=')&&holdEntries)return new Promise(r=>entryRequests.push(()=>r({ok:true,status:200,json:async()=>({entries:[]})})));
  else if(url.startsWith('/api/child-session-log?root=nas-terminal&session=child-worker'))data={events:[{title:'작업 완료',detail:'review finished'}],cursor:200,more:false};
  else if(url==='/api/send'){sent.push(JSON.parse(opts.body));if(holdSend)return new Promise(r=>resolveSend=()=>r({status:200,text:async()=>JSON.stringify({ok:true})}));data=sendError?{error:'test failure'}:{ok:true}}
- else if(url==='/api/upload')return new Promise(r=>uploadRequests.push(()=>r({status:200,json:async()=>({name:JSON.parse(opts.body).name,path:'/fake/'+JSON.parse(opts.body).name})})));
+ else if(url==='/api/upload/start'){
+   const file=JSON.parse(opts.body);uploadsById.set(file.name,file);
+   data={uploadId:file.name,chunkSize:1024*1024};
+ }else if(url==='/api/upload/chunk'){
+   const file=uploadsById.get(opts.headers['X-Upload-Id']);
+   const end=Number(opts.headers['X-Upload-Offset'])+opts.body.size;
+   if(!(opts.body instanceof Blob)||opts.body.size>1024*1024)throw new Error('expected a binary piece');
+   return new Promise(r=>{
+     opts.signal.addEventListener('abort',()=>r({ok:false,json:async()=>({error:'cancelled'})}));
+     uploadRequests.push(()=>r({ok:true,status:200,json:async()=>end<file.size?{next:end}:{...file,path:'/fake/'+file.name}}));
+   });
+ }else if(url==='/api/upload/cancel')cancelledUploads.push(JSON.parse(opts.body).uploadId);
  else if(url==='/api/reset'&&holdReset)return new Promise(r=>resetResolve=()=>r({ok:true,status:200,json:async()=>({})}));
  else if(url.startsWith('/api/entries'))data={entries:[]};
  return {ok:true,status:200,json:async()=>data,text:async()=>JSON.stringify(data)};
@@ -93,9 +104,22 @@ try{
  // Multiple files selected at once stay together even if selection changes between uploads.
  const dt=new DataTransfer();dt.items.add(new File(['one'],'one.txt'));dt.items.add(new File(['two'],'two.txt'));
  $('#fileIn').files=dt.files;$('#fileIn').dispatchEvent(new Event('change'));await until(()=>uploadRequests.length);
- await selectConv(testConvs[1]);uploadRequests.shift()();await until(()=>uploadRequests.length);uploadRequests.shift()();await tick();
+ check('current draft waits for both uploads',$('#go').disabled&&document.querySelectorAll('.fileProgress').length===2);
+ await selectConv(testConvs[1]);check('other conversation can still send',!$('#go').disabled&&!document.querySelector('.fileProgress'));uploadRequests.shift()();await until(()=>uploadRequests.length);uploadRequests.shift()();await tick();
  check('Entire upload batch stays out of another conversation',!state.attachments.some(a=>a.name==='one.txt'||a.name==='two.txt'));
  await selectConv(testConvs[0]);check('Entire upload batch returns to origin',state.attachments.some(a=>a.name==='one.txt')&&state.attachments.some(a=>a.name==='two.txt'));
+ check('sending resumes when all pieces are saved',!$('#go').disabled&&!document.querySelector('.fileProgress'));
+ const many=Array.from({length:17},(_,i)=>new File(['item '+i],'part-'+i+'.txt'));
+ const batchUpload=uploadFiles(many);
+ for(const file of many){await until(()=>uploadRequests.length);uploadRequests.shift()()}
+ await batchUpload;
+ check('more than ten new files join the existing draft in order',agentBody('claude','check all').attachments.slice(-many.length).every((a,i)=>a.name===many[i].name)&&state.attachments.length>many.length);
+ const large=new DataTransfer();large.items.add(new File([new Uint8Array(26*1024*1024)],'large.zip'));
+ $('#composer').dispatchEvent(new DragEvent('drop',{dataTransfer:large,cancelable:true}));
+ await until(()=>uploadRequests.length);uploadRequests.shift()();await until(()=>uploadRequests.length);
+ check('over 25 MiB starts, shows progress and blocks incomplete sends',$('#go').disabled&&document.querySelector('.fileProgress').textContent.includes('3%'));
+ $('#chips .fileProgress + button').click();uploadRequests.shift()();await tick();
+ check('cancel clears pending upload only',cancelledUploads.includes('large.zip')&&!$('#go').disabled&&!state.attachments.some(a=>a.name==='large.zip')&&state.attachments.some(a=>a.name==='two.txt'));
  $('#text').value='background send';draftSave();holdSend=true;const pendingSend=send(false);await tick();await selectConv(testConvs[1]);resolveSend();await pendingSend;holdSend=false;
  check('Background success preserves active conversation',state.sel.root==='nas-terminal');
  await selectConv(testConvs[0]);check('Background success clears only its sent draft',$('#text').value===''&&state.attachments.length===0);

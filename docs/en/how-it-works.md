@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/how-it-works.md)
 
-> As of 2026-12-15 · v1.9.5
+> As of 2026-12-16 · v1.9.6
 
 ACC Studio is a program in which one Node server (`src/server/live-view.js`) starts the Claude Code, Codex and Antigravity CLIs installed on this PC as processes, runs them, and passes their output to the browser in real time. It never calls a model API directly, so it uses the subscription you are signed in to in each CLI as it is. This document explains what happens, and in what order, from the moment a request comes in until it is left behind as an answer and a record, and which files the results end up in.
 
@@ -144,9 +144,11 @@ sequenceDiagram
 
 ### 1. Sending and the queue
 
+When you select a file, the page sends its name, type and size to `POST /api/upload/start`. It uses the returned transfer ID and a byte offset to send up to 1 MiB at a time to `POST /api/upload/chunk` in order. The server checks the final length before moving the temporary file into the uploads folder and returning its path. Cancelling calls `POST /api/upload/cancel`. For a long attachment list, the page sends paths in batches to `POST /api/upload/list` and includes the list ID and total count in the final request. The server checks the count and order and consumes the list only once.
+
 1. When you send from the composer, the page calls `POST /api/send`. The body carries the model (`agent`), the text, the working folder (`cwd`), the permission (`safe`, `auto`, `readonly`, `plan`), the model and effort, attachments, the conversation to continue (`sessionId`) and a multi-model group marker (`group`).
 2. The server checks that the folder actually exists. If the folder the conversation was using is gone, it moves the run to the most recent folder that conversation used that still exists, and says so.
-3. `job-routes.js` resolves each attachment path and keeps up to ten regular files inside the upload folder, in request order. It appends the `[Attached files]` list and instructions for opening them. When you select `persistent` for Codex, the server refreshes the model list and checks the selected or default model. It returns an error before queueing if the model lacks support.
+3. `job-routes.js` resolves each attachment path and keeps every regular file inside the upload folder, in request order. It appends the `[Attached files]` list and instructions for opening them. When you select `persistent` for Codex, the server refreshes the model list and checks the selected or default model. It returns an error before queueing if the model lacks support.
 4. It decides which conversation the turn attaches to. The rules are in [Conversations and sessions](#conversations-and-sessions).
 5. In `src/server/job-queue.js`, `enqueue` calls `blockedBy` to check the following conditions in order. The first match gives the reason for waiting.
    - `update` — Only Claude turns wait for a Claude CLI update to finish.
@@ -444,6 +446,7 @@ The default locations in the table below are for starting with `npm start` (`bin
 | Work record DB | `<work state folder>/work-versions.sqlite` (`WORK_VERSION_STATE_DIR`, by default the state folder). The turn context and the project registry use the same DB. With `WORK_VERSIONS_DISABLE=1`, `turn-context.sqlite` and `projects.sqlite` are made separately in the state folder | `src/server/work-stores.js` |
 | Workspace folders | `<work state folder>/projects` (`WORK_VERSION_AREA`) | Server |
 | git repositories for `/work-git/` | `<work state folder>/project-git/<hash>.git` | Server |
+| Uploads in progress | `<record folder>/uploads.pending/*.part` | Server |
 | Attachments | `<record folder>/uploads/<YYYYMMDD>/` | Server |
 | Daily digests | `<record folder>/digests/<date>.md` | Server |
 | Working folder for helper runs | `<record folder>/helper/` | Server |
@@ -492,7 +495,8 @@ API groups (not a complete list).
 | Cluster | `/api/cluster/status`, `/api/cluster/dispatch`, `/api/cluster/fanout`, `/api/cluster/dispatch-agent`, and for workers `register`, `heartbeat`, `poll`, `stream`, `approval`, `complete`, `unregister` | [cluster.md](cluster.md) |
 | Access | `/api/login`, `/api/logout`, `/api/auth/*`, `/api/token/rotate` | [security.md](security.md) |
 | Snapshots | `/api/snapshot`, `/api/snapshots`, `/api/restore`, `/api/gitinit` | The old pre-turn git snapshots and reverting |
-| Operations | `/api/reload`, `/api/restart`, `/api/upload` | Apply live updates and check status, restart the server, upload attachments. [operations.md](operations.md) |
+| Attachments | `/api/upload/start`, `/api/upload/chunk`, `/api/upload/list`, `/api/upload/cancel` | Start, write a piece, stage a file list, or cancel. Older windows use `/api/upload`. |
+| Operations | `/api/reload`, `/api/restart` | Apply live updates and check status, restart the server. [operations.md](operations.md) |
 
 The shape of a few lookup APIs:
 

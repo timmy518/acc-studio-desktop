@@ -1110,7 +1110,33 @@ function ultraOn(){return $('#ultraBtn').getAttribute('aria-pressed')==='true'}
 function ultraSet(on){const b=$('#ultraBtn');b.setAttribute('aria-pressed',on?'true':'false');b.classList.toggle('on',!!on)}
 ultraSet(lsGet('agentchat.ultracode')==='1');$('#ultraBtn').addEventListener('click',()=>{ultraSet(!ultraOn());lsSet('agentchat.ultracode',ultraOn()?'1':'0')});
 $('#agClaude').onclick=()=>pickAgent('claude');$('#agCodex').onclick=()=>pickAgent('codex');$('#agAgy').onclick=()=>pickAgent('antigravity');$('#agBoth').onclick=()=>setAgent(state.agent==='both'?multiList()[0]:'both');
-async function postSend(body){const r=await fetch('/api/send',{method:'POST',headers:{'Content-Type':'application/json','X-Agent-Chat':'1'},body:JSON.stringify(body)});if(r.status===401){location.href='/login';return{error:T('로그인이 필요합니다')}}const t=await r.text();try{return t?JSON.parse(t):{error:T('서버 응답이 비었습니다 (HTTP {0} · 재시작 중일 수 있으니 잠시 뒤 다시 시도하세요)', r.status)}}catch(e){return{error:T('서버 응답 오류 (HTTP {0}', r.status)+'): '+t.slice(0,120)}}}
+async function postSend(body){
+  async function post(url,data){
+    const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-Agent-Chat':'1'},body:JSON.stringify(data)});
+    if(r.status===401){location.href='/login';return{error:T('로그인이 필요합니다')}}
+    const t=await r.text();
+    try{return t?JSON.parse(t):{error:T('서버 응답이 비었습니다 (HTTP {0} · 재시작 중일 수 있으니 잠시 뒤 다시 시도하세요)',r.status)}}
+    catch(e){return{error:T('서버 응답 오류 (HTTP {0}',r.status)+'): '+t.slice(0,120)}}
+  }
+  const files=body.attachments,step=256;
+  if(!files?.length||(files.length<=step&&JSON.stringify(body).length<900000))return post('/api/send',body);
+  // Send large lists independently of the prompt. A partial list never starts a job.
+  let listId;
+  try{
+    for(let offset=0;offset<files.length;offset+=step){
+      const part=files.slice(offset,offset+step);
+      const r=await post('/api/upload/list',{listId,offset,files:part});
+      if(r.error)return r;
+      if(!r.listId||(listId&&listId!==r.listId)||r.next!==offset+part.length)return{error:T('첨부 목록을 확인하지 못했습니다. 다시 보내세요.')};
+      listId=r.listId;
+    }
+    const result=await post('/api/send',{...body,attachments:undefined,fileList:{listId,count:files.length}});
+    if(!result.error)listId=null;
+    return result;
+  }finally{
+    if(listId)post('/api/upload/cancel',{uploadId:listId}).catch(()=>{});
+  }
+}
 function agentBody(a,text){const useResume=state.fresh?false:$('#resume').checked;const b={agent:a,text,cwd:$('#folder').value.trim(),mode:$('#mode').value,resume:useResume,attachments:state.attachments.map(x=>({path:x.path,name:x.name,type:x.type}))};if(a==='claude')b.ultracode=ultraOn();if(state.agent==='both'){b.model=lsGet('agentchat.model.'+a);b.effort=lsGet('agentchat.effort.'+a);if(a==='codex'&&b.effort&&!codexEfforts(b.model||dfOf(a).model).includes(b.effort))b.effort=''}else if(a==='antigravity'){b.model=agySlug($('#model').value,$('#effort').value,lsGet('agentchat.model.antigravity'));b.effort=''}else{b.model=$('#model').value;b.effort=$('#effort').value}if(state.sel&&useResume)b.sessionId=state.sel.root;if(!state.sel&&projState.newProj)b.project=projState.newProj;if(state.agent!=='both')leadMode.applyTo(b);return b}
 async function reviewByOther(e,to){
   const target=to||reviewTargetOf(e.agent);
@@ -1149,6 +1175,7 @@ function updateGoBtn(){
   const b=$('#go');if(!b)return;
   b.disabled=!!state.sending||!composerRouteReady();
   const target=$('#sendTarget');if(target){const warn=!composerRouteReady();target.style.color=warn?'var(--warn)':'';target.textContent=!routeViewReady()?T('전송 대상 확인 중'):(state.kept&&state.kept.sel&&!state.convsReady)?T('이전 선택 대화 복원 중…'):state.sel?(T('보낼 대화: {0}', (state.sel.name||state.sel.title||state.sel.root))+($('#resume').checked?'':T(' · 새 세션'))):state.fresh?T('보낼 대화: 새 대화'):T('⚠ 대화 미선택 (전체 보기) — 왼쪽 목록에서 보낼 대화를 선택하거나 「＋ 새 대화」를 눌러 주세요')}
+  if(draftUploads().length){b.disabled=true;b.classList.remove('preempt');b.textContent=T('업로드 중');b.title=T('첨부 파일이 모두 올라가면 보낼 수 있습니다');return}
   const hasText=!!$('#text').value.trim();
   const waiting=waitingForView();
   const mode=!hasText&&waiting.some(job=>job.reason==='lane');
@@ -1214,12 +1241,13 @@ async function send(forceInterrupt){
       }
     }
     histPush(text);
+    const sentPaths=new Set(attachments.map(a=>a.path));
     if(stillHere()){
       if($('#text').value.trim()===text){$('#text').value='';fitText();draftSave()}
-      state.attachments=state.attachments.filter(a=>!attachments.some(sent=>sent.path===a.path));renderChips();draftSave();
+      state.attachments=state.attachments.filter(a=>!sentPaths.has(a.path));renderChips();draftSave();
     }else{
       const key=draftTargetKey(draftOwner);if(lsGet(key).trim()===text)try{localStorage.removeItem(key)}catch(e){}
-      draftAttachmentsSave(key,draftAttachments(key).filter(a=>!attachments.some(sent=>sent.path===a.path)));
+      draftAttachmentsSave(key,draftAttachments(key).filter(a=>!sentPaths.has(a.path)));
     }
     if(preemptErr)toast(preemptErr,'err');
     else if(preemptedAny)toast(T('이전 작업을 중단하고 새 요청을 바로 시작합니다'));
@@ -2063,16 +2091,112 @@ function onDebate(type,d){
 }
 // ---- attachments: pick, paste or drop files; they are uploaded to the NAS uploads folder and handed to the model by path ----
 state.attachments=[];
-function renderChips(){const box=$('#chips');box.innerHTML='';if(!state.attachments.length){box.style.display='none';return}box.style.display='flex';
-  for(const a of state.attachments){const c=document.createElement('span');c.className='sm';c.style.cssText='display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);padding:2px 8px;font-size:12px;background:var(--panel2)';
-    c.innerHTML=(a.preview?'<img src="'+a.preview+'" style="height:22px">':'❐')+' <span>'+esc(a.name)+'</span> <span style="color:var(--muted)">'+T('{0}KB</span> <button class="sm" title="제거">✕</button>', (a.size/1024).toFixed(0));
-    c.querySelector('button').onclick=()=>{state.attachments=state.attachments.filter(x=>x!==a);renderChips();draftSave()};box.appendChild(c)}}
-function uploadFile(file,key=draftUploadTarget()){return new Promise(resolve=>{if(file.size>25*1024*1024){alert(T('{0}: 25MB를 넘습니다', file.name));return resolve()}const fr=new FileReader();fr.onload=async()=>{const b64=String(fr.result).split(',')[1]||'';try{const r=await fetch('/api/upload',{method:'POST',headers:{'Content-Type':'application/json','X-Agent-Chat':'1'},body:JSON.stringify({name:file.name||('clipboard.'+(file.type.split('/')[1]||'bin')),type:file.type,data:b64})});const j=await r.json();if(j.error){alert(j.error);return resolve()}appendUploadedAttachment(key,{...j,preview:/^image\//.test(file.type)?URL.createObjectURL(file):null})}catch(e){alert(T('업로드 실패: {0}', e.message))}resolve()};fr.readAsDataURL(file)})}
+state.uploads=[];
+function draftUploads(){return (state.uploads||[]).filter(u=>draftTargetKey(u.key)===draftKey())}
+function attachmentSize(n){
+  if(!Number.isFinite(n))return '';
+  const units=['B','KiB','MiB','GiB','TiB','PiB'];
+  let i=0;
+  while(n>=1024&&i<units.length-1){n/=1024;i++}
+  return Number(n.toFixed(i&&n<100?1:0))+' '+units[i];
+}
+function fileChip(name,size,preview,title,remove){
+  const c=document.createElement('span');
+  c.className='fileChip';
+  if(preview){const img=document.createElement('img');img.src=preview;img.alt='';c.appendChild(img)}
+  else c.append('❐');
+  const label=document.createElement('span'),info=document.createElement('span'),button=document.createElement('button');
+  label.className='fileChipName';label.title=label.textContent=name;
+  info.className='fileChipSize';info.textContent=attachmentSize(size);
+  button.type='button';button.className='sm';button.title=title;button.textContent='✕';
+  button.setAttribute('aria-label',title+' · '+name);button.onclick=remove;
+  c.append(label,info,button);
+  return c;
+}
+function attachmentChip(a){
+  return fileChip(a.name,a.size,a.preview,T('제거'),()=>{
+    state.attachments=state.attachments.filter(x=>x!==a);
+    if(a.preview)URL.revokeObjectURL(a.preview);
+    renderChips();draftSave();
+  });
+}
+function renderChips(){
+  const box=$('#chips'),pending=draftUploads();
+  box.replaceChildren();
+  box.style.display=state.attachments.length||pending.length?'flex':'none';
+  for(const a of state.attachments)box.appendChild(attachmentChip(a));
+  for(const u of pending){
+    u.chip=fileChip(u.name,u.file.size,null,T('업로드 취소'),()=>cancelFile(u));
+    u.label=document.createElement('span');u.label.className='fileProgress';
+    u.label.textContent=u.status;u.chip.insertBefore(u.label,u.chip.lastChild);
+    box.appendChild(u.chip);
+  }
+  updateGoBtn();
+}
+function cancelFile(u){
+  u.controller.abort();
+  state.uploads=state.uploads.filter(v=>v!==u);
+  renderChips();
+}
+async function uploadFile(u){
+  const {file,name,key,controller:{signal}}=u;
+  if(signal.aborted)return;
+  let uploadId;
+  const post=async(route,body,headers={},options={})=>{
+    const r=await fetch('/api/upload/'+route,{method:'POST',headers:{'Content-Type':'application/json','X-Agent-Chat':'1',...headers},body,...options});
+    const result=await r.json();
+    if(!r.ok||result.error)throw new Error(result.error||'HTTP '+r.status);
+    return result;
+  };
+  function progress(percent){
+    u.status=T('업로드 중 {0}%',percent);
+    if(u.label)u.label.textContent=u.status;
+  }
+  try{
+    progress(0);
+    const ticket=await post('start',JSON.stringify({name,type:file.type,size:file.size}));
+    uploadId=ticket.uploadId;
+    if(!uploadId||!Number.isSafeInteger(ticket.chunkSize)||ticket.chunkSize<=0)throw new Error(T('서버의 업로드 응답을 확인할 수 없습니다'));
+    let offset=0;
+    while(!signal.aborted){
+      const end=Math.min(file.size,offset+ticket.chunkSize);
+      const result=await post('chunk',file.slice(offset,end),{
+        'Content-Type':'application/octet-stream','X-Upload-Id':uploadId,'X-Upload-Offset':String(offset)
+      },{signal});
+      if(signal.aborted)return;
+      if(end===file.size){
+        if(!result.path||result.size!==file.size)throw new Error(T('서버의 업로드 응답을 확인할 수 없습니다'));
+        uploadId=null;
+        appendUploadedAttachment(key,{...result,preview:/^image\//.test(file.type)?URL.createObjectURL(file):null},u.chip);
+        return;
+      }
+      if(result.next!==end)throw new Error(T('서버의 업로드 응답을 확인할 수 없습니다'));
+      offset=end;
+      progress(Math.floor(offset/file.size*100));
+    }
+  }catch(e){
+    if(!signal.aborted)alert(T('업로드 실패: {0}',name+' · '+e.message));
+  }finally{
+    if(uploadId)post('cancel',JSON.stringify({uploadId}),{},{keepalive:true}).catch(()=>{});
+    state.uploads=state.uploads.filter(v=>v!==u);
+    if(u.chip?.isConnected)renderChips();else updateGoBtn();
+  }
+}
+async function uploadFiles(files){
+  if(!files.length)return;
+  const key=draftUploadTarget();
+  const batch=files.map(file=>({
+    file,key,name:file.name||('clipboard.'+(file.type.split('/')[1]||'bin')),
+    controller:new AbortController(),status:T('대기 중')
+  }));
+  state.uploads.push(...batch);renderChips();
+  for(const u of batch)await uploadFile(u);
+}
 $('#attach').onclick=()=>$('#fileIn').click();
-$('#fileIn').addEventListener('change',async ev=>{const key=draftUploadTarget();for(const f of Array.from(ev.target.files))await uploadFile(f,key);ev.target.value=''});
-$('#text').addEventListener('paste',async ev=>{const files=[...(ev.clipboardData&&ev.clipboardData.files||[])];if(files.length){ev.preventDefault();const key=draftUploadTarget();for(const f of files)await uploadFile(f,key)}});
+$('#fileIn').addEventListener('change',ev=>{const files=Array.from(ev.target.files);ev.target.value='';uploadFiles(files)});
+$('#text').addEventListener('paste',ev=>{const files=Array.from(ev.clipboardData?.files||[]);if(files.length){ev.preventDefault();uploadFiles(files)}});
 $('#composer').addEventListener('dragover',ev=>{ev.preventDefault()});
-$('#composer').addEventListener('drop',async ev=>{ev.preventDefault();const key=draftUploadTarget();for(const f of [...(ev.dataTransfer&&ev.dataTransfer.files||[])])await uploadFile(f,key)});
+$('#composer').addEventListener('drop',ev=>{ev.preventDefault();uploadFiles(Array.from(ev.dataTransfer?.files||[]))});
 // ---- voice input (browser speech recognition, Korean) ----
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 const voice={rec:null,on:false,base:''};
@@ -2284,9 +2408,14 @@ function draftSwap(prev,adopt){
 }
 function draftUploadTarget(){return state.fresh&&!state.sel&&state.freshJobs?state.freshJobs:draftKey()}
 function draftTargetKey(key){return typeof key==='string'?key:key.draftKey||'agentchat.draft._new'}
-function appendUploadedAttachment(key,a){
+function appendUploadedAttachment(key,a,pendingChip){
   key=draftTargetKey(key);
-  if(key===draftKey()){state.attachments.push(a);renderChips();draftSave()}
+  if(key===draftKey()){
+    state.attachments.push(a);
+    // Do not rebuild every other row and thumbnail after each file in a large batch.
+    if(pendingChip?.isConnected)pendingChip.replaceWith(attachmentChip(a));else renderChips();
+    draftSave();
+  }
   else{const saved=draftAttachments(key);saved.push(a);draftAttachmentsSave(key,saved)}
 }
 $('#text').addEventListener('input',()=>{draftSave();updateGoBtn()});

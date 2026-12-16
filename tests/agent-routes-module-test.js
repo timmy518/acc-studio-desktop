@@ -151,9 +151,11 @@ test('an instruction reaches an active peer in the same conversation, skipping b
 test('a delegated job keeps the permission ceiling and its result reaches the sender once', async () => {
   const { call, jobs, me, other, seen } = fixture();
   assert.equal((await call('job', { id: other.id })).data.error, 'no such job');
-  const answer = await call('delegate', { agent: 'claude', instruction: 'read', permission: 'auto', wait: false });
+  const files = Array.from({ length: 15 }, () => __filename);
+  const answer = await call('delegate', { agent: 'claude', instruction: 'read', permission: 'auto', wait: false, files: [__dirname, ...files] });
   assert.equal(answer.data.queued, true);
   const child = jobs.get(answer.data.childJobId);
+  assert.deepEqual(child.attachments.map(a => a.path), files.map(f => f.replace(/\\/g, '/')));
   assert.equal(child.mode, 'safe');
   assert.equal(child.root, me.root);
   assert.equal(child.model, 'previous');

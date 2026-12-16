@@ -115,7 +115,7 @@ module.exports = {
   },
   'chat-composer-attach': {
     title: 'Composer · attached files',
-    desc: 'The composer with two files attached with ＋ (a picture and a CSV) and some text typed. Attachment chips (picture preview, name, size, ×) sit at the top of the composer.'
+    desc: 'The picture and CSV are attached. The 32 MiB file archive.bin is halfway through uploading. Click × next to its progress to cancel that upload.'
   },
   'chat-new': {
     title: 'New conversation',

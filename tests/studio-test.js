@@ -152,3 +152,29 @@ test('Windows file claims, archived dependencies, required tests and lossless JS
   assert.equal(merge('v.json',tree(1,1,',"a":5'),tree(2,1),tree(1,2)).ok,false);
   await new Promise(resolve=>setImmediate(resolve));
 }));
+
+test('work history captures a large attachment by blocks and can recover its exact bytes', t => fixture(async ({ tmp, v, folder }) => {
+  const objects = require('../src/studio/core/studio-objects');
+  const name = 'payload.bin', file = path.join(tmp, name), expected = crypto.createHash('sha256');
+  for (let i = 0; i <= 26; i++) {
+    const part = Buffer.alloc(i === 26 ? 7 : 1024 * 1024, i);
+    expected.update(part);
+    fs.appendFileSync(file, part);
+  }
+  const read = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (target, ...args) => {
+    if (typeof target === 'string') assert.notEqual(path.resolve(target), file, 'whole attachment read');
+    return read(target, ...args);
+  });
+  const job = { id: 'attachment', cwd: folder, text: 'inspect', agent: 'codex',
+    attachments: [{ name, path: file, type: 'application/octet-stream' }] };
+  const id = v.begin(job, {}, {}, job.text);
+  v.finish(id, job, { ok: true, answer: 'recorded' });
+  const [item] = v.record(id).initial.attachments;
+  assert.equal(item.bytes, 26 * 1024 * 1024 + 7);
+  assert.equal(item.sha256, expected.digest('hex'));
+  fs.unlinkSync(file);
+  const actual = crypto.createHash('sha256');
+  for (const block of objects.blocks(v.db, item.sha256)) actual.update(block);
+  assert.equal(actual.digest('hex'), item.sha256);
+}));

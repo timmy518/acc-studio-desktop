@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/operations.md)
 
-> As of 2026-12-15 · v1.9.5
+> As of 2026-12-16 · v1.9.6
 
 This document covers how to keep the server running, when to use **Apply live** and **Restart server**, how the Claude CLI auto-update and the limit numbers are read, billing cautions, where to look at logs, a troubleshooting table, and how to run the tests. The repository has no autostart tool, so it describes the author's setup in general terms.
 
@@ -334,6 +334,12 @@ Reference rates live in `apiRates`, `longAstraRates` and `claudeRates` in `src/s
 | Attachments | `<data>\handoff\uploads\<date>\` |
 
 When the server starts, it prints the actual paths to the console (the record file, the three CLI executables, the default folder). While it runs, you can also see them in `log`, `bins` and `defaultCwd` of `GET http://127.0.0.1:<port>/api/meta`.
+
+## Uploading large files
+
+After updating the server, click **⟳ Refresh** in any open window. Older windows use `/api/upload` and send the entire file in one JSON request, which can be rejected for large files. The updated composer sends up to 1 MiB per request and imposes no limit on file size or count. For remote connections, check that any proxy accepts each request.
+
+The server stages transfers in `handoff/uploads.pending`. Only complete files move to `handoff/uploads`. The server removes a partial file on cancellation or after ten minutes waiting for the next piece. If refreshing or losing the connection interrupts a transfer, select the file again. Allow space for the original and for copies in work history. Each model still has its own input limits and supported formats.
 
 ## Finding out why a turn failed
 

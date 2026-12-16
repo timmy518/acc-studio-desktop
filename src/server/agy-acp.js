@@ -146,12 +146,19 @@ function createAgyAcp({
       job.modelSeen = job.model || (s.models && s.models.currentModelId) || '';
       if (job.modelSeen) broadcast('job.note', { jobId: job.id, note: T`모델: ${job.modelSeen}` });
       if (agyCreditsOn()) broadcast('job.note', { jobId: job.id, note: T('주의: 「AI 크레딧 사용」이 켜진 채로 실행합니다(AGY_ALLOW_CREDITS=1). 구독 한도를 넘기면 유료 크레딧이 쓰일 수 있습니다.') });
-      const images = []; // pictures go in as part of the prompt (their paths are in the text as well)
+      // Keep the former worst-case inline payload bounded. All files, including
+      // images that do not fit in the ACP message, are still in the prompt by path.
+      const images = [];
+      let inlineBytes = 80e6;
       for (const a of job.attachments || []) {
         if (!IMAGE_TYPES.test(a.type || '')) continue;
         try {
+          const limit = Math.min(8e6, inlineBytes);
+          if (fs.statSync(a.path).size > limit) continue;
           const b = fs.readFileSync(a.path);
-          if (b.length <= 8e6) images.push({ type: 'image', mimeType: a.type, data: b.toString('base64') });
+          if (b.length > limit) continue;
+          inlineBytes -= b.length;
+          images.push({ type: 'image', mimeType: a.type, data: b.toString('base64') });
         } catch (e) { /* unreadable: the model can still open the path */ }
       }
       if (job.stopped || job.timedOut) throw new Error(T('보내기 전에 중단됨')); // stopped while the session was being set up: the turn must not be submitted

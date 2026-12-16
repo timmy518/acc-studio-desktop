@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/settings.md)
 
-> As of 2026-12-15 · v1.9.0
+> As of 2026-12-16 · v1.9.6
 
 This document collects every setting you can change on screen, grouped by where you change it. For each item it gives what it does, the default, the values you can choose, when the change takes effect, where it is saved, and whether you can hand it to an agent. Values that are not on screen and can only be changed through environment variables or files are in [settings-env.md](settings-env.md).
 
@@ -199,7 +199,7 @@ The choices around the input box at the bottom of the screen apply only to that 
 | ⌂ working folder | The folder the model works in (absolute path) | The selected conversation's folder, or the server's default folder | An existing folder | Not saved | No |
 | Continue | On continues the previous session; off starts a new CLI session | On | On, off | Not saved | No |
 | project ▾ (only for a new conversation) | Which project to assign the new conversation to | By folder | By folder, a registered project | Not saved | No |
-| ＋ Attach | Attaches files and images to the request. Pasting and drag and drop work too | None | Up to 10 at a time, up to 25 MB per file | Until the tab is closed | No |
+| ＋ Attach | Attaches files and images to the request. Pasting and drag and drop work too | None | No file size or count limit | Until the tab is closed | No |
 
 - What the four **Permission** levels allow for each model is explained in [permissions.md](permissions.md).
 - At a width of 641 px or more, the area above the input box is always two rows, whichever model you pick. The first row has the model tabs (Claude · GPT (Codex) · Antigravity · Multiple models) and the permission and **Options ▾**; the second is the model row (model, effort and ↯ **Ultracode**, or the buttons of Multiple models). **Options ▾** holds **Snapshots** and **Debate mode**.
@@ -622,7 +622,7 @@ Of the values hard-coded as constants that cannot be changed on screen or throug
 | Debate back-and-forth | Up to 5 times | |
 | Team members | 2–6 conversations | |
 | Time for grouping answers from multiple models | 120 seconds | Answers sent with the same request and folder within 120 seconds are grouped |
-| Attachments | 10 at a time, 25 MB per file | The browser blocks 25 MB before uploading |
+| Attachments | No file size or count limit | Each file uploads in 1 MiB pieces and needs space on the server |
 | Input history | Last 30 | Previous inputs recalled with the ↑ key |
 
 **Waiting times**

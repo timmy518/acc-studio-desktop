@@ -86,14 +86,14 @@ test('uploads keep only regular files inside the upload directory and preserve t
   assert.equal((await call('upload')).code, 413);
 });
 
-test('attachment-only sends keep the first ten valid files in order', async () => {
+test('attachment-only sends keep all valid files in order', async () => {
   const { call, jobs } = fixture();
-  const paths = Array.from({ length: 12 }, (_, i) => ({ path: 'file-' + i }));
+  const paths = Array.from({ length: 137 }, (_, i) => ({ path: 'file-' + i }));
   const result = await call('send', { attachments: [{}, ...paths] });
   const job = jobs.get(result.data.jobId);
-  assert.deepEqual(job.attachments, paths.slice(0, 10));
+  assert.deepEqual(job.attachments, paths);
   assert.match(job.text, /file-9/);
-  assert.doesNotMatch(job.text, /file-10/);
+  assert.deepEqual(job.text.match(/file-\d+/g), paths.map(a => a.path));
   assert.equal((await call('send', { attachments: [{}] })).code, 400);
 });
 
@@ -203,4 +203,144 @@ test('a native Claude fork needs a latest session and no cut point', async () =>
     assert.equal(job.forkFrom, 'root');
     assert.deepEqual([...job.members], ['root', 'child', 'alias']);
   }
+});
+
+function transferFixture(t, idleMs) {
+  const { Readable } = require('node:stream');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'acc-pieces-'));
+  const dir = path.join(base, 'uploads'), transfers = new Map();
+  const { deps, call } = fixture();
+  let holds = 0;
+  const make = () => {
+    deps.uploads = createUploads(dir, {
+      transfers, idleMs,
+      holdWork() { holds++; return () => { holds--; }; },
+    });
+    return deps.uploads;
+  };
+  make();
+  t.after(async () => {
+    for (const id of transfers.keys()) await deps.uploads.cancelUpload(id);
+    assert.equal(holds, 0);
+    assert.equal(path.dirname(base), path.resolve(os.tmpdir()));
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+  const start = async size => (await call('upload/start', { name: 'a/한글.bin', type: 'application/octet-stream', size })).data;
+  const piece = (id, offset, blocks) => {
+    const req = Object.assign(Readable.from(blocks), {
+      method: 'POST', headers: { 'x-upload-id': id, 'x-upload-offset': String(offset) },
+    });
+    const url = new URL('/api/upload/chunk', 'http://test');
+    return createJobRoutes(deps).match(req, url)(req, {}, url);
+  };
+  return { dir, call, start, piece, make, transfers, holds: () => holds };
+}
+
+test('binary uploads survive a generation change, keep same-name files separate and publish only on completion', async t => {
+  const { dir, start, piece, make, holds, transfers } = transferFixture(t);
+  const size = 32 * 1024 * 1024 + 7;
+  const { uploadId: id, chunkSize } = await start(size);
+  assert(chunkSize > 0 && chunkSize < size);
+  const expected = require('node:crypto').createHash('sha256');
+  let uploads, saved;
+  for (let offset = 0; offset < size; offset += chunkSize) {
+    const bytes = Buffer.alloc(Math.min(chunkSize, size - offset), offset / chunkSize);
+    expected.update(bytes);
+    const result = await piece(id, offset, [bytes.subarray(0, 3), bytes.subarray(3)]);
+    assert.equal(result.code, 200);
+    if (offset + bytes.length < size) {
+      assert.deepEqual(result.data, { next: offset + bytes.length });
+      assert.equal(holds(), 1);
+      assert(!fs.existsSync(dir));
+      if (offset === 0) {
+        uploads = make();
+        assert.equal(uploads.validAttachment({ path: transfers.get(id).temp }), null);
+        assert.equal((await piece(id, 0, [bytes])).code, 409);
+      }
+    } else saved = result.data;
+  }
+  assert.equal(holds(), 0);
+  assert.equal(saved.size, size);
+  assert.equal(saved.name, 'a_한글.bin');
+  assert.equal(uploads.validAttachment(saved).path, saved.path);
+  const actual = require('node:crypto').createHash('sha256');
+  for await (const b of fs.createReadStream(saved.path)) actual.update(b);
+  assert.equal(actual.digest('hex'), expected.digest('hex'));
+  const empty = await start(0);
+  const other = (await piece(empty.uploadId, 0, [])).data;
+  assert.equal(fs.statSync(other.path).size, 0);
+  assert.notEqual(other.path, saved.path);
+  assert.equal((await piece(id, 0, [])).code, 409);
+  assert.deepEqual(fs.readdirSync(dir + '.pending'), []);
+});
+
+test('an invalid offset, malformed piece, cancellation or interrupted request never publishes partial bytes', async t => {
+  const { dir, call, start, piece, holds } = transferFixture(t);
+  for (const size of [-1, 1.1, '256', null, 1e20]) assert.equal((await call('upload/start', { size })).code, 400);
+  for (const n of [0, 1, 3]) {
+    const { uploadId: id } = await start(2);
+    assert.equal((await piece(id, 0, [Buffer.alloc(n)])).code, 409);
+    assert.equal(holds(), 0);
+  }
+  for (const action of ['cancel', 'short', 'error']) {
+    const { uploadId: id, chunkSize } = await start(5 * 1024 ** 3);
+    assert.equal((await piece(id, -1, [])).code, 409);
+    assert.equal((await piece(id, 0, [Buffer.alloc(chunkSize)])).code, 200);
+    if (action === 'cancel') assert.equal((await call('upload/cancel', { uploadId: id })).code, 200);
+    if (action === 'short') assert.equal((await piece(id, chunkSize, [Buffer.alloc(1)])).code, 409);
+    if (action === 'error') await piece(id, chunkSize, (async function* () { yield Buffer.alloc(2); throw Error('interrupted'); })());
+    assert.equal(holds(), 0);
+    assert.deepEqual(fs.readdirSync(dir + '.pending'), []);
+    assert(!fs.existsSync(dir));
+  }
+});
+
+test('simultaneous writes cannot claim one offset and an abandoned piece expires', async t => {
+  const { dir, piece, start, holds } = transferFixture(t, 100);
+  const { uploadId: id, chunkSize } = await start(7 * 1024 ** 2);
+  const a = piece(id, 0, [Buffer.alloc(chunkSize)]);
+  assert.equal((await piece(id, 0, [Buffer.alloc(chunkSize)])).code, 409);
+  assert.equal((await a).code, 200);
+  for (let i = 0; i < 100 && holds(); i++) await new Promise(r => setTimeout(r, 20));
+  assert.equal(holds(), 0);
+  assert.equal((await piece(id, chunkSize, [Buffer.alloc(chunkSize)])).code, 409);
+  assert(!fs.existsSync(dir));
+  assert.deepEqual(fs.readdirSync(dir + '.pending'), []);
+});
+
+test('lists larger than the JSON request limit arrive in full, in order and only once', async t => {
+  const { deps, call, jobs } = fixture();
+  const transfers = new Map();
+  const real = createUploads(os.tmpdir(), { transfers });
+  const records = Array.from({ length: 5013 }, (_, i) => ({ path: 'item-' + i + '-' + 'x'.repeat(196), name: i + '.txt', type: 'text/plain' }));
+  assert(JSON.stringify(records).length > 1e6);
+  deps.uploads = { ...real, validAttachment: f => f };
+  t.after(async () => { for (const id of transfers.keys()) await real.cancelUpload(id); });
+  let listId;
+  for (let offset = 0; offset < records.length; offset += 256) {
+    const files = records.slice(offset, offset + 256);
+    const r = await call('upload/list', { listId, offset, files });
+    assert.equal(r.code, 200);
+    listId ||= r.data.listId;
+    assert.deepEqual(r.data, { listId, next: offset + files.length });
+    if (!offset) {
+      assert.equal((await call('upload/list', { listId, offset, files })).code, 409);
+      assert.equal((await call('send', { fileList: { listId, count: records.length } })).code, 409);
+      assert.equal(jobs.size, 0);
+      deps.uploads = { ...createUploads(os.tmpdir(), { transfers }), validAttachment: f => f };
+    }
+  }
+  const fileList = { listId, count: records.length };
+  const sent = await call('send', { text: 'all', fileList });
+  assert.equal(sent.code, 200);
+  assert.deepEqual(jobs.get(sent.data.jobId).attachments, records);
+  assert.equal(transfers.size, 0);
+  assert.equal((await call('send', { text: 'retry', fileList })).code, 409);
+  assert.equal(jobs.size, 1);
+  assert.equal((await call('upload/list', { files: [{}], offset: 0 })).code, 409);
+  const other = await call('upload/list', { files: records.slice(0, 2), offset: 0 });
+  await call('upload/cancel', { uploadId: other.data.listId });
+  assert.equal(transfers.size, 0);
+  assert.equal((await call('send', { fileList: { listId: other.data.listId, count: 2 } })).code, 409);
+  assert.equal(jobs.size, 1);
 });

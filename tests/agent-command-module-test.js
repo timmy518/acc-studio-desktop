@@ -150,3 +150,15 @@ test('Antigravity print preserves per-run credit and write restrictions, resume 
     else process.env.AGY_ALLOW_CREDITS = before;
   }
 });
+
+test('a very long image list leaves room for the Codex launcher and keeps every path for stdin', () => {
+  const { buildCommand } = commands();
+  const attachments = Array.from({ length: 420 }, (_, i) => ({ type: 'image/png', path: 'folder with spaces/' + 'a'.repeat(80) + i + '.png' }));
+  const job = { agent: 'codex', cwd: 'work', attachments, text: attachments.map(a => a.path).join('\n') };
+  const { args } = buildCommand(job);
+  assert(args.includes(attachments[12].path));
+  assert(args.join(' ').length < 30000);
+  assert.equal(job.attachments.length, 420);
+  assert(job.text.endsWith(attachments.at(-1).path));
+  assert.deepEqual(args.slice(-3), ['-C', 'work', '-']);
+});

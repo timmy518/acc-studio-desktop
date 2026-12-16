@@ -74,15 +74,19 @@ Switching the desktop language keeps the ports and checkbox choices on screen. I
 
 The build includes Node.js 24, jj, Dolt and node-pty for Windows. The dedicated server can open a terminal in the side pane without extra setup. Connections to existing servers use their terminal providers. Browser tabs require Chrome or Chromium. WebView2 hosts the app window separately from the browser in the side pane.
 
+### File attachments
+
+Desktop 0.3.6 adds [attachments without size or count limits](features.md#27-attachments) in standalone mode. When using an existing or remote server, update the server on its host PC to 1.9.6 or later, then click **⟳ Refresh** in the desktop window. Files are stored on the connected server.
+
 ### Usage dates and connection status
 
-Open **Tools ▾ → Usage**, choose both dates and click **Apply**. The connected server calculates the [selected period](features.md#102-usage-panel). Standalone uses server 1.9.5 bundled with Desktop 0.3.5. For an existing local or remote server, update that server on its host PC. Server 1.9.5 also [keeps usage for Codex helper threads](operations.md#usage-retention). Switching servers leaves each history on its own server.
+Open **Tools ▾ → Usage**, choose both dates and click **Apply**. The connected server calculates the [selected period](features.md#102-usage-panel). Standalone uses server 1.9.6 bundled with Desktop 0.3.6. For an existing local or remote server, update that server on its host PC. Server 1.9.5 also [keeps usage for Codex helper threads](operations.md#usage-retention). Switching servers leaves each history on its own server.
 
 The desktop app now recognizes local server versions with build metadata such as `+local.2`. This fixes an incorrect “Reconnecting…” status while the server is reachable.
 
 ### Use the Chrome extension
 
-Starting with 0.3.0, the setup EXE, MSI and ZIP include **ACC Studio for Chrome**. Load `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension` in Chrome once, or use the folder beside `ACC Studio.exe` in the ZIP. If you already use the web edition’s extension, keep that copy. Standalone in Desktop 0.3.5 includes server 1.9.5 with [GPT-6.3 Astra cost estimates](operations.md#cost-estimates-in-the-usage-tab). Update existing servers to 1.9.0 or later. For remote connections, pair in a local window on the server PC and approve in Chrome there. [Connection steps](side-pane.md#connect-a-chrome-tab)
+Starting with 0.3.0, the setup EXE, MSI and ZIP include **ACC Studio for Chrome**. Load `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension` in Chrome once, or use the folder beside `ACC Studio.exe` in the ZIP. If you already use the web edition’s extension, keep that copy. Standalone in Desktop 0.3.6 includes server 1.9.6 with [GPT-6.3 Astra cost estimates](operations.md#cost-estimates-in-the-usage-tab). Update existing servers to 1.9.0 or later. For remote connections, pair in a local window on the server PC and approve in Chrome there. [Connection steps](side-pane.md#connect-a-chrome-tab)
 
 Install the CLIs you want on the **server PC** and sign in using your subscriptions. Choose **＋ New conversation**, select a model and send your first message. See [setup](../../README.md) and [lead mode](lead-mode.md).
 
