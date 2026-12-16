@@ -68,6 +68,8 @@ async function testMcpSchema() {
   ok(JSON.stringify(propKeys('list_conversations')) === JSON.stringify(['query', 'limit']), 'list_conversations schema keys preserved');
   ok(JSON.stringify(propKeys('send_to_conversation')) === JSON.stringify(['conversation', 'message', 'as_user_instruction', 'include_recent_turns', 'wait', 'timeout_sec', 'agent']), 'send_to_conversation schema keys preserved');
   ok(JSON.stringify(propKeys('delegate')) === JSON.stringify(['agent', 'instruction', 'skill', 'permission', 'files', 'model', 'effort', 'wait', 'timeout_sec']), 'delegate schema keys preserved');
+  const files = byName.delegate.inputSchema.properties.files;
+  ok(files.type === 'array' && !('maxItems' in files) && files.description.includes('개수 제한 없음'), 'delegate offers the full attachment list without a file count cap');
   ok(JSON.stringify(byName.delegate.inputSchema.properties.permission.enum) === JSON.stringify(['readonly', 'safe', 'auto']), 'delegate permission enum preserved');
   ok(JSON.stringify(byName.delegate.inputSchema.properties.agent.enum) === JSON.stringify(['claude', 'codex', 'antigravity']), 'delegate agent enum preserved');
   ok(JSON.stringify(byName.delegate.inputSchema.required) === JSON.stringify(['agent', 'instruction']), 'delegate required fields preserved');

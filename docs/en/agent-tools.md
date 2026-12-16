@@ -187,7 +187,7 @@ Hands a subtask to another company's model. A turn of that model runs within the
 | `instruction` | The work to hand over (purpose, input, result format) | Required |
 | `skill` | Name of a skill or tool for it to use (up to 80 characters) | None |
 | `permission` | `readonly`, `safe`, `auto` | `readonly` |
-| `files` | Absolute paths of files to attach, including images. All existing files are passed on in order, with no count limit. | None |
+| `files` | Absolute paths of files to attach, including images. All existing files are passed on in order, with no count limit. Relative paths and folders are skipped. | None |
 | `model` | Specific model | The value that model last used in the conversation; if none, the ⚙ default |
 | `effort` | Effort | Same as above |
 | `wait` | Whether to wait until it finishes | `true` |

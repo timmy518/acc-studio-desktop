@@ -14,7 +14,7 @@ function section(from, to) {
 }
 
 const controls = {
-  go: { disabled: false, classList: { toggle() {} } },
+  go: { disabled: false, classList: { toggle() {}, remove() {} } },
   text: { value: '', focus() {}, addEventListener(event, fn) { this[event] = fn; } },
   toasts: { children: [], appendChild(el) { this.children.push(el); } },
 };
@@ -31,12 +31,13 @@ const ui = vm.createContext({
   state,
   $: selector => controls[selector.slice(1)],
   composerRouteReady: () => true, draftUploadTarget: () => state.sel.root, draftTargetKey: x => x,
-  draftAttachments: () => [], draftAttachmentsSave() {}, lsGet: () => '',
+  draftKey: () => state.sel?.root || '_new', draftAttachments: () => [], draftAttachmentsSave() {}, lsGet: () => '',
   multiList: () => ['codex', 'claude'],
   document: { querySelector: () => null, createElement: () => ({}) },
   setTimeout() {}, draftSave() {}, fitText() {}, histPush() {}, renderChips() {},
   alert(message) { throw Error(message); },
 });
+vm.runInContext(section('function draftUploads()', 'function attachmentSize('), ui);
 vm.runInContext(section('function jobInConversation(', "$('#stop').onclick="), ui);
 const toast = page.slice(page.indexOf('function toast('));
 vm.runInContext(toast.slice(0, toast.indexOf('\n', toast.indexOf('setTimeout('))), ui);
@@ -65,6 +66,18 @@ async function run() {
     assert.deepEqual(JSON.parse(options.body).jobIds, ['latest']);
     return { json: () => reply.promise };
   };
+  state.uploads = [{ key: 'fork' }, { key: 'other' }];
+  ui.updateGoBtn();
+  assert.equal(controls.go.disabled, true);
+  assert.equal(controls.go.textContent, '업로드 중');
+  let blocked = false;
+  controls.text.keydown({ key: 'Enter', ctrlKey: true, preventDefault() { blocked = true; } });
+  assert.ok(blocked);
+  assert.equal(preempts, 0);
+  state.uploads.shift();
+  ui.updateGoBtn();
+  assert.equal(controls.go.disabled, false, 'uploads in another conversation leave this queue available');
+  state.uploads.length = 0;
   const first = ui.preemptJobs(['latest', 'latest']);
   await ui.preemptJobs(['latest']);
   assert.equal(preempts, 1);
