@@ -59,7 +59,17 @@ function commandPlan(input, catalog) {
   return { mode: 'manual', workers: input.workers.map((w, i) => ({ ...workerChoice(catalog, w), slot: i + 1 })) };
 }
 
-function leadPrompt(plan, catalog) {
+// Permission names from a model never authorize bypass. Only the user's
+// Antigravity turn can pass its selected Bypass mode to a writable Codex job.
+function delegatedMode(parent, agent, requested) {
+  const modes = ['readonly', 'safe', 'auto'];
+  if (!modes.includes(requested) || requested === 'readonly') return 'readonly';
+  if (parent.mode === 'bypass') return parent.agent === 'antigravity' && agent === 'codex' ? 'bypass' : requested;
+  const ceiling = modes.indexOf(parent.mode);
+  return ceiling < 0 ? 'readonly' : modes[Math.min(ceiling, modes.indexOf(requested))];
+}
+
+function leadPrompt(plan, catalog, codexBypass) {
   const manual = plan.mode === 'manual';
   const choices = JSON.stringify(manual ? plan.workers : catalog);
   return byLang(
@@ -67,12 +77,14 @@ function leadPrompt(plan, catalog) {
     (manual ? '사용자가 정한 아래 모든 slot에 각각 instruction을 부여하라. 같은 모델도 번호별로 서로 다른 작업자다. 모델과 강도를 바꾸지 마라. ' :
       '작업마다 적임 모델을 직접 선택하라. tasks의 항목마다 instruction, role, difficulty(simple/standard/complex), 선택 이유 reason, agent, model, effort를 지정하라. 단순 조회에는 낮은 강도, 구현에는 중간 강도, 복잡한 설계·검증에는 높은 강도를 우선하되 실제 난이도와 모델의 역량에 맞춰라. status(refresh=true)로 최신 목록과 새 강도를 확인하라. 목록이 바뀌면 다시 조회해 선택하라. 목록에 있는 값만 쓰고 강도가 없으면 생략하라. ') +
     '각 작업자는 새 세션에서 네가 준 지시만 본다. 목적·경로·검증 기준을 명시하고 공유 폴더에서 쓰는 파일이 겹치지 않게 하라. permission은 기본 readonly, 수정은 safe 또는 auto다. ' +
+    (codexBypass ? 'Codex 작업에 safe 또는 auto를 지정하면 사용자가 선택한 권한 무시가 적용된다. 조회 전용 작업은 readonly를 유지하라. ' : '') +
     '같은 모델도 여러 번 병렬로 쓸 수 있다. 독립 작업은 한 번의 run으로 병렬 실행하라. status로 확인하고 message로 지시하거나 stop으로 중단하라. wait=false 또는 시간 초과 시 wait로 결과를 모두 회수하라. 같은 세션에 재지시하려면 followup을 써라. ' +
     '오류를 확인하고 부족한 부분은 재배정하거나 직접 해결하라. 모든 결과를 검증·통합한 후에만 최종 답변하라. 사용자의 추가 지시와 중단을 존중하라. 다른 위임 수단은 쓰지 마라. 목록 ' + choices,
     '[Lead mode · this request only] The user chose you to lead. Break down the goal and dispatch work using the agentchat tool command_workers(op="run", tasks=[...]). You must use this tool. ' +
     (manual ? 'Give every listed slot an instruction. Repeated models are separate workers. Keep the assigned models and efforts. ' :
       'Choose the best fit for each task. Set instruction, role, difficulty (simple/standard/complex), reason for the choice, agent, model and effort in each task. Prefer low effort for lookups, medium for implementation and high for difficult design or verification. Adjust to complexity and capability. Use status with refresh=true to discover new models and efforts. If choices change, refresh and choose again. Use only listed options. Omit effort if none are listed. ') +
     'Each worker starts fresh with your instructions. Specify purpose, paths and acceptance criteria. Assign disjoint files for edits in the shared folder. Permission defaults to readonly. Request safe or auto for edits. ' +
+    (codexBypass ? 'Codex tasks requesting safe or auto inherit the user’s Bypass mode. Keep read-only tasks on readonly. ' : '') +
     'You can reuse a model in parallel. Dispatch independent tasks in a single run. Use status, message and stop to supervise. After wait=false or a timeout, collect all results with wait. Use followup for a new instruction in the same worker session. ' +
     'Check failures, reassign or resolve gaps and verify and integrate all results before the final answer. Respect user corrections and stops. Use only this tool for delegation. Choices ' + choices);
 }
@@ -149,7 +161,7 @@ function createCommand({
     requireValue(available.length, T('사용 가능한 하위 모델이 없습니다.'));
     for (const worker of job.command.workers || []) workerChoice(available, worker);
     if (job.command.mode === 'auto') rememberAliases(job, available);
-    job.commandPrompt = leadPrompt(job.command, available);
+    job.commandPrompt = leadPrompt(job.command, available, delegatedMode(job, 'codex', 'safe') === 'bypass');
     // State belongs to the turn, including across a live update. Results survive
     // expiration of the short-lived jobs cache until the lead finishes.
     job.assignments = new Map();
@@ -216,14 +228,15 @@ function createCommand({
     const limit = parallelSetting(getSettings().parallel);
     requireValue(limit === 'unlimited' || [...running[choice.agent]].filter(j => j.command).length < limit,
       T('지휘 모델이 이 모델의 동시 실행 자리를 모두 사용 중입니다. 다른 모델을 선택하거나 한도를 조정하세요.'));
-    const rank = { readonly: 0, plan: 0, safe: 1, auto: 2, bypass: 3 };
-    const want = task.permission || previous?.mode || 'readonly';
+    // A follow-up may continue a worker that already inherited Bypass.
+    // Validate the requested level separately from that effective permission.
+    const want = task.permission || previous?.requested || previous?.mode || 'readonly';
     requireValue(['readonly', 'safe', 'auto'].includes(want), T('하위 작업 권한을 확인하세요.'));
-    const mode = ['readonly', 'safe', 'auto'][Math.min(rank[want], rank[lead.mode] || 0)];
-    return { choice, instruction, mode, previous };
+    const mode = delegatedMode(lead, choice.agent, want);
+    return { choice, instruction, mode, requested: want, previous };
   }
 
-  function start(lead, { choice, instruction, mode, previous }) {
+  function start(lead, { choice, instruction, mode, requested, previous }) {
     const id = nextJobId();
     const worker = { ...choice, number: lead.assignments.size + 1, lead: lead.id };
     const job = {
@@ -236,7 +249,7 @@ function createCommand({
       delegateFrom: lead.id, delegateFromAgent: lead.agent, worker,
     };
     if (previous) previous.continued = id;
-    const row = { id, worker, mode };
+    const row = { id, worker, mode, requested };
     row.done = new Promise(resolve => {
       job.onDone = j => {
         const answer = String(j.workerAnswer || j.text_out || '');
@@ -337,4 +350,4 @@ function createCommand({
   return { menu, refreshModels, plan, prepare, execute, stopChildren, checkCompletion };
 }
 
-module.exports = { workerCatalog, workerChoice, commandPlan, createCommand };
+module.exports = { delegatedMode, workerCatalog, workerChoice, commandPlan, createCommand };

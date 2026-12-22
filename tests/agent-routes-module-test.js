@@ -148,6 +148,21 @@ test('an instruction reaches an active peer in the same conversation, skipping b
   assert.deepEqual(seen('relay'), []);
 });
 
+test('only writable Codex delegations from Antigravity Bypass inherit Bypass', async () => {
+  for (const [agent, mode, permission, expected] of [
+    ['antigravity', 'bypass', 'safe', 'bypass'], ['antigravity', 'bypass', 'auto', 'bypass'],
+    ['antigravity', 'bypass', 'readonly', 'readonly'], ['antigravity', 'bypass', undefined, 'readonly'],
+    ['antigravity', 'safe', 'auto', 'safe'], ['antigravity', 'auto', 'bypass', 'readonly'],
+    ['antigravity', 'plan', 'safe', 'readonly'], ['claude', 'bypass', 'safe', 'safe'],
+  ]) {
+    const { jobs, me, deps, call } = fixture();
+    Object.assign(me, { agent, mode });
+    deps.models.hasAgentAvailable = () => true;
+    await call('delegate', { agent: 'codex', instruction: 'check', permission, wait: false });
+    assert.equal(jobs.get('child').mode, expected);
+  }
+});
+
 test('a delegated job keeps the permission ceiling and its result reaches the sender once', async () => {
   const { call, jobs, me, other, seen } = fixture();
   assert.equal((await call('job', { id: other.id })).data.error, 'no such job');

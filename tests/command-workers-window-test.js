@@ -156,7 +156,7 @@ async function run() {
 
     await api('/api/setting', { codexRunner: 'appserver' });
     fake({ delay: { antigravity: 8500 } });
-    const acpLead = (await api('/api/send', { ...base, agent: 'antigravity', model: 'fake-model',
+    const acpLead = (await api('/api/send', { ...base, agent: 'antigravity', model: 'fake-model', mode: 'bypass',
       effort: '', command: { mode: 'auto' } })).jobId;
     const evidence = (id, method) => lines('fake-choices').find(c => c.job === id && c.method === method);
     await until(() => evidence(acpLead, 'session/set_model'));
@@ -165,12 +165,19 @@ async function run() {
     assert.ok(choices.some(c => c.agent === 'antigravity' && c.model === 'fake-model'));
     fake({ delay: { codex: 2500, antigravity: 2500 } });
     const wave = await control(acpLead, 'run', { wait: false, tasks: [
-      ...Array.from({ length: 10 }, (_, i) => ({ ...autoTask, instruction: 'case-' + i })),
+      ...Array.from({ length: 10 }, (_, i) => ({ ...autoTask, instruction: 'case-' + i,
+        permission: ['safe', 'auto', 'readonly'][i] })),
       { ...autoTask, agent: 'antigravity', model: 'fake-model', effort: '' },
     ] });
     assert.equal(wave.workers?.length, 11, wave.error);
     const ids2 = wave.workers.map(w => w.id);
     await until(() => ids2.slice(0, 10).every(id => evidence(id, 'turn/start')));
+    for (const [i, id] of ids2.slice(0, 10).entries()) {
+      const start = evidence(id, 'thread/start');
+      assert.equal(wave.workers[i].permission, i < 2 ? 'bypass' : 'readonly');
+      assert.equal(start.sandbox, i < 2 ? 'danger-full-access' : 'read-only');
+      assert.equal(start.approval, 'never');
+    }
     const busy = (await api('/api/meta')).running;
     assert.equal(busy.codex.length, 10);
     assert.equal(busy.antigravity.length, 2);

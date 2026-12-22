@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { T } = require('./i18n');
+const { delegatedMode } = require('./command-workers');
 const { byLang, CONTEXT_END } = require('./prompts');
 
 // Only a direct user turn carries instructions from the user or gets the settings tool.
@@ -445,9 +446,7 @@ function createAgentRoutes({
     if (!instruction) return json(res, 200, { error: 'instruction이 비어 있다' });
     { const over = overTurnLimit(me); if (over) return json(res, 200, { error: over }); }
     const skill = String(b.skill || '').trim().slice(0, 80);
-    const rank = { readonly: 0, plan: 0, safe: 1, auto: 2, bypass: 3 };
-    const want = ['readonly', 'safe', 'auto'].includes(b.permission) ? b.permission : 'readonly';
-    const mode = rank[want] > (rank[me.mode] || 0) ? (me.mode === 'plan' ? 'readonly' : me.mode) : want; // never more than the caller's own permission
+    const mode = delegatedMode(me, target, b.permission);
     const files = (Array.isArray(b.files) ? b.files : []).map(f => String(f || '').trim()).filter(f => { try { return f && path.isAbsolute(f) && fs.statSync(f).isFile(); } catch (e) { return false; } });
     const attachments = files.map(f => ({
       path: path.resolve(f).replace(/\\/g, '/'),

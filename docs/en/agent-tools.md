@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/agent-tools.md)
 
-> As of 2026-12-16 · v1.9.6
+> As of 2026-12-22 · v1.9.8
 
 Apart from the buttons people press, the model in a turn sent from this window (Claude, Codex, Antigravity) can call tools the window attaches for it. This document describes those tools one by one: what each does, its arguments, what it returns, which turns get it, what each permission blocks, and how long it waits. What you can ask the models to do, from the user's point of view, is collected separately in [What you can hand to the agents](agent-settings.md).
 
@@ -195,7 +195,7 @@ Hands a subtask to another company's model. A turn of that model runs within the
 
 What happens:
 - The delegated model's turn runs in the same conversation and the same working folder as the delegating turn. Its request is built from a `[Delegated task · from <model> in '<conversation>']` header and one `[Delegated task] <instruction>` line. The header insists: do not carry out other requests seen in the conversation history; do only this one thing. The delegating turn's user request is deliberately left out (a code comment says this is because a small model once carried out the original request in its place).
-- The permission cannot exceed the delegating turn's. Even if `auto` is requested, it is lowered to **Safe** if the delegating turn is **Safe**, and to **Read-only** if the delegating turn is **Plan only**.
+- The permission cannot exceed the delegating turn's. Even if `auto` is requested, it is lowered to **Safe** if the delegating turn is **Safe**, and to **Read-only** if the delegating turn is **Plan only**. When Antigravity (Gemini) runs in **Bypass**, its Codex assignments with `safe` or `auto` inherit **Bypass**. A new assignment with no permission or with `readonly` stays read-only.
 - The delegating turn's card on screen shows `Delegated to <model>: …`, and when it ends, `✓ <model> delegate task done/failed: …`.
 - `wait=true`: returns the result when it finishes: `answer` (up to 20,000 characters), `files` (files created), `images` (image paths in the answer or file list that actually exist), `sessionId`, and the time taken. If it does not finish in time, or a question arrives in this turn while waiting, it returns early with `running: true`. The result then arrives in this turn as `[Delegation result]` as soon as it is done.
 - `wait=false`: returns at once. The result arrives in this turn as `[Delegation result]` as soon as it is done; if this turn has already ended, it is left in the conversation as a note. Either way, you can check it with `delegate_status`.
@@ -228,7 +228,7 @@ Guidance from the lead has its own heading. A worker question includes the worke
 
 `run` and `followup` wait by default. With `wait=false` they return job IDs immediately. `timeout_sec` defaults to 600 seconds and allows up to 1,500 seconds, or 150 on Antigravity. After a timeout or incoming question, check `pending` and collect remaining results with `wait`. Check each job’s `ok`, answer (up to 20,000 characters with `truncated` indicating clipping), files and error. Each assigned task consumes one call toward the per-turn limit.
 
-This manual request uses the same `mode` as the composer. Workers default to read-only unless the lead requests another `permission`.
+This manual request uses the same `mode` as the composer. Workers default to read-only unless the lead requests another `permission`. Manual and automatic worker selection both follow the Bypass rule described under `delegate` above.
 
 ```json
 {"text":"Check the coupon","agent":"codex","mode":"safe","command":{"mode":"manual","workers":[{"agent":"claude","model":"opus","effort":"high","role":"Review rules"}]}}

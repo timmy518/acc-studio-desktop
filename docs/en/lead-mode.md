@@ -67,6 +67,7 @@ The server checks the list before dispatch and again when a queued job gets a sl
 ## Permissions and capacity
 
 - **Workers share a folder.** Their sessions are independent. Editing the same file can cause conflicts, so the lead is instructed to divide file ownership. Worker permission defaults to read-only. The lead can request Safe or Auto for edits, capped at its own permission.
+- When Antigravity (Gemini) runs in **Bypass**, its Codex assignments with `safe` or `auto` inherit **Bypass**. A new assignment with no permission or with `readonly` stays read-only. A `followup` without a permission keeps the previous request’s permission.
 - **There is no fixed roster size.** The concurrency setting applies to both leads and workers. Choose at least two slots or Unlimited for a lead and workers on the same provider. Tasks queue when capacity runs out. If leads alone occupy every slot for a provider, the server rejects assignments that cannot make progress.
 - Delegation depth, calls per turn, subscription reserves in Settings and provider limits still apply. Leading requires a local CLI with window tools. Antigravity print mode cannot lead. Regular `delegate`, teams, debates and sending to multiple models work independently.
 

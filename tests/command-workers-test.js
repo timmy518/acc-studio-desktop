@@ -89,6 +89,39 @@ test('manual duplicate slots keep exact roles, model, effort, independent sessio
   await assert.rejects(op('followup', { id: 'J1', instruction: 'Wrong predecessor' }));
 });
 
+test('Antigravity Bypass carries through writable Codex workers and follow-ups only', async () => {
+  const codex = { ...task, agent: 'codex', model: 'alpha' };
+  const { lead, run, jobs, finish, op, command } = harness();
+  Object.assign(lead, { agent: 'antigravity', mode: 'bypass' });
+  command.prepare(lead);
+  assert.match(lead.commandPrompt, /권한 무시|Bypass/);
+  await run([{ ...codex, permission: 'safe' }, { ...codex, permission: 'auto' }, codex,
+    { ...codex, permission: 'readonly' }, { ...task, permission: 'safe' }]);
+  assert.deepEqual(['J1', 'J2', 'J3', 'J4', 'J5'].map(id => jobs.get(id).mode),
+    ['bypass', 'bypass', 'readonly', 'readonly', 'safe']);
+  finish(jobs.get('J1'));
+  await op('wait', { id: 'J1' });
+  await op('followup', { id: 'J1', instruction: 'Continue', wait: false });
+  assert.equal(jobs.get('J6').mode, 'bypass');
+  assert.equal(jobs.get('J6').resumeId, 'SJ1');
+  finish(jobs.get('J6'));
+  await op('wait', { id: 'J6' });
+  await op('followup', { id: 'J6', instruction: 'Read', permission: 'readonly', wait: false });
+  assert.equal(jobs.get('J7').mode, 'readonly');
+  await assert.rejects(run([{ ...codex, permission: 'bypass' }]));
+});
+
+test('manual workers use the actual lead mode, independent of worker selection mode', async () => {
+  const config = { mode: 'manual', workers: [{ agent: 'codex', model: 'alpha', effort: 'high' }] };
+  for (const [owner, mode, expected] of [['antigravity', 'bypass', 'bypass'], ['antigravity', 'auto', 'auto'],
+    ['antigravity', 'safe', 'safe'], ['antigravity', 'plan', 'readonly'], ['claude', 'bypass', 'auto']]) {
+    const { lead, run, jobs } = harness(config);
+    Object.assign(lead, { agent: owner, mode });
+    await run([{ slot: 1, instruction: 'Run', permission: 'auto' }]);
+    assert.equal(jobs.get('J1').mode, expected);
+  }
+});
+
 test('bad manual assignments and exhausted limits reject the whole batch before launching', async () => {
   const { run, jobs, lead, limits, blocked } = harness(manual);
   const good = { slot: 1, instruction: 'One' };
