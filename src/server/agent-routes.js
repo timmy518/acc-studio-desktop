@@ -39,7 +39,7 @@ function delegateResult(j) {
 }
 
 function createAgentRoutes({
-  command,
+  command, finishedJob,
   json, readBody, safeEq, isLoopback, validAttachment, broadcast, versions, workBranch, turnQuery,
   jobs, queues, nextJobId, enqueue, finishJob, refresh, findConversation, conversationList,
   approvals: { askTool, approvalAsk, approvalSummary, approvalDecide },
@@ -424,7 +424,8 @@ function createAgentRoutes({
 
   async function delegate(res, { me, myRoot, myLabel, b, op }) {
     if (op === 'delegate_status') {
-      const j = jobs.get(String(b.id || b.child_job_id || ''));
+      const id = String(b.id || b.child_job_id || '');
+      const j = jobs.get(id) || finishedJob?.(id);
       if (!ownJob(me, myRoot, j)) return json(res, 200, { error: 'no such job' });
       if (j.status !== 'done') return json(res, 200, {
         running: true,
@@ -537,7 +538,8 @@ function createAgentRoutes({
   }
 
   function jobStatus(res, { me, myRoot, b }) {
-    const j = jobs.get(String(b.id || ''));
+    const id = String(b.id || '');
+    const j = jobs.get(id) || finishedJob?.(id);
     if (!ownJob(me, myRoot, j)) return json(res, 200, { error: 'no such job' });
     return json(res, 200, {
       status: j.status, ok: j.ok,

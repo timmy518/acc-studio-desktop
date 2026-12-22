@@ -7,7 +7,7 @@ The server version is in `package.json` and the Windows app version is in `deskt
 ## Desktop 0.4.0 / ACC Studio 1.10.0 — 2026-12-22
 
 - The optional [central NAS server](docs/en/nas-central.md) supports LAN HTTPS and Tailscale independently of WebDAV, mapped drives and the existing reverse proxy. Rehearse migration in read-only mode, verify backups before activation, roll back or restore to a new directory.
-- The NAS keeps shared conversations, queued work and usage. PC workers can resume sessions, relay approvals and conversation tools, transfer attachments and deliver results after an outage. A disconnect leaves accepted work with its original worker.
+- The NAS keeps shared conversations, queued work and usage. PC workers can resume sessions, relay approvals and conversation tools, transfer attachments and deliver results after an outage. A disconnect leaves accepted work with its original worker. You can look up completed jobs and answers by job ID after a restart.
 - Compare selected project files with free space on the PC. Concurrent edits to the same file preserve the NAS original and the unmerged copy on the worker.
 - Windows Desktop can check and switch between three HTTPS addresses for the same NAS. During an outage you can open opted-in encrypted excerpts or start an emergency standalone workspace. Its history stays separate.
 

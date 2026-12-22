@@ -276,8 +276,24 @@ class CentralStore {
     }
   }
 
+  // A completion outlives the process and the short-lived in-memory job.
+  // Reuse the visible conversation log for its answer. A second transcript
+  // in the receipt would survive deletion or a change to the conversation.
+  finishedJob(id, { refresh, cache, isDeleted }) {
+    if (!id) return;
+    const row = this.db.prepare("SELECT receipt, updated FROM central_jobs WHERE id=? AND phase='done'").get(id);
+    if (!row) return;
+    const saved = JSON.parse(row.receipt);
+    if (isDeleted(saved.sessionId, row.updated) || isDeleted(saved.root, row.updated)) return;
+    refresh();
+    const answer = cache.entries.findLast(e => e.centralJob === id && e.session_id === saved.sessionId &&
+      e.role === 'assistant' && e.agent === saved.agent);
+    return { ...saved, id, finishedAt: row.updated, text_out: answer?.summary || '' };
+  }
+
   finish(job) {
     const receipt = JSON.stringify({ jobId: job.id, agent: job.agent, cwd: job.cwd, status: 'done',
+      mode: job.mode, startedAt: job.startedAt, delegateFrom: job.delegateFrom,
       root: job.root || job.sessionId || null, ok: job.ok, error: job.error, sessionId: job.sessionId || null });
     this.db.prepare("UPDATE central_jobs SET phase='done',input=NULL,task=NULL,receipt=?,updated=? WHERE id=?")
       .run(receipt, fresh(), job.id);

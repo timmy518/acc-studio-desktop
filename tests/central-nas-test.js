@@ -136,6 +136,24 @@ test('NAS persists queued work, prevents cross-device duplicates and resumes the
   const second = await h.done((await h.send('another', { sessionId: first.root, resume: true })).jobId);
   assert.equal(second.ok, true, second.error);
   assert.deepEqual(seen, [[null, 'first'], ['native-a', 'second']]);
+  await h.stop();
+  await h.start();
+  const archived = await h.api('job?id=' + first.id);
+  assert.deepEqual(archived, first);
+  assert.equal(archived.text, 'result');
+  assert.equal((await h.send('queued one', { requestId })).jobId, first.id);
+  await assert.rejects(h.api('job?id=missing'), { status: 404 });
+  const saved = new (require('node:sqlite').DatabaseSync)(path.join(h.data, 'handoff/state/work-versions.sqlite'), { readOnly: true });
+  try {
+    const receipt = saved.prepare('SELECT receipt FROM central_jobs WHERE id=?').get(first.id).receipt;
+    assert.equal(receipt.includes('queued one'), false);
+    assert.equal(receipt.includes('result'), false);
+  } finally { saved.close(); }
+  await h.api('delete', { root: first.root });
+  await assert.rejects(h.api('job?id=' + first.id), { status: 404 });
+  await h.stop();
+  await h.start();
+  await assert.rejects(h.api('job?id=' + first.id), { status: 404 });
   assert.equal(fs.readFileSync(path.join(h.data, 'handoff/state/usage.jsonl'), 'utf8').trim().split('\n').length, 2);
 });
 

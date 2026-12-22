@@ -579,8 +579,9 @@ function buildGeneration(require, assets, live, initial) {
     children: { claudeSubFiles, claudeModelName, codexChildren, readWorkPage },
     steps: turnSteps, jobs, jobRoot, versions, fileJournal, turnFilesFor, snapshotStore, snapshotsOn, git,
   });
+  const finishedJob = id => central?.finishedJob(id, { refresh, cache, isDeleted });
   const agentRoutes = createAgentRoutes({
-    command,
+    command, finishedJob,
     json, readBody, safeEq, isLoopback, validAttachment, broadcast, versions, workBranch, turnQuery,
     jobs, queues, nextJobId, enqueue, finishJob: live.finishJob, refresh, findConversation, conversationList,
     approvals, messaging,
@@ -589,7 +590,7 @@ function buildGeneration(require, assets, live, initial) {
   });
 
   const jobRoutes = createJobRoutes({
-    central, command,
+    central, command, finishedJob,
     json, readBody, broadcast, uploads, jobs, queues, nextJobId, enqueue, preemptJob, finishJob: live.finishJob,
     conversations: { sessions, skey, cache, refresh, rootOf, membersOf, findConversation, sendBatch, sharedConversationOf },
     messaging,

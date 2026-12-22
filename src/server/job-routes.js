@@ -150,7 +150,7 @@ function createUploads(UPLOAD_DIR, { transfers = new Map(), holdWork, idleMs = 1
 }
 
 function createJobRoutes({
-  central,
+  central, finishedJob,
   command,
   json, readBody, broadcast, uploads: { saveUpload, validAttachment, startUpload, writeUpload, cancelUpload, appendList, takeList },
   jobs, queues, nextJobId, enqueue, preemptJob, finishJob,
@@ -392,7 +392,8 @@ function createJobRoutes({
 
   // The model job tool has its own conversation check in agent-routes.js.
   function status(req, res, url) {
-    const j = jobs.get(String(url.searchParams.get('id') || ''));
+    const id = String(url.searchParams.get('id') || '');
+    const j = jobs.get(id) || finishedJob?.(id);
     if (!j) return json(res, 404, { error: 'no such job' });
     return json(res, 200, {
       id: j.id,
