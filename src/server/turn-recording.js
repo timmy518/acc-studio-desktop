@@ -8,7 +8,7 @@ const { cliCommand } = require('./cli-command');
 const { T } = require('./i18n');
 
 function createTurnRecording({
-  versions, shouldVersion, sessions, teamRuns, debates, codexRunner, fileJournal, turnCtx,
+  central, versions, shouldVersion, sessions, teamRuns, debates, codexRunner, fileJournal, turnCtx,
   APP_ROOT, AUTO_EXCLUDES, roleFor, instructionsFor, toolsHeadVer, byLang, jobRoot, preStartNote,
   membersOf, transcriptOf, composePrompt,
 }) {
@@ -94,7 +94,9 @@ function createTurnRecording({
   }
 
   function captureBaselines(job, bin, prompt) {
-    const baselines = versions.captureRegisteredBaselines(job.version ? job.cwd : null, job);
+    // A central worker only returns changes for its own project. Scanning
+    // unrelated NAS projects here would charge every request for the whole NAS.
+    const baselines = central ? [] : versions.captureRegisteredBaselines(job.version ? job.cwd : null, job);
     if (!job.version && job.cwd && process.env.WORK_DISABLE_TOUCHED !== '1') {
       const autoCwd = versions.captureAutoCwdBaseline(job.cwd, baselines, AUTO_EXCLUDES, job);
       if (autoCwd) baselines.push(autoCwd);

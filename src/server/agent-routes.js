@@ -120,7 +120,7 @@ function createAgentRoutes({
   }
 
   async function branch(req, res) {
-    if (!versions || !isLoopback(req)) return json(res, 403, { error: '이 PC의 모델 도구 전용입니다' });
+    if (!versions || (!isLoopback(req) && !req[require('../cluster/central-protocol').privateRelay])) return json(res, 403, { error: '이 PC의 모델 도구 전용입니다' });
     let b; try { b = JSON.parse(await readBody(req) || '{}'); } catch (e) { return json(res, 400, { error: 'bad json' }); }
     const me = jobs.get(String(b.jobId || ''));
     if (!me || me.status !== 'running' || !me.branchKey || !safeEq(String(req.headers['x-work-key'] || ''), me.branchKey)) return json(res, 403, { error: '실행 중인 턴의 분기 열쇠가 필요합니다.' });
@@ -128,7 +128,7 @@ function createAgentRoutes({
   }
 
   async function studio(req, res) {
-    if (!versions || !isLoopback(req)) return json(res, 403, { error: '로컬 시험판 전용' });
+    if (!versions || (!isLoopback(req) && !req[require('../cluster/central-protocol').privateRelay])) return json(res, 403, { error: '로컬 시험판 전용' });
     try {
       const a = JSON.parse(await readBody(req));
       const job = jobs.get(String(a.jobId));

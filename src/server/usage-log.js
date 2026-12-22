@@ -49,7 +49,7 @@ function appender(file) {
           } finally { fs.closeSync(fd); }
         }
       }
-      fs.appendFileSync(file, separator + pending, { mode: 0o600 });
+      fs.appendFileSync(file, separator + pending, { mode: 0o600, flush: true });
       pending = '';
       checkTail = false;
     } catch {
@@ -115,7 +115,17 @@ function createChildUsageLog({ STATE_DIR, getUsageLog, codexChildren, codexChild
     }
     append(pending);
   }
-  return { capture, getChildUsage() { capture(true); return daily.values(); } };
+  function captureWorker(rows) {
+    const pending = [];
+    for (const r of Array.isArray(rows) ? rows : []) {
+      if (!r || typeof r.model !== 'string' || r.model.length > 160) continue;
+      const row = { thread: r.thread, ts: r.ts, model: r.model || latest.get(r.thread)?.model || '',
+        input: r.input, cached: r.cached, cache_write: r.cache_write, output: r.output };
+      if (accept(row)) pending.push(row);
+    }
+    append(pending);
+  }
+  return { capture, captureWorker, getChildUsage() { capture(true); return daily.values(); } };
 }
 
 function createUsageLog({ STATE_DIR, USAGE_FILE, CODEX_SESSIONS, readHead, num, broadcast }) {
@@ -151,6 +161,9 @@ function createUsageLog({ STATE_DIR, USAGE_FILE, CODEX_SESSIONS, readHead, num, 
 
   function recordUsage(job, u) {
     if (!u) return;
+    // A committed central outcome can resume between the usage append and
+    // the final job receipt. Keep the original measurement exactly once.
+    if (job.restored && job.id && usageLog.some(r => r.jobId === job.id)) return;
     const rec = {
       ts: job.finishedAt || new Date().toISOString(), agent: job.agent,
       model: u.model || job.model || '', effort: job.effort || '',

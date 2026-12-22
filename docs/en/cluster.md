@@ -6,6 +6,8 @@
 
 The cluster connects other PCs or laptops as "workers" so that the server can run jobs on those devices. Its main use is a setup where a NAS runs the server around the clock in Docker and hands the actual model runs to a PC worker that is switched on. You do not need it when you use a single PC.
 
+**For a new installation or a migration from a working PC server**, read [Central NAS setup and rollback](nas-central.md) first. The timeouts, missing-worker behaviour and deployment commands below describe the legacy cluster. The new mode keeps requests on the NAS while it waits for an eligible PC.
+
 ## Contents
 
 - [What the cluster does](#what-the-cluster-does)

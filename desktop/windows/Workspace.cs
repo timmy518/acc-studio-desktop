@@ -14,6 +14,8 @@ namespace AccStudio
         bool failedPage;
         string lastPage;
         bool signedIn;
+        string pendingExcerpt;
+        int excerptSequence;
 
         // Keep only a conversation fragment, in the matching WebView2 profile.
         // Never use a stored URL, path, query, access token or text as a target.
@@ -28,6 +30,8 @@ namespace AccStudio
             var old = workspace;
             workspace = null;
             signedIn = false;
+            pendingExcerpt = null;
+            excerptSequence++;
             failedPage = false;
             lastPage = null;
             if (old == null) return;
@@ -91,6 +95,8 @@ namespace AccStudio
                         var page = new Uri(e.Uri);
                         if (page.AbsolutePath == "/login") {
                             signedIn = false;
+                            pendingExcerpt = null;
+                            excerptSequence++;
                             restoreLogin = true;
                             PaintPanel();
                         } else if (restoreLogin && page.AbsolutePath == "/") {
@@ -194,7 +200,8 @@ namespace AccStudio
             core.Navigate(ConversationFragment(initial) ? new Uri(address, initial).AbsoluteUri : address.AbsoluteUri);
         }
 
-        // Check only the response to the chat's own metadata request.
+        // Only the chat's own metadata can confirm a login. On opt-in, retain
+        // excerpts from its entries pages, including incremental updates.
         // No native request ever carries a user's password or session.
         sealed class RemoteSession
         {
@@ -202,15 +209,36 @@ namespace AccStudio
             public object models { get; set; }
             public object settings { get; set; }
             public object running { get; set; }
+            public RemoteServer.Identity central { get; set; }
         }
 
         async Task RemoteResponse(WebView2 view, Uri origin, CoreWebView2WebResourceResponseReceivedEventArgs e)
         {
             try {
-                if (closing || view != workspace || signedIn || e.Request.Method != "GET" ||
-                    !Runtime.SameOrigin(origin, e.Request.Uri) || new Uri(e.Request.Uri).PathAndQuery != "/api/meta" ||
-                    e.Response.StatusCode != 200 ||
+                if (closing || view != workspace || e.Request.Method != "GET" ||
+                    !Runtime.SameOrigin(origin, e.Request.Uri) || e.Response.StatusCode != 200 ||
                     !Runtime.SameOrigin(origin, view.CoreWebView2.Source)) return;
+                Uri requested = new Uri(e.Request.Uri);
+                if (choice.recent && choice.serverId != null && requested.AbsolutePath == "/api/entries") {
+                    int sequence = excerptSequence;
+                    using (var stream = await e.Response.GetContentAsync()) {
+                        if (stream == null) return;
+                        using (var reader = new StreamReader(stream)) {
+                            char[] block = new char[8192];
+                            int count;
+                            var raw = new StringBuilder();
+                            while ((count = await reader.ReadAsync(block, 0, block.Length)) != 0) {
+                                if (closing || view != workspace || !choice.recent || sequence != excerptSequence || raw.Length + count > 8 * 1024 * 1024) return;
+                                raw.Append(block, 0, count);
+                            }
+                            if (view != workspace || !choice.recent || sequence != excerptSequence) return;
+                            if (signedIn) RecentRecords.Save(choice.serverId, raw.ToString());
+                            else if (!requested.Query.Contains("since=")) pendingExcerpt = raw.ToString();
+                        }
+                    }
+                    return;
+                }
+                if (signedIn || requested.PathAndQuery != "/api/meta") return;
                 using (var data = await e.Response.GetContentAsync()) {
                     if (data == null || closing || view != workspace) return;
                     using (var reader = new StreamReader(data)) {
@@ -224,11 +252,16 @@ namespace AccStudio
                         var info = await Task.Run(() => Runtime.Parse<RemoteSession>(body.ToString()));
                         if (closing || view != workspace || signedIn || info?.local != false ||
                             info.models == null || info.settings == null || info.running == null ||
+                            (choice.Central && info.central?.Matches(choice.serverId) != true) ||
                             !Runtime.SameOrigin(origin, view.CoreWebView2.Source) ||
                             new Uri(view.CoreWebView2.Source).AbsolutePath != "/") return;
                     }
                 }
                 signedIn = true;
+                if (choice.recent && pendingExcerpt != null) {
+                    try { RecentRecords.Save(choice.serverId, pendingExcerpt); } catch (Exception) { }
+                    pendingExcerpt = null;
+                }
                 if (!pending && !choice.remembered && !SaveConnection()) return;
                 PaintPanel();
             }

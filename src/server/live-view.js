@@ -79,12 +79,17 @@ const windowEvents = createWindowEvents({ versions, jobs });
 const { broadcast } = windowEvents;
 const cluster = new (require('../cluster/cluster-coordinator').ClusterCoordinator)({
   onChange: (ev, data) => {
-    try { broadcast('cluster.' + ev, data); } catch {}
+    try { broadcast('cluster.' + ev, cluster.visible(data)); } catch {}
     if (ev === 'worker.register' || ev === 'worker.models') {
       try { syncWorkerModelsCache(); } catch {}
+      if (cluster.central) queueMicrotask(() => pump());
     }
   }
 });
+const central = process.env.ACC_NAS_CENTRAL === '1' ? new (require('../cluster/central-store').CentralStore)(
+  versions?.db, { stateDir: STATE_DIR, area: process.env.WORK_VERSION_AREA, uploads: UPLOAD_DIR, cluster }
+) : null;
+cluster.central = central;
 const remoteTaskJobs = new Map(); // cluster taskId -> live-view job (for real-time NDJSON stream relay)
 if (versions) versions.studio.coordinator = cluster;
 const USAGE_FILE = path.join(STATE_DIR, 'usage.jsonl');          // one line per finished turn: tokens, time, model
@@ -161,7 +166,7 @@ const { createUsageLog, createChildUsageLog } = require('./usage-log');
 const { getUsageLog, recordUsage: appendUsage, codexModelOf } = createUsageLog({
   STATE_DIR, USAGE_FILE, CODEX_SESSIONS, readHead, num, broadcast,
 });
-const { capture: captureChildUsage, getChildUsage } = createChildUsageLog({
+const { capture: captureChildUsage, captureWorker: captureWorkerUsage, getChildUsage } = createChildUsageLog({
   STATE_DIR, getUsageLog, codexChildren, codexChildTotals, kstDay,
 });
 const { conversationList, findConversation, refreshCodexChildren } = createConversations({
@@ -186,6 +191,7 @@ function queueChildScan() {
 }
 if (getUsageLog().some(r => r.agent === 'codex' && r.session_id)) queueChildScan();
 function recordUsage(job, u) {
+  if (job.restored && getUsageLog().some(row => row.jobId === job.id)) return;
   appendUsage(job, u);
   if (u && job.agent === 'codex' && job.sessionId) queueChildScan();
 }
@@ -329,7 +335,7 @@ const {
 } = approvals;
 // The CLI reports update state when a job is checked and calls pump when the update ends.
 const { enqueue, pump, queuedView, preemptJob } = require('./job-queue').createJobQueue({
-  AGENTS, jobs, running, queues, jobRoot, getSettings: () => sessions.settings,
+  central, AGENTS, jobs, running, queues, jobRoot, getSettings: () => sessions.settings,
   isClaudeUpdating: () => isClaudeUpdating(), startJob: job => live.startJob(job),
   approvalsOf, approvalDecide, broadcast, T,
 });
@@ -394,7 +400,7 @@ const schedules = require('./schedules').createSchedules({
   broadcast, enqueue, kstDay, refresh, conversationList, holdWork, askHaiku, AGENTS, NAME,
 });
 const { MISSED_CHOICES, tickSchedules } = schedules;
-timers.startScheduleChecks(tickSchedules);
+timers.startScheduleChecks(() => { if (!central?.standby) return tickSchedules(); });
 
 // ---------- conversation deletion (POST /api/delete) ----------
 const { deleteConversation, purgePending } = require('./conversation-purge').createConversationPurge({
@@ -409,6 +415,7 @@ function workRemoteOk(req) { return isLoopback(req) || process.env.WORK_ALLOW_RE
 // Command workers use the local MCP connection for their entire lifetime.
 const leadBins = { claude: CLAUDE_BIN, codex: CODEX_BIN, antigravity: AGY_BIN };
 function leadAvailable(agent) {
+  if (central) return hasAgentAvailable(agent);
   const bin = leadBins[agent];
   return !!(bin && (fs.existsSync(bin) || (!path.isAbsolute(bin) && require('../studio/ops/studio-bins').findBin(bin))));
 }
@@ -418,6 +425,7 @@ const leadChoices = createModelChoices({
   codexLevelUnion: () => [], effectiveAgyModels: () => leadAvailable('antigravity') ? agyModels() : [],
 });
 async function refreshLeadModels(force = false, only) {
+  if (central) return syncWorkerModelsCache();
   const needs = a => (!only || only === a) && leadAvailable(a);
   await Promise.all([
     needs('claude') && !isClaudeUpdating() && localClaude.refresh(force),
@@ -427,7 +435,7 @@ async function refreshLeadModels(force = false, only) {
 }
 const windowStatus = createWindowStatus({
   json, windowEvents, AGENTS, LOG, LAN, PORT, sessions, norm, defaultCwd, instructionsFor,
-  cache, refresh, running, queues, jobRoot, queuedView, pendingApprovals, busyReason,
+  central, cache, refresh, running, queues, jobRoot, queuedView, pendingApprovals, busyReason,
   bins: leadBins, leadAvailable,
   refreshCodexModels, modelChoices, claudeCliState, hasAgentAvailable,
   access, terminals, browserPane, reviewDefault, turnTimeoutMs,
@@ -476,11 +484,11 @@ function buildGeneration(require, assets, live, initial) {
     });
   const command = require('./command-workers').createCommand({
     jobs, queues, running, getSettings: () => sessions.settings, nextJobId, enqueue,
-    finishJob: live.finishJob, modelChoices: leadChoices, hasAgentAvailable: leadAvailable, availability, broadcast, messaging,
+    finishJob: live.finishJob, modelChoices: central ? modelChoices : leadChoices, hasAgentAvailable: leadAvailable, availability, broadcast, messaging,
     refreshModels: refreshLeadModels, applyDefaults,
   });
   const { finishJob } = require('./turn-completion').createTurnCompletion({
-    command,
+    central, command,
     sessions, skey, stripContext, markBranchSession, toolsHeadVer, linkSession, saveSessions,
     approvalsOf, approvalDecide, versions, AUTO_EXCLUDES, fileJournal, jobRoot,
     recordTurnFiles, recordTurnSteps, recordUsage, ctxFinish, turnCtx, tcToolOn,
@@ -488,7 +496,8 @@ function buildGeneration(require, assets, live, initial) {
     maybeAutoReview, refresh, maybeAutoName, jobs,
   });
 
-  const { shouldUseWorker, runRemoteTurn } = require('./remote-turn').createRemoteTurn({
+  const { shouldUseWorker, runRemoteTurn, resumeRemote } = require('./remote-turn').createRemoteTurn({
+    central, turnTimeoutMs, linkSession, settingsToolOn, tcToolOn, captureWorkerUsage,
     cluster, remoteTaskJobs, versions, fileJournal, NAME, PORT, LOG,
     jobRoot, rootOf, membersOf, transcriptOf, byLang, CONTEXT_END, refresh, broadcast, finishJob,
   });
@@ -534,12 +543,12 @@ function buildGeneration(require, assets, live, initial) {
   }
 
   const { beginTurnRecords, recoverCodexResume } = require('./turn-recording').createTurnRecording({
-    versions, shouldVersion, sessions, teamRuns, debates, codexRunner, fileJournal, turnCtx,
+    central, versions, shouldVersion, sessions, teamRuns, debates, codexRunner, fileJournal, turnCtx,
     APP_ROOT, AUTO_EXCLUDES, roleFor, instructionsFor, toolsHeadVer, byLang, jobRoot, preStartNote,
     membersOf, transcriptOf, composePrompt,
   });
   const { startJob } = createTurnRunner({
-    command,
+    central, command,
     running, broadcast, finishJob, flushPreNotes, sessions,
     setup: { refreshCodexModels, applyDefaults, resolveProject, effortModel, maybeStartFresh, prepareCross },
     records: { versions, shouldVersion, beginTurnRecords, snapshotsOn, takeSnapshot },
@@ -552,6 +561,7 @@ function buildGeneration(require, assets, live, initial) {
   // generation's validated rates, even for usage recorded before the update.
   const { usageReport } = createUsage({ ...usageInputs, rates: require('./usage-rates').createRates() });
   const clusterRoutes = require('./cluster-routes').createClusterRoutes({
+    agent: () => agentRoutes, jobKey, pump,
     cluster, versions, remoteTaskJobs, WEB_DIR, isLoopback, workRemoteOk, json, readBody,
     handleLine: live.handleLine, broadcast, approvalAsk, approvalSummary, askTool,
   });
@@ -563,7 +573,7 @@ function buildGeneration(require, assets, live, initial) {
   });
 
   const historyRoutes = require('./history-routes').createHistoryRoutes({
-    json, readBody, pageBuild: live.pageBuild, NAME, norm, workRemoteOk,
+    central, json, readBody, pageBuild: live.pageBuild, NAME, norm, workRemoteOk,
     conversations: { sessions, rootOf, membersOf, findConversation, conversationList, summarize },
     log: { cache, refresh, isDeleted, getUsageLog, usageReport, turnQuery, ctxView },
     children: { claudeSubFiles, claudeModelName, codexChildren, readWorkPage },
@@ -579,7 +589,7 @@ function buildGeneration(require, assets, live, initial) {
   });
 
   const jobRoutes = createJobRoutes({
-    command,
+    central, command,
     json, readBody, broadcast, uploads, jobs, queues, nextJobId, enqueue, preemptJob, finishJob: live.finishJob,
     conversations: { sessions, skey, cache, refresh, rootOf, membersOf, findConversation, sendBatch, sharedConversationOf },
     messaging,
@@ -605,20 +615,21 @@ function buildGeneration(require, assets, live, initial) {
   });
 
   const handleRequest = createHandler({
-    access, isLoopback, busyReason, restartBlocker, scheduleExit, live,
+    central, nasBackups, access, isLoopback, busyReason, restartBlocker, scheduleExit, live,
     pageAssets, i18nScript, PAGE, fileView, terminals, browserPane,
     clusterRoutes, versionRoutes, historyRoutes, windowStatus, agentRoutes,
     jobRoutes, collaborationRoutes, projectRoutes, conversationRoutes,
   });
 
   if (!initial && typeof codexRunner?.run !== 'function') throw new Error('Missing Codex runner');
-  return { startJob, finishJob, handleLine, handleRequest, stepsFile, turnFilesFor, contextResetLimit, assets };
+  return { startJob, finishJob, resumeRemote, handleLine, handleRequest, stepsFile, turnFilesFor, contextResetLimit, assets };
 }
 
 startListeners({
   address, proxy, handleRequest: live.handleRequest, reqTrust, lanAddresses,
   startup: { LOG, CLAUDE_BIN, CODEX_BIN, AGY_BIN, AGY_PRINT, defaultCwd, TOKEN_FILE, LOGIN_GLOBAL_LIMIT },
   onReady() {
+    if (!central?.standby) central?.restore({ enqueue, jobs, running, sendBatch, resume: live.current.resumeRemote, broadcast });
     if (versions) setImmediate(() => checkStudioProjects(versions, cluster));
     void startProjectRecords();
   },

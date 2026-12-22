@@ -11,7 +11,11 @@
 | **desktop-setup-ready**<br>[그림](dark/desktop-setup-ready.png) | **데스크톱 · 설치 완료** · 1366px<br>설치를 마친 뒤 프로그램을 바로 실행할 수 있습니다. | 실제 설치 창의 완료 화면 |
 | **desktop-connect**<br>[그림](dark/desktop-connect.png) | **데스크톱 · 기존 로컬 서버 연결** · 1024px<br>기존 서버의 포트와 다음 실행 때 자동으로 연결할지 선택합니다. | 실제 프로그램에 내장하는 한국어 연결 화면 |
 | **desktop-start**<br>[그림](dark/desktop-start.png) | **데스크톱 · 독립 실행** · 1024px<br>내장 서버를 시작합니다. 기본 접속 범위는 이 PC입니다. | 처음 실행할 때의 한국어 연결 화면 |
-| **desktop-remote**<br>[그림](dark/desktop-remote.png) | **데스크톱 · 원격 서버 연결** · 1024px<br>다른 PC에서 실행 중인 서버의 HTTPS 주소를 입력합니다. | 원격 서버 연결을 선택하고 예시 주소를 입력한 화면 |
+| **desktop-remote**<br>[그림](dark/desktop-remote.png) | **데스크톱 · 원격 서버 연결** · 1024px<br>NAS 또는 다른 PC에서 실행 중인 서버의 HTTPS 주소를 입력합니다. | 원격 서버 연결을 선택하고 예시 주소를 입력한 화면 |
+| **desktop-existing-outage**<br>[그림](dark/desktop-existing-outage.png) | **데스크톱 · 기존 로컬 서버 연결 장애** · 1080px<br>현재 PC에서 시작하던 웹 서버가 멈춘 경우에도 설정에서 비상 독립 실행을 열 수 있습니다. | 기존 로컬 서버에 다시 연결하는 상태를 사용 |
+| **desktop-emergency**<br>[그림](dark/desktop-emergency.png) | **데스크톱 · 비상 독립 실행** · 1080px<br>PC의 내장 서버를 사용합니다. 종료하면 원래 연결 설정으로 돌아갑니다. | 비상 독립 실행 중 설정을 연 상태를 사용 |
+| **desktop-nas**<br>[그림](dark/desktop-nas.png) | **데스크톱 · NAS 주소와 최근 기록** · 1080px<br>NAS의 기본 주소와 두 개의 예비 주소를 검사하고 자동 전환과 최근 대화 암호화 보관을 선택합니다. | 실제 연결 화면에 시연용 HTTPS 주소 세 개와 검사 결과를 표시 |
+| **desktop-nas-recovery**<br>[그림](dark/desktop-nas-recovery.png) | **데스크톱 · NAS 연결 장애와 비상 독립 실행** · 1080px<br>작성 중인 내용을 보호하며 재연결, 최근 대화 열람, 비상 독립 실행을 선택할 수 있습니다. | 데스크톱 설정 화면에 시연 서버의 연결 끊김과 저장된 발췌본 유무를 표시 |
 | **desktop-remote-bar**<br>[그림](dark/desktop-remote-bar.png) | **데스크톱 · 원격 로그인 주소** · 1120px<br>비밀번호를 입력하기 전에 도구 모음에서 접속 주소를 확인합니다. | 로그인 전의 도구 모음에 예시 주소를 표시 |
 | **desktop-remote-connected**<br>[그림](dark/desktop-remote-connected.png) | **데스크톱 · 원격 연결 상태** · 1024px<br>로그인한 서버의 주소와 상태를 확인하고 연결을 끊을 수 있습니다. | 시연용 원격 연결 정보가 있는 데스크톱 설정 |
 | **desktop-account**<br>[그림](dark/desktop-account.png) | **데스크톱 · CLI 세션 표시** · 1024px<br>Windows 계정의 세션을 전용 서버에 표시할 때 볼 수 있는 사람을 확인합니다. | 전용 서버에서 CLI 세션 표시를 선택 |
@@ -27,6 +31,7 @@
 | **chat-update-retry**<br>[그림](dark/chat-update-retry.png) | **상단 업데이트 안내 · 적용 실패** · 1366px<br>파일 검사에 실패하면 기존 코드로 작업을 계속합니다. 오류는 버튼 아래에 보이고, 새 파일을 확인한 뒤 다시 적용할 수 있습니다. | 실제 |
 | **chat-update-ready**<br>[그림](dark/chat-update-ready.png) | **상단 업데이트 안내 · 새로고침** · 1366px<br>서버가 새 버전을 적용하면 열린 창에서 새로고침할 수 있습니다. 쓰던 글과 선택한 대화는 유지됩니다. | 실제 |
 | **chat-limits**<br>[그림](dark/chat-limits.png) | **위쪽 줄 · 구독 한도 표시** · 1366px<br>모델마다 5시간 창과 주간 창의 사용률을 보여 주는 한도 표시. 시연 값(Claude 42%·18% 등)은 미리 넣어 둔 것입니다. | 재현: 한도 값은 시연용 파일(usage-limits.json)에 미리 넣음 |
+| **chat-nas-standby**<br>[그림](dark/chat-nas-standby.png) | **NAS 중앙 서버 · 열람 전용** · 1366px<br>이전 확인 중인 NAS에서 도구 메뉴와 전송이 잠긴 입력창을 함께 봅니다. | 시연 서버의 메타데이터에 열람 전용 NAS 상태를 지정 |
 | **chat-menu-tools**<br>[그림](dark/chat-menu-tools.png) | **「도구 ▾」 메뉴** · 1366px<br>위쪽 줄의 「도구 ▾」를 연 모습. 작업 기록·다기기 클러스터·자동 백업 화면으로 가는 링크와 옆 패널·사용량·예약·팀·프로젝트·Codex 승인·접속 패널, 맨 아래 연결 상태. | 실제 |
 | **chat-menu-filter**<br>[그림](dark/chat-menu-filter.png) | **「필터」 메뉴** · 1366px<br>위쪽 줄의 「필터」를 연 모습. 보이는 항목(모델별 답변, 사용자 입력)과 전체 보기에서 폴더·컴퓨터로 좁히는 선택. | 실제 |
 | **chat-conv-list**<br>[그림](dark/chat-conv-list.png) | **대화 목록** · 1366px<br>왼쪽 대화 목록. 「고정」 묶음(⤒), 「오늘」 묶음, 모델 꼬리표, 폴더·시각·기록 수, 「교차 대화」·「이 창에서 만듦」 표시, 역할. 답을 만드는 중인 대화에는 움직이는 점이 붙습니다. | 실제 |
@@ -141,6 +146,7 @@
 | **backup-settings**<br>[그림](dark/backup-settings.png) | **자동 백업 · 설정 바꾸기** · 1366px<br>「설정 바꾸기」를 펼친 모습. 이 PC(폴더에 백업 켜기·폴더), 추가 위치(NAS·외장 디스크 폴더, NAS 로그인 계정·암호), 보존 규칙(최근 시점 개수, 하루 1개씩 남길 날 수, 전체 백업 주기·개수), 암호화(백업 파일 암호화·암호), 「설정 저장」·「자동 백업 끄기」. | 실제 |
 | **backup-run-done**<br>[그림](dark/backup-run-done.png) | **자동 백업 · 「지금 즉시 백업+검증」 뒤** · 1366px<br>「지금 즉시 백업+검증」을 누른 뒤의 상태 상자. 맨 위에 백업과 복원 검사를 마쳤다는 줄과 위치별 결과, 그 아래 평소의 상태(저장 위치, 되돌릴 시점 수, 보존 규칙, 최근 작업). | 실제 |
 | **backup-remote**<br>[그림](dark/backup-remote.png) | **자동 백업 · 다른 기기에서 연 창** · 1366px<br>다른 기기(로그인한 휴대폰 등)에서 /backup을 열고 단추를 누른 모습. 「이 설정은 이 PC에서 연 창(http://localhost:서버 포트)에서만 보고 바꿀 수 있습니다. …」 안내가 나오고 상태는 비어 있습니다. 주소의 포트는 서버가 실제로 쓰는 포트입니다(그림은 시연 서버의 47881). | 실제(X-Forwarded-For 헤더를 붙여 다른 기기로 보이게 하고 시연 비밀번호로 로그인했다가 찍은 뒤 로그아웃) |
+| **cluster-nas**<br>[그림](dark/cluster-nas.png) | **NAS 중앙 서버 · 작업 사본과 예상 용량** · 1270px<br>NAS 여유 공간과 연결된 PC를 확인하고 가져올 경로, 제외할 폴더, 캐시 상한을 지정한 뒤 예상 용량을 계산합니다. | 시연용 프로젝트와 PC의 상태 및 예상 용량 응답을 사용 |
 | **cluster-overview**<br>[그림](dark/cluster-overview.png) | **다기기 클러스터 화면** · 1366px<br>다기기 클러스터 · NAS · 프로젝트 화면. 시연에서는 워커 기기 1대와 Tailscale 피어를 가로채기로 채웠습니다. | 가로채기: /api/cluster/status(코디네이터·엔진·Tailscale·워커), /api/work-versions/github-list(GitHub 계정) |
 | **cluster-projects**<br>[그림](dark/cluster-projects.png) | **다기기 클러스터 · 프로젝트 등록** · 1366px<br>「실제 프로젝트 등록」 영역. 폴더·이름·project_id·자료 폴더·GitHub 저장소 입력과 아래 등록 목록(시연: shop-cart). 프로젝트마다 「GitHub 자동 푸시: 꺼짐」·「켜기」, 「공개 저장소에도 푸시: 막음 (비공개 저장소에만 푸시)」·「허용」, 「등록 해제」. | 가로채기: /api/cluster/status, /api/work-versions/github-list (프로젝트 목록은 실제) |
 | **cluster-project-autopush**<br>[그림](dark/cluster-project-autopush.png) | **다기기 클러스터 · 프로젝트의 자동 푸시** · 1366px<br>등록 목록의 프로젝트 줄(shop-cart). 「GitHub 자동 푸시: 켜짐」·「끄기」, 「공개 저장소에도 푸시: 허용」·「막기」, 허용했을 때만 나오는 금지어 칸과 「금지어 저장」, 「마지막 자동 푸시: 성공 · 시각」, 「등록 해제」. (켜기·허용을 누를 때 뜨는 확인 창은 브라우저 기본 창이라 그림에 없습니다.) | 가로채기: /api/work-versions/projects(자동 푸시 켜짐·공개 저장소 허용·금지어), /api/work-versions/autopush/status(마지막 푸시 기록), /api/cluster/status, /api/work-versions/github-list. 시연 서버는 실제로 푸시하지 않음 |

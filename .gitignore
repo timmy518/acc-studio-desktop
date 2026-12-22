@@ -67,3 +67,9 @@ Thumbs.db
 # Generated Windows release and integration test builds
 /desktop/out/
 /desktop/test-out/
+# Private NAS deployment, including the Tailscale identity
+deploy/central/instance/
+deploy/central/.env
+deploy/central/*.tar
+deploy/central/*.tar.gz
+deploy/central/*.zip

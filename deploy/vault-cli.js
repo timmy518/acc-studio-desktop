@@ -76,6 +76,8 @@ async function main() {
   const stateDir = path.resolve(arg(rest, '--state') || process.env.AGENTS_STATE_DIR || '/data/handoff/state');
   const masterKey = arg(rest, '--master-key');
   if (masterKey) process.env.AGENTCHAT_MASTER_KEY_FILE = path.resolve(masterKey);
+  else if (process.env.ACC_NAS_CENTRAL === '1' && fs.existsSync('/home/node/.agentchat/master.key'))
+    process.env.AGENTCHAT_MASTER_KEY_FILE = '/home/node/.agentchat/master.key';
 
   if (cmd === 'init-key') {
     const mp = vault.masterKeyPath(stateDir);

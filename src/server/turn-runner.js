@@ -35,6 +35,7 @@ function startEvent(job) {
 }
 
 function createTurnRunner({
+  central,
   command,
   running, broadcast, finishJob, flushPreNotes, sessions,
   setup: { refreshCodexModels, applyDefaults, resolveProject, effortModel, maybeStartFresh, prepareCross },
@@ -97,7 +98,7 @@ function createTurnRunner({
     const { bin, args } = buildCommand(job);
     if (job.worker || job.command) {
       try {
-        if (shouldUseWorker(job, bin)) throw Error(T('지휘 모드는 이 PC에서 실행할 수 있는 CLI가 필요합니다.'));
+        if (!central && shouldUseWorker(job, bin)) throw Error(T('지휘 모드는 이 PC에서 실행할 수 있는 CLI가 필요합니다.'));
         command.prepare(job);
       } catch (e) { return finishJob(job, { ok: false, error: e.message }); }
     }

@@ -21,7 +21,7 @@ function environment({ root, port, lan, lang, sessions }, inherited, loop) {
   // Never borrow the profile, passwords, proxy, cluster or job identity of a
   // web server which happened to be the parent of the installer/desktop.
   for (const key of Object.keys(env)) {
-    if (/^(AGENT_CHAT_|AGENTS_|AGENTCHAT_|LIVE_VIEW_|NAS_|CLUSTER_|WORK_|ACC_DESKTOP_|NODE_OPTIONS$|NODE_PATH$)/i.test(key))
+    if (/^(AGENT_CHAT_|AGENTS_|AGENTCHAT_|LIVE_VIEW_|NAS_|CLUSTER_|WORK_|ACC_(?:DESKTOP|NAS|CENTRAL|LAN|TAILSCALE)_|NODE_OPTIONS$|NODE_PATH$)/i.test(key))
       delete env[key];
   }
   if (inherited.AGENT_CHAT_CLI_RUNNER) env.AGENT_CHAT_CLI_RUNNER = inherited.AGENT_CHAT_CLI_RUNNER;

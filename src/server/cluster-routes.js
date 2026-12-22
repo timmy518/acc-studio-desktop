@@ -4,11 +4,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { T } = require('./i18n');
 
+const protocol = require('../cluster/central-protocol');
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
-const WORKER_API = /^\/api\/cluster\/(register|heartbeat|unregister|poll|complete|stream|approval)$/;
+const WORKER_API = /^\/api\/cluster\/(register|heartbeat|unregister|poll|accepted|complete|stream|approval|transfer|control|relay|packet|receipt)$/;
 
 function createClusterRoutes({
-  cluster, versions, remoteTaskJobs, WEB_DIR, isLoopback, workRemoteOk, json, readBody,
+  cluster, agent, jobKey, pump, versions, remoteTaskJobs, WEB_DIR, isLoopback, workRemoteOk, json, readBody,
   handleLine, broadcast, approvalAsk, approvalSummary, askTool,
   serveGit = (...args) => require('../studio/vcs/studio-git-http').serve(...args),
   serveMount = (...args) => require('../studio/vcs/studio-dav').serve(...args),
@@ -17,17 +18,21 @@ function createClusterRoutes({
   // Worker requests arrive before window sign-in. Match only these POSTs and a remote
   // Git request accepted by the coordinator. No other URL skips the window's checks.
   function matchWorker(req, url) {
+    if (cluster.central && req.method === 'GET' && url.pathname === '/api/central/identity')
+      return (request, res) => json(res, 200, cluster.central.info());
     if (req.method === 'POST' && WORKER_API.test(url.pathname)) return worker;
     if (url.pathname.startsWith('/work-git/') && !isLoopback(req) && versions && cluster.checkToken(req)) return git;
     return null;
   }
 
   async function worker(req, res, url) {
-    if (!isLoopback(req) && !cluster.checkToken(req)) return json(res, 403, { error: '유효한 클러스터 토큰이 필요합니다.' });
+    if ((cluster.central || !isLoopback(req)) && !cluster.checkToken(req)) return json(res, 403, { error: '유효한 클러스터 토큰이 필요합니다.' });
     try {
-      const b = JSON.parse(await readBody(req) || '{}');
-      const op = url.pathname.slice('/api/cluster/'.length);
-      if (op === 'register') return json(res, 200, { ok: true, worker: cluster.registerWorker(b) });
+      let b = JSON.parse(await readBody(req) || '{}');
+      let op = url.pathname.slice('/api/cluster/'.length);
+      const central = cluster.central;
+      if (['transfer', 'control', 'relay', 'packet', 'receipt', 'accepted'].includes(op) && !central) return json(res, 404, { error: 'Central mode is off' });
+      if (op === 'register') return json(res, 200, { ok: true, worker: cluster.registerWorker(b), ...(central && { central: central.info() }) });
       if (op === 'heartbeat') {
         const w = cluster.heartbeat(String(b.workerId || ''), b);
         if (!w) return json(res, 404, { error: '미등록 워커입니다. 다시 register 하세요.' });
@@ -35,22 +40,70 @@ function createClusterRoutes({
       }
       if (op === 'unregister') return json(res, 200, cluster.unregisterWorker(String(b.workerId || '')));
       if (op === 'poll') {
-        const task = await cluster.pollTask(String(b.workerId || ''), b.waitMs);
+        const id = String(b.workerId || '');
+        const task = await (central ? cluster.pollTask(id, b.waitMs, b.active) : cluster.pollTask(id, b.waitMs));
         return json(res, 200, { ok: true, task });
+      }
+      if (central && op === 'receipt') {
+        const confirmed = central.receipt(b);
+        return json(res, 200, { confirmed, active: !!cluster.owned(b) });
+      }
+      if (central && op === 'complete' && central.completed(b)) return json(res, 200, { ok: true, confirmed: true });
+      const task = central && cluster.owned(b);
+      if (central && (b.claim || cluster.tasks.get(b.taskId)?.central || ['transfer', 'control', 'relay', 'packet', 'accepted'].includes(op))) {
+        if (!task) return json(res, 409, { error: T('작업 실행 권한이 만료되었습니다.') });
+        const job = remoteTaskJobs.get(task.taskId);
+        if (op === 'packet') {
+          const part = protocol.packet(central, task, b);
+          if (!part.body) return json(res, 200, part);
+          op = b.action;
+          b = part.body;
+        }
+        if (op === 'accepted') {
+          if (!task.accepted) {
+            if (!/^[0-9a-f]{32}$/.test(b.delivery)) throw Error('Invalid delivery');
+            task.accepted = b.delivery;
+            try { central.save(task); } catch (e) { task.accepted = false; throw e; }
+          }
+          return json(res, 200, { ok: task.accepted === b.delivery });
+        }
+        if (op === 'relay') return await protocol.relay(task, job, b, agent, jobKey, res);
+        if (op === 'control') return json(res, 200, central.control(task, b));
+        if (op === 'transfer') return json(res, 200, await central.workspaces.transfer(job, task, b));
+        if (op === 'stream') {
+          if (!Number.isSafeInteger(b.seq) || b.seq < 1 || !Array.isArray(b.lines)) throw Error('Invalid progress record');
+          const next = (task.lastStream || 0) + 1;
+          if (b.seal) {
+            if (b.seq >= next) return json(res, 200, { replayFrom: next });
+            if ((task.saved || 0) < b.seq) {
+              task.saved = task.lastStream;
+              try { central.save(task); } catch (e) { task.saved = 0; throw e; }
+            }
+            return json(res, 200, { ok: true, saved: task.saved });
+          }
+          if (b.seq < next) return json(res, 200, { ok: true, saved: task.saved || 0 });
+          if (b.seq > next) return json(res, 200, { replayFrom: next });
+        }
+        if (op === 'complete' && b.ok && ['copy', 'chat'].includes(task.central.policy.mode) &&
+            !['readonly', 'plan'].includes(job.mode) && !central.workspaces.committed(task.taskId))
+          return json(res, 409, { error: T('작업 파일이 아직 NAS에 저장되지 않았습니다.') });
       }
       if (op === 'stream') {
         const job = remoteTaskJobs.get(String(b.taskId || ''));
         if (job && job.status !== 'done' && Array.isArray(b.lines)) {
           for (const ln of b.lines) {
-            if (typeof ln === 'string' && ln.trim()) handleLine(job, ln.trim(), { deferFinish: true });
+            if (typeof ln !== 'string' || !ln.trim()) continue;
+            if (task && require('../cluster/worker-changes').receiveChange(job, task, versions?.fileJournal, ln)) continue;
+            handleLine(job, ln.trim(), { deferFinish: true });
           }
+          if (task) protocol.progress(central, job, task, b.seq);
         }
-        return json(res, 200, { ok: true });
+        return json(res, 200, task ? { ok: true, saved: task.saved || 0 } : { ok: true });
       }
       if (op === 'approval') return await answerApproval(res, b);
       if (op === 'complete') {
         const t = cluster.completeTask(String(b.taskId || ''), String(b.workerId || ''), { ok: !!b.ok, result: b.result ?? null, error: b.error ?? null });
-        return json(res, 200, { ok: true, task: t });
+        return json(res, 200, t.central ? { ok: true, confirmed: true } : { ok: true, task: t });
       }
     } catch (e) { return json(res, 400, { error: e.message }); }
   }
@@ -113,13 +166,25 @@ function createClusterRoutes({
       if (req.method === 'GET' && url.pathname === '/api/cluster/status') {
         return json(res, 200, {
           ...cluster.snapshot(),
+          ...(cluster.central && { central: protocol.status(cluster.central) }),
           capabilities: capabilities(),
           clusterTokenConfigured: !!cluster.tokenConfigured,
-          ...(isLoopback(req) ? { clusterTokenHint: cluster.token } : {}) // the join command with the real token, only in a window opened on this PC
+          ...(isLoopback(req) && !cluster.central ? { clusterTokenHint: cluster.token } : {}) // the join command with the real token, only in a window opened on this PC
         });
       }
       if (req.method === 'POST' && req.headers['x-agent-chat'] !== '1') return json(res, 403, { error: T('요청 헤더가 필요합니다') });
       const b = JSON.parse(await readBody(req) || '{}');
+      if (cluster.central && req.method === 'POST' && url.pathname === '/api/cluster/estimate') {
+        return json(res, 200, await cluster.central.workspaces.estimate(b.cwd, b));
+      }
+      if (cluster.central && req.method === 'POST' && url.pathname === '/api/cluster/project') {
+        const policy = cluster.central.setPolicy(b.cwd, b);
+        pump();
+        return json(res, 200, { ok: true, policy });
+      }
+      if (cluster.central && req.method === 'POST' && url.pathname === '/api/cluster/reconcile') {
+        return json(res, 200, protocol.reconcile(cluster.central, cluster.tasks.get(b.taskId), b.confirm));
+      }
       if (req.method === 'POST' && url.pathname === '/api/cluster/dispatch') {
         const t = cluster.enqueueTask({ ...b, requestedBy: b.requestedBy || 'gui' });
         if (b.wait !== false) {

@@ -61,7 +61,7 @@ function createWindowEvents({ versions, jobs }) {
 
 function createWindowStatus({
   json, windowEvents, AGENTS, LOG, LAN, PORT, sessions, norm, defaultCwd, instructionsFor,
-  cache, refresh, running, queues, jobRoot, queuedView, pendingApprovals, busyReason,
+  central, cache, refresh, running, queues, jobRoot, queuedView, pendingApprovals, busyReason,
   bins, leadAvailable,
   refreshCodexModels, modelChoices, claudeCliState, hasAgentAvailable,
   access, terminals, browserPane, reviewDefault, turnTimeoutMs,
@@ -97,6 +97,7 @@ function createWindowStatus({
     await refreshCodexModels();
     refresh();
     return json(res, 200, {
+      ...(central && { central: central.info() }),
       log: LOG, logSize: cache.cur.size, archives: cache.archives.size, total: cache.entries.length,
       host: os.hostname(), lang: { current: i18n.current(), chosen: i18n.chosen(), system: i18n.systemLang() },
       defaultCwd: defaultCwd(), folders: folderList(), sessions: sessions.byFolder,

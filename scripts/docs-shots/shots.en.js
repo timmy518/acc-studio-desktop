@@ -16,7 +16,11 @@ module.exports = {
   'desktop-setup-ready': { title: 'Desktop · installation complete', desc: 'Open the app directly after installation.', how: 'The completion screen of the native setup dialog' },
   'desktop-connect': { title: 'Desktop · existing local server', desc: 'Enter the existing server port and choose whether to reconnect on startup.', how: 'The English connection screen embedded in the app' },
   'desktop-start': { title: 'Desktop · standalone', desc: 'Start the bundled server. By default only this PC can connect.', how: 'First launch of the English connection screen' },
-  'desktop-remote': { title: 'Desktop · remote server', desc: 'Enter the HTTPS address of a server running on another computer.', how: 'Remote server selected with an example address' },
+  'desktop-remote': { title: 'Desktop · remote server', desc: 'Enter the HTTPS address of a NAS or a server running on another computer.', how: 'Remote server selected with an example address' },
+  'desktop-existing-outage': { title: 'Desktop · existing local server unavailable', desc: 'Open emergency standalone mode from settings when the web server on the PC goes offline.', how: 'A sample outage of an existing local connection' },
+  'desktop-emergency': { title: 'Desktop · emergency standalone mode', desc: 'Use the local bundled server. Stopping it restores the previous connection preferences.', how: 'The settings panel in emergency mode' },
+  'desktop-nas': { title: 'Desktop · NAS addresses and recent messages', desc: 'Test the primary NAS address and two alternates, then choose automatic switching and encrypted recent messages.', how: 'The embedded connection form with three sample HTTPS routes and test results' },
+  'desktop-nas-recovery': { title: 'Desktop · NAS outage and emergency mode', desc: 'Keep an unfinished draft, reconnect, read recent messages or start in emergency mode.', how: 'The embedded settings panel with a sample outage and a saved excerpt available' },
   'desktop-remote-bar': { title: 'Desktop · remote sign-in address', desc: 'Check the server address in the toolbar before entering a password.', how: 'The toolbar before sign-in with an example address' },
   'desktop-remote-connected': { title: 'Desktop · remote connection details', desc: 'Review the signed-in server address and status or disconnect.', how: 'Desktop settings with a sample remote connection' },
   'desktop-connected': { title: 'Desktop · connection details', desc: 'Check the server address and version while connected to an existing server.', how: 'Embedded settings with a sample connection' },
@@ -46,6 +50,11 @@ module.exports = {
     title: 'Top bar · plan limits',
     desc: 'The limits badge showing each model\'s usage of its 5-hour and weekly windows. The demo values (Claude 42% and 18%, and so on) were put in beforehand.',
     how: 'Staged: the limit values were put into the demo\'s file (usage-limits.json) beforehand'
+  },
+  'chat-nas-standby': {
+    title: 'Read-only NAS workspace',
+    desc: 'The Tools menu and the disabled composer during a NAS migration rehearsal.',
+    how: 'The demo metadata reports a coordinator in standby'
   },
   'chat-menu-tools': {
     title: 'The "Tools ▾" menu',
@@ -519,6 +528,11 @@ module.exports = {
     title: 'Automatic backup · a window opened on another device',
     desc: '/backup opened on another device (a signed-in phone and so on) with a button pressed. The message "This setting can only be viewed and changed in a window opened on this PC (http://localhost:<server port>). …" appears and the status is empty. The port in the address is the one the server really uses (47881, the demo server\'s, in the picture).',
     how: 'Real (an X-Forwarded-For header makes it look like another device; signed in with the demo password, signed out after the shot)'
+  },
+  'cluster-nas': {
+    title: 'NAS coordinator and working copy size',
+    desc: 'Check NAS capacity and available PCs, choose folders and exclusions, set a cache budget, and preview disk use.',
+    how: 'Sample project, worker and size estimate responses'
   },
   'cluster-overview': {
     title: 'Multi-device cluster page',

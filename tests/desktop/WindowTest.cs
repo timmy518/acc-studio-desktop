@@ -409,6 +409,34 @@ namespace AccStudio
                 await Ui(panel, "el('statusText').innerText.includes('Recovery paused')", "missing recovery warning");
                 await Disconnect(false);
                 Expect(!Connected && Runtime.Owner() == null, "explicit idle stop of surviving worker");
+                string before = File.ReadAllText(Runtime.Prefs);
+                await Connect(new Choice { port = port, own = false });
+                Expect(routeFailure && !Connected, "an offline existing PC server also offers recovery");
+                await Ui(panel, "!el('emergency').hidden && !el('retryRoute').hidden", "local outage recovery controls");
+                await HandleAction(new Request { action = "emergency" });
+                Expect(Connected && choice.own && choice.Emergency && choice.port != port, "local emergency leaves the original port free");
+                await Ui(workspace, "state.convsReady && !!document.getElementById('newChat')", "local emergency workspace opens");
+                // A previously used standalone profile can have history without
+                // a selected target on a new port. Select the target explicitly.
+                await workspace.ExecuteScriptAsync("document.querySelector('#newChat').click();document.querySelector('#agClaude').click()");
+                await Ui(workspace, "state.fresh && !state.sel && composerRouteReady()", "local recovery can create a conversation");
+                await workspace.ExecuteScriptAsync("document.querySelector('#text').value='emergency-only';document.querySelector('#text').dispatchEvent(new Event('input'));document.querySelector('#go').click()");
+                await Ui(workspace, "state.sel && state.entries.some(e=>e.role==='assistant' && state.sel.members.includes(e.session_id) && e.summary.includes('emergency-only')) && !state.sending",
+                    "local emergency receives its own reply");
+                await Disconnect(false);
+                Expect(before == File.ReadAllText(Runtime.Prefs) && Runtime.Owner() == null, "original PC connection kept after recovery");
+                string fault = Path.Combine(Runtime.Home, "proxy-mode");
+                File.WriteAllText(fault, "down");
+                await Connect(new Choice { remote = testA, port = 0, alternatives = new[] { testB }, serverId = "dd56e724-bf07-423d-bace-c778d32fa949" });
+                Expect(routeFailure && !Connected, "full central outage exposes local recovery");
+                await HandleAction(new Request { action = "emergency" });
+                Expect(Connected && choice.own && choice.Emergency && !choice.lan && !choice.sessions, "emergency mode uses a local private server");
+                await Ui(workspace, "state.convsReady && state.entries.some(e=>e.role==='assistant' && e.summary.includes('emergency-only'))", "emergency workspace retains local history");
+                await workspace.ExecuteScriptAsync("document.querySelector('#newChat').click()");
+                await Ui(workspace, "state.fresh && composerRouteReady()", "emergency workspace opens");
+                await Disconnect(false);
+                Expect(before == File.ReadAllText(Runtime.Prefs) && Runtime.Owner() == null, "emergency stop restores the unchanged previous startup settings");
+                File.Delete(fault);
                 Report("PASS complete");
             }
             catch (Exception ex)
@@ -416,6 +444,9 @@ namespace AccStudio
                 Report("FAILED " + ex + " " + message);
                 if (workspace != null) {
                     Report("Page: " + await workspace.ExecuteScriptAsync("document.body.innerText.slice(-600)"));
+                }
+                if (Connected && choice.Emergency) {
+                    try { await Disconnect(false); } catch (Exception) { Report("Emergency fixture could not stop cleanly"); }
                 }
                 Environment.ExitCode = 1;
             }

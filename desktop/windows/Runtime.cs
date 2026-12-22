@@ -28,22 +28,39 @@ namespace AccStudio
         public int localPort { get; set; }
         public int dedicatedPort { get; set; }
         public string lastRemote { get; set; }
+        public string[] alternatives { get; set; }
+        public string serverId { get; set; }
+        public bool recent { get; set; }
+        public bool primaryOnly { get; set; }
+        internal bool Emergency { get; set; }
+        internal string ActiveRemote { get; set; }
         internal string OpenChat { get; set; }
+        internal bool Central => Remote && (!string.IsNullOrEmpty(serverId) || alternatives?.Length > 0 || recent);
+        internal string[] Routes => new[] { remote }.Concat(alternatives ?? Array.Empty<string>()).Distinct().ToArray();
         internal void KeepAddresses(Choice previous)
         {
             localPort = !Remote && !own ? port : previous?.LocalPort ?? 47862;
             dedicatedPort = own ? port : previous?.DedicatedPort ?? 47863;
             lastRemote = Remote ? remote : previous?.LastRemote;
+            if (!Remote && previous != null) {
+                alternatives = previous.alternatives;
+                serverId = previous.serverId;
+                recent = previous.recent;
+                primaryOnly = previous.primaryOnly;
+            }
         }
         internal int LocalPort => !Remote && !own ? port : localPort >= 1024 && localPort <= 65535 ? localPort : 47862;
         internal int DedicatedPort => own ? port : dedicatedPort >= 1024 && dedicatedPort <= 65535 ? dedicatedPort : 47863;
         internal string LastRemote => Remote ? remote : RemoteServer.Origin(lastRemote);
         internal bool Remote => remote != null;
-        internal Uri Address => Remote ? new Uri(remote) : new Uri("http://127.0.0.1:" + port + "/");
+        internal Uri Address => Remote ? new Uri(ActiveRemote ?? remote) : new Uri("http://127.0.0.1:" + port + "/");
         internal bool Valid => Remote
-            ? !own && !lan && !sessions && port == 0 && RemoteServer.Origin(remote) == remote
+            ? !own && !lan && !sessions && port == 0 && RemoteServer.Origin(remote) == remote &&
+              (alternatives == null || alternatives.Length <= 2 && alternatives.All(s => s != null && RemoteServer.Origin(s) == s)) &&
+              (ActiveRemote == null || Routes.Contains(ActiveRemote)) &&
+              (string.IsNullOrEmpty(serverId) || Guid.TryParseExact(serverId, "D", out _))
             : port >= 1024 && port <= 65535;
-        internal string Profile => Remote ? RemoteServer.Profile(remote) :
+        internal string Profile => Remote ? RemoteServer.Profile(ActiveRemote ?? remote) :
             Path.Combine(Runtime.Home, own ? "private" : "connected", port.ToString());
     }
 
@@ -51,6 +68,9 @@ namespace AccStudio
     {
         public string action { get; set; }
         public string remote { get; set; }
+        public string[] alternatives { get; set; }
+        public bool recent { get; set; }
+        public bool primaryOnly { get; set; }
         public string permission { get; set; }
         public int number { get; set; }
         public int port { get; set; }
@@ -67,6 +87,9 @@ namespace AccStudio
     {
         public bool remote { get; set; }
         public string address { get; set; }
+        public string[] alternatives { get; set; }
+        public bool recent { get; set; }
+        public bool primaryOnly { get; set; }
         public string attachPort { get; set; }
         public string ownPort { get; set; }
         public bool own { get; set; }
@@ -216,6 +239,8 @@ namespace AccStudio
         {
             if (choice.Remote) {
                 if (!choice.Valid) throw new ServerError(RemoteServer.InvalidAddress);
+                if (choice.Central) return await RemoteServer.Choose(choice, false) ??
+                    throw new ServerError("같은 NAS 중앙 서버에 연결할 수 없습니다. 첫 연결에서는 기본 주소에 접속할 수 있어야 합니다.");
                 return await Probe(choice, true) ?? throw new ServerError("원격 ACC Studio를 확인하지 못했습니다. 주소, 네트워크와 HTTPS 인증서를 확인하세요.");
             }
             if (!choice.Valid) throw new ServerError("포트는 1024부터 65535까지 입력하세요.");

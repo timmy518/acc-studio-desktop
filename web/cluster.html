@@ -28,6 +28,41 @@
   </aside>
   <main>
     <div id="status" role="status" aria-live="polite"></div>
+    <section id="nasPanel" hidden>
+      <div class="nas-head"><h1>NAS 중앙 서버</h1><span id="nasState"></span></div>
+      <div id="nasFacts"></div>
+      <details class="nas-identity"><summary>연결 주소와 서버 ID</summary><code id="nasIdentity"></code></details>
+      <div id="nasRuns"></div>
+      <h2>프로젝트별 작업 설정</h2>
+      <form id="nasForm">
+        <fieldset id="nasFields">
+          <label>NAS 프로젝트<select id="nasProject" required></select></label>
+          <div class="nas-grid">
+            <label>작업 파일<select id="nasMode">
+              <option value="copy">NAS 원본에서 작업 사본 받기</option>
+              <option value="chat">대화와 첨부만 받기</option>
+              <option value="bound">지정한 PC의 기존 폴더 사용</option>
+              <option value="hold">원본 연결 전까지 보류</option>
+            </select></label>
+            <label>실행 PC<select id="nasWorker"></select></label>
+          </div>
+          <label id="nasBindingRow">PC에 등록한 폴더<select id="nasBinding"></select></label>
+          <div id="nasCopy">
+            <div class="nas-grid">
+              <label>가져올 경로 <span>한 줄에 하나씩 입력하세요. 비워 두면 전체를 받습니다.</span><textarea id="nasInclude" spellcheck="false" rows="3"></textarea></label>
+              <label>제외할 파일·폴더 이름 <span>한 줄에 하나씩 입력하세요.</span><textarea id="nasExclude" spellcheck="false" rows="3"></textarea></label>
+            </div>
+            <div class="nas-grid nas-budget">
+              <label>다운로드 캐시 상한 (GiB)<input id="nasCache" type="number" min="0" step="any" placeholder="PC 기본값"></label>
+              <label><input id="nasKeep" type="checkbox"> 확인된 작업 사본을 PC에 유지</label>
+            </div>
+            <div class="actions"><button type="button" id="nasEstimate">예상 용량 계산</button><span id="nasBytes" role="status"></span></div>
+          </div>
+          <p class="meta" id="nasHint"></p>
+          <div class="actions"><button type="submit" class="primary">설정 저장</button><span id="nasResult" role="status"></span></div>
+        </fieldset>
+      </form>
+    </section>
 
     <section>
       <h2>연결된 연산 워커 기기 (0 토큰 GUI)</h2>

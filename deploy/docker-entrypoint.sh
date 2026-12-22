@@ -17,6 +17,17 @@ if [ "$(id -u)" = "0" ]; then
     chmod 0400 /home/node/.agentchat/master.key
     export AGENTCHAT_MASTER_KEY_FILE=/home/node/.agentchat/master.key
   fi
+  # A root-only certificate mount is normal on a NAS. Keep the bind mount
+  # read-only and copy the pair into the same private runtime area as the key.
+  if [ "${ACC_NAS_CENTRAL:-}" = "1" ] && [ -n "${ACC_LAN_TLS_DIR:-}" ] &&
+     [ -f "$ACC_LAN_TLS_DIR/privkey.pem" ] && [ -f "$ACC_LAN_TLS_DIR/fullchain.pem" ]; then
+    mkdir -p /home/node/.agentchat/tls
+    cp "$ACC_LAN_TLS_DIR/privkey.pem" "$ACC_LAN_TLS_DIR/fullchain.pem" /home/node/.agentchat/tls/
+    chown -R node:node /home/node/.agentchat
+    chmod 0700 /home/node/.agentchat /home/node/.agentchat/tls
+    chmod 0400 /home/node/.agentchat/tls/*.pem
+    export ACC_LAN_TLS_DIR=/home/node/.agentchat/tls
+  fi
   exec setpriv --reuid=node --regid=node --init-groups "$@"
 fi
 exec "$@"

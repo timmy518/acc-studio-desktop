@@ -66,7 +66,7 @@ function compile(compiler, webview, testing) {
     '/warnaserror+', '/deterministic', '/codepage:65001', '/langversion:latest',
     '/out:' + path.join(app, title), '/win32icon:' + path.join(out, 'studio.ico'),
     '/win32manifest:' + path.join(out, 'Assembly.manifest'),
-    '/reference:System.Windows.Forms.dll,System.Drawing.dll,System.Net.Http.dll,System.Web.Extensions.dll',
+    '/reference:System.Windows.Forms.dll,System.Drawing.dll,System.Net.Http.dll,System.Web.Extensions.dll,System.Security.dll',
     ...['Core', 'WinForms'].map(name => '/reference:' + path.join(webview, 'lib/net462/Microsoft.Web.WebView2.' + name + '.dll')),
     ...['ko.html', 'en.html', 'strings.json'].map(name => '/resource:' + path.join(out, name) + ',' + name),
     path.join(out, 'Version.cs'), ...files];

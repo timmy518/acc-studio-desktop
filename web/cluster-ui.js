@@ -25,6 +25,124 @@ function el(tag, text) {
   return n;
 }
 
+const gib = bytes => bytes >= 1024 ** 3 ? (bytes / 1024 ** 3).toFixed(1) + ' GiB'
+  : bytes >= 1024 ** 2 ? (bytes / 1024 ** 2).toFixed(1) + ' MiB'
+  : bytes >= 1024 ? (bytes / 1024).toFixed(1) + ' KiB' : bytes + ' B';
+function centralPanel(st) {
+  const c = st.central;
+  $('nasPanel').hidden = !c;
+  if (!c) return;
+  const workers = st.workers.filter(w => w.protocol === 1);
+  const running = st.tasks.filter(t => t.jobId && ['assigned', 'running', 'queued'].includes(t.status));
+  const projects = new Map(c.projects.map(p => [p.cwd, p]));
+  const label = c.standby ? T('열람 전용') : T('연결됨');
+  $('nasState').textContent = '● ' + label;
+  $('nasState').className = c.standby ? 'standby' : '';
+  $('nasIdentity').textContent = location.origin + '\n' + c.id;
+  const facts = [[T('NAS 여유 공간'), gib(c.availableBytes)], [T('연결된 PC'), workers.filter(w => w.status === 'online').length],
+    [T('실행 중'), running.filter(t => t.status === 'running').length], [T('대기 중'), c.queued + running.filter(t => t.status !== 'running').length]];
+  $('nasFacts').replaceChildren(...facts.map(([title, value]) => {
+    const row = el('div', title); row.append(el('strong', value)); return row;
+  }));
+  $('nasRuns').replaceChildren();
+  for (const task of running) {
+    const row = el('div'); row.className = 'nas-run';
+    row.append(el('span', [task.requireAgent, task.assignedHost || T('배정 대기'), task.interrupted ? T('PC 연결 끊김') : task.jobId].join(' · ')));
+    if (task.interrupted && !c.standby) {
+      const end = el('button', T('중단 상태 확인'));
+      end.onclick = async () => {
+        const value = prompt(T('해당 PC에서 실행이 끝났는지 확인하세요. 이 작업의 뒤늦은 저장을 차단하려면 다음 번호를 입력하세요.\n{0}', task.taskId));
+        if (!value) return;
+        try { await api('/api/cluster/reconcile', { taskId: task.taskId, confirm: value }); await loadAll(); }
+        catch (e) { msg(e.message, true); }
+      };
+      row.append(end);
+    }
+    $('nasRuns').append(row);
+  }
+  const project = $('nasProject'), mode = $('nasMode'), worker = $('nasWorker'), binding = $('nasBinding');
+  $('nasFields').disabled = c.standby || !projects.size;
+  const last = project.value;
+  project.replaceChildren(...Array.from(projects.keys(), cwd => new Option(cwd, cwd)));
+  if (projects.has(last)) project.value = last;
+  function bindOptions(selected) {
+    const names = workers.find(w => w.workerId === worker.value)?.bindings || [];
+    binding.replaceChildren(new Option(T('폴더 선택'), ''), ...names.map(n => new Option(n, n)));
+    if (selected && !names.includes(selected)) binding.add(new Option(selected, selected));
+    binding.value = selected || '';
+  }
+  let estimateId = 0;
+  function invalidateEstimate() { ++estimateId; $('nasBytes').textContent = ''; }
+  function describe() {
+    invalidateEstimate();
+    $('nasBindingRow').hidden = mode.value !== 'bound';
+    $('nasCopy').hidden = mode.value !== 'copy';
+    worker.required = binding.required = mode.value === 'bound';
+    worker.disabled = mode.value === 'hold';
+    $('nasHint').className = mode.value === 'hold' ? 'meta warn' : 'meta';
+    $('nasHint').textContent = ({
+      copy: T('변경한 파일만 NAS에 저장합니다. 충돌하거나 전송하지 못한 사본은 PC에 남습니다. 캐시와 작업 사본의 용량은 별도입니다.'),
+      bound: T('원본 파일은 지정한 PC에 남습니다. NAS는 대화와 작업 기록을 보관합니다.'),
+      chat: T('기존 프로젝트 파일은 내려받지 않습니다. 새로 만든 파일은 NAS 프로젝트에 저장합니다.'),
+      hold: T('원본을 옮기거나 PC 폴더를 연결하기 전까지 이 프로젝트에서 실행하지 않습니다.'),
+    })[mode.value];
+  }
+  function populate(p) {
+    if (!p) return;
+    $('nasResult').textContent = '';
+    mode.value = p.mode;
+    worker.replaceChildren(new Option(T('자동 선택'), ''), ...workers.map(w => new Option(w.hostname + ' · ' + w.workerId, w.workerId)));
+    if (p.worker && !workers.some(w => w.workerId === p.worker)) worker.add(new Option(p.worker + ' · ' + T('오프라인'), p.worker));
+    worker.value = p.worker || '';
+    bindOptions(p.binding);
+    $('nasInclude').value = (p.include || []).join('\n');
+    $('nasExclude').value = (p.exclude || []).join('\n');
+    $('nasCache').value = p.cacheGiB ?? '';
+    $('nasKeep').checked = !!p.keep;
+    describe();
+  }
+  project.onchange = () => populate(projects.get(project.value));
+  mode.onchange = describe;
+  worker.onchange = () => { invalidateEstimate(); bindOptions(''); };
+  for (const key of ['nasInclude', 'nasExclude', 'nasCache']) $(key).oninput = invalidateEstimate;
+  function selection() {
+    const lines = id => $(id).value.split('\n').map(v => v.trim().replace(/\\/g, '/')).filter(Boolean);
+    return { cwd: project.value, mode: mode.value, worker: mode.value === 'hold' ? '' : worker.value,
+      binding: binding.value, ...(mode.value === 'copy' && { include: lines('nasInclude'), exclude: lines('nasExclude'),
+        keep: $('nasKeep').checked, cacheGiB: $('nasCache').value }) };
+  }
+  $('nasEstimate').onclick = async () => {
+    const n = ++estimateId;
+    const form = selection();
+    $('nasEstimate').disabled = true;
+    $('nasBytes').textContent = T('계산 중…');
+    try {
+      const x = await api('/api/cluster/estimate', form);
+      if (n !== estimateId) return;
+      const pc = workers.find(w => w.workerId === form.worker);
+      const budget = Math.min(pc?.cacheBytes ?? Infinity, (form.cacheGiB === '' ? Infinity : Number(form.cacheGiB) * 1024 ** 3));
+      let title = T('작업 사본 {0}개 · {1} (첨부와 새 파일 제외)', x.files, gib(x.bytes));
+      if (Number.isFinite(budget)) title += ' · ' + T('캐시 추가 최대 {0}', gib(Math.min(budget, x.bytes)));
+      if (pc?.diskFree != null) title += ' · ' + T('PC 여유 {0}', gib(pc.diskFree));
+      if (pc?.diskFree < x.bytes) title += ' · ' + T('공간 부족 가능');
+      $('nasBytes').textContent = title;
+    } catch (err) { if (n === estimateId) $('nasBytes').textContent = err.message; }
+    finally { $('nasEstimate').disabled = false; }
+  };
+  $('nasForm').onsubmit = async e => {
+    e.preventDefault();
+    const value = selection();
+    $('nasFields').disabled = true;
+    try {
+      const result = await api('/api/cluster/project', value);
+      projects.set(project.value, result.policy);
+      $('nasResult').textContent = T('이 프로젝트의 다음 요청부터 적용합니다.');
+    } catch (err) { $('nasResult').textContent = err.message; }
+    finally { $('nasFields').disabled = c.standby; }
+  };
+  populate(projects.get(project.value));
+}
+
 async function loadAll() {
   msg(T('불러오는 중…'));
   try {
@@ -34,6 +152,7 @@ async function loadAll() {
       api('/api/work-versions/github-list').catch(() => null),
       api('/api/work-versions/autopush/status').catch(() => null)
     ]);
+    centralPanel(st);
     if (gl) {
       if (gl.topicUrl) { $('ghTopicLink').href = gl.topicUrl; $('ghTopicLink').hidden = false; }
       else $('ghTopicLink').hidden = true;
@@ -55,7 +174,8 @@ async function loadAll() {
     const ts = st.tailscale || {};
     const tsBox = $('tsList');
     tsBox.replaceChildren();
-    if (!ts.available) tsBox.append(el('div', T('Tailscale CLI 미설치')));
+    if (st.central && !ts.available) tsBox.append(el('div', T('Tailscale 연결 상태는 NAS의 전용 컨테이너에서 확인하세요.')));
+    else if (!ts.available) tsBox.append(el('div', T('Tailscale CLI 미설치')));
     else {
       if (ts.self) tsBox.append(el('div', T`본인: ${ts.self.hostname} (${(ts.self.ips || [])[0] || '-'})`));
       for (const p of ts.peers || []) {
@@ -70,6 +190,10 @@ async function loadAll() {
     $('joinNote').textContent = !st.clusterTokenConfigured ? T('CLUSTER_TOKEN이 정해져 있지 않아 서버를 다시 시작할 때마다 열쇠가 바뀝니다. 워커를 계속 쓰려면 서버를 CLUSTER_TOKEN 환경 변수와 함께 시작하세요.')
       : st.clusterTokenHint ? T('이 PC에서 연 창이라 실제 열쇠를 넣어 보여 줍니다. 다른 사람에게 보이지 않게 하세요.') : T('<CLUSTER_TOKEN> 자리에 서버를 시작할 때 정한 CLUSTER_TOKEN 값을 넣으세요.');
 
+    if (st.central) {
+      setOut('joinCmd', 'node bin/worker.js --home "<WORKER_HOME>" --coordinator ' + location.origin + ' --server-id ' + st.central.id);
+      $('joinNote').textContent = T('이전 도구가 만든 워커 폴더를 지정하세요. 다른 PC를 추가할 때는 NAS 컨테이너에서 central-control.js enroll로 새 폴더를 발급하세요.');
+    }
     const wl = $('workerList');
     wl.replaceChildren();
     if (!st.workers.length) {
@@ -82,6 +206,10 @@ async function loadAll() {
           el('div', T`${w.platform} · Tailscale ${w.tailscaleIp || '-'} · CPU ${w.cpus} · 여유 RAM ${w.memFreeMb} MiB · 활성 ${w.activeJobs}/${w.maxJobs > 0 ? w.maxJobs : T('무제한')}`),
           el('div', T`모델 CLI: ${(w.agents || []).join(', ') || T('없음')} · 도구: ${(w.tools || []).join(', ') || T('없음')}`)
         );
+        if (st.central && w.diskFree != null) {
+          const cap = w.cacheBytes === Number.MAX_SAFE_INTEGER ? T('무제한') : gib(w.cacheBytes || 0);
+          card.append(el('div', T('디스크 여유 {0} · 다운로드 캐시 상한 {1}', gib(w.diskFree), cap)));
+        }
         wl.append(card);
       }
     }

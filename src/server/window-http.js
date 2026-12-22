@@ -50,7 +50,7 @@ function createWindowHttp() {
   }
 
   function createHandler({
-    access, isLoopback, busyReason, restartBlocker, scheduleExit, live,
+    central, nasBackups, access, isLoopback, busyReason, restartBlocker, scheduleExit, live,
     pageAssets, i18nScript, PAGE, fileView, terminals, browserPane,
     clusterRoutes, versionRoutes, historyRoutes, windowStatus, agentRoutes,
     jobRoutes, collaborationRoutes, projectRoutes, conversationRoutes,
@@ -93,6 +93,14 @@ function createWindowHttp() {
         if (!sameOrigin(req)) { res.writeHead(403); return res.end('forbidden'); }
 
         // Worker requests use their own credentials. The remaining routes use the window session.
+        if (central && req.method === 'POST' && url.pathname === '/api/central/switch') {
+          if (!isLoopback(req) || req.headers['x-agent-chat'] !== '1' || !central.cluster.checkToken(req))
+            return json(res, 403, { error: 'Use the container console' });
+          try { return json(res, 200, await central.switchMode(JSON.parse(await readBody(req, 1024)), busyReason, nasBackups)); }
+          catch (e) { return json(res, 409, { error: e.message }); }
+        }
+        if (central?.standby && !['GET', 'HEAD'].includes(req.method) && !['/api/login', '/api/logout'].includes(url.pathname))
+          return json(res, 423, { error: T('NAS 이전 확인 중입니다. 원래 서버에서 작업하세요.') });
         const workerRoute = clusterRoutes.matchWorker(req, url);
         if (workerRoute) return await workerRoute(req, res, url);
         if (!authed(req)) return await access.guest(req, res, url);

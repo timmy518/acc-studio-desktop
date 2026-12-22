@@ -295,6 +295,16 @@ function createWorker(opts = {}) {
 
   let running = false;
   let registered = false;
+  const routeChoice = opts.serverId ? require('./server-choice').serverChoice([coordinator, ...(opts.alternatives || [])], opts.serverId) : null;
+  const centralDir = opts.centralDir || path.join(workDir, 'central');
+  const diskFree = () => {
+    try { const s = fs.statfsSync(fs.existsSync(centralDir) ? centralDir : os.tmpdir()); return s.bavail * s.bsize; }
+    catch { return 0; }
+  };
+  const central = require('./central-worker').centralWorker({
+    api, home: centralDir, workerId, opts, running: () => running,
+    studio: require('./worker-studio').studioWorker({ coordinator, token, safeBranch, routeChoice }),
+  });
   let activeJobs = 0;
   let hbTimer = null;
   let approvalBridge = null;
@@ -378,7 +388,10 @@ function createWorker(opts = {}) {
   }
 
   async function api(route, body) {
-    const res = await fetch(coordinator + route, {
+    const endpoint = routeChoice ? await routeChoice.get() : coordinator;
+    const res = await fetch(endpoint + route, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(/\/(relay|approval|packet)$/.test(route) ? 1800000 : 65000),
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -386,11 +399,15 @@ function createWorker(opts = {}) {
         'X-Cluster-Token': token
       },
       body: JSON.stringify(body)
-    });
+    }).catch(e => { routeChoice?.failed(endpoint); throw e; });
+    if (res.status >= 500 || res.status === 423) routeChoice?.failed(endpoint);
     const text = await res.text();
     let parsed;
-    try { parsed = JSON.parse(text); } catch { parsed = { error: text }; }
-    if (!res.ok) throw Error(parsed.error || ('HTTP ' + res.status));
+    try { parsed = JSON.parse(text); } catch {
+      routeChoice?.failed(endpoint);
+      throw Object.assign(Error('Invalid coordinator response (HTTP ' + res.status + ')'), { status: res.ok ? 502 : res.status });
+    }
+    if (!res.ok) throw Object.assign(Error(parsed.error || ('HTTP ' + res.status)), { status: res.status });
     return parsed;
   }
 
@@ -639,8 +656,10 @@ function createWorker(opts = {}) {
   async function registerOnce(isReconnect = false) {
     if (!cachedCaps) cachedCaps = detectCapabilities();
     if (codexCatalog) cachedModels.codex = await codexCatalog.refresh();
-    await api('/api/cluster/register', {
-      ...cachedCaps,
+    const registration = await api('/api/cluster/register', {
+      ...cachedCaps, protocol: 1, bindings: Object.keys(opts.bindings || {}),
+      overlapping: require('./workspace-files').overlappingBindings(opts.bindings || {}),
+      diskFree: diskFree(), cacheBytes: opts.cacheBytes ?? 2 * 1024 ** 3,
       hostname: opts.hostname || cachedCaps.hostname,
       agents: opts.agents || cachedCaps.agents,
       tools: opts.tools || cachedCaps.tools,
@@ -650,7 +669,9 @@ function createWorker(opts = {}) {
       activeJobs,
       projectPaths: opts.projectPaths || {}
     });
+    if (opts.serverId && registration.central?.id !== opts.serverId) throw Error('Different NAS server');
     registered = true;
+    if (registration.central) central.recover();
     if (isReconnect && typeof opts.onReconnect === 'function') {
       try { opts.onReconnect({ workerId, coordinator }); } catch {}
     }
@@ -682,11 +703,15 @@ function createWorker(opts = {}) {
           await new Promise(r => setTimeout(r, 300));
           continue;
         }
-        const resp = await api('/api/cluster/poll', { workerId, waitMs: opts.pollMs || 8000 });
+        const resp = await api('/api/cluster/poll', { workerId, waitMs: opts.pollMs || 8000, active: central.active() });
         backoff = baseDelay;
         const task = resp.task;
         if (!task) continue;
         activeJobs++;
+        if (task.central) {
+          central.run(task).finally(() => { activeJobs = Math.max(0, activeJobs - 1); });
+          continue;
+        }
         executeTask(task)
           .then(out => api('/api/cluster/complete', { taskId: task.taskId, workerId, ok: !!out.ok, result: out.result || null, error: out.error || null }))
           .catch(e => api('/api/cluster/complete', { taskId: task.taskId, workerId, ok: false, error: e.message }).catch(() => {}))
@@ -694,7 +719,7 @@ function createWorker(opts = {}) {
       } catch (e) {
         if (!running) break;
         const msg = String(e && e.message || '');
-        if (/등록되지 않은|미등록|HTTP 404|HTTP 5\d\d|fetch failed|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|socket/i.test(msg)) {
+        if (e.status === 404 || e.status === 423 || /등록되지 않은|미등록|HTTP 404|HTTP 5\d\d|fetch failed|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|socket/i.test(msg)) {
           registered = false;
         }
         await new Promise(r => setTimeout(r, backoff));
@@ -725,7 +750,7 @@ function createWorker(opts = {}) {
       const changed = models !== cachedModels.codex;
       if (changed) cachedModels.codex = models;
       api('/api/cluster/heartbeat', {
-        ...(changed ? { models: cachedModels } : {}),
+        ...(changed ? { models: cachedModels } : {}), diskFree: diskFree(),
         workerId,
         memFreeMb: Math.round(os.freemem() / 1048576),
         activeJobs

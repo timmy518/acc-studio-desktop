@@ -80,7 +80,7 @@ Desktop 0.3.6 adds [attachments without size or count limits](features.md#27-att
 
 ### Usage dates and connection status
 
-Open **Tools ▾ → Usage** to see subscription limits, the comparison table and estimated API costs for the past week. Click **Date range ↓** to reach the calendar below, choose both dates and click **Apply**. The connected server calculates the [selected period](features.md#102-usage-panel). Standalone uses server 1.9.8 bundled with Desktop 0.3.8. For an existing local or remote server, update that server on its host PC. Server 1.9.5 also [keeps usage for Codex helper threads](operations.md#usage-retention). Switching servers leaves each history on its own server.
+Open **Tools ▾ → Usage** to see subscription limits, the comparison table and estimated API costs for the past week. Click **Date range ↓** to reach the calendar below, choose both dates and click **Apply**. The connected server calculates the [selected period](features.md#102-usage-panel). Standalone uses server 1.10.0 bundled with Desktop 0.4.0. For an existing local or remote server, update that server on its host PC. Server 1.9.5 also [keeps usage for Codex helper threads](operations.md#usage-retention). Switching servers leaves each history on its own server.
 
 The desktop app now recognizes local server versions with build metadata such as `+local.2`. This fixes an incorrect “Reconnecting…” status while the server is reachable.
 
@@ -156,6 +156,36 @@ Open **Desktop settings** and expand **Permissions for this server**. Choose **R
 </p>
 
 Notifications may show part of a reply. Also check the Windows settings for notifications and microphone access. Voice recognition depends on your device and speech service.
+
+## Alternate NAS addresses and emergency standalone mode
+
+Desktop 0.4.0 supports multiple HTTPS addresses for a [central NAS server running 1.10.0](nas-central.md). An existing server with a single remote address still works. Complete the separate NAS installation and activation first.
+
+1. Under **Remote server**, enter a working primary address. Open **Additional NAS addresses and recent messages**. Add the Tailscale and existing HTTPS addresses for the same server in order. Each requires a trusted certificate.
+2. Select **Test addresses**. The first connection checks the primary server ID. Different IDs, read-only servers and redirects are ineligible for switching. Probes send no credentials. You may need to sign in when first visiting each address.
+3. Choose automatic switching and recent history independently. The app pauses switching if navigation might lose work. Save the draft and finish any recording or attachment upload before reconnecting.
+
+<p align="center">
+  <img src="../images/en/dark/desktop-nas.png" alt="Checking three addresses for one NAS" width="100%">
+</p>
+
+When the server is unavailable, open **Desktop settings** to reconnect or read recent messages. Excerpts cover up to 60 recent entries from the chat pages and updates received, within 512 KiB per server. Long messages are shortened and recent work may be missing. The current Windows account protects the excerpt. Attachments and sign-in cookies are excluded, but sensitive text in a message can remain. On a shared PC, turn the option off and delete saved excerpts.
+
+<p align="center">
+  <img src="../images/en/dark/desktop-nas-recovery.png" alt="Recovery choices during an outage" width="100%">
+</p>
+
+**Emergency standalone mode** uses this PC's bundled server. Running models requires local CLIs and sign-ins. Your original connection preferences are preserved. Emergency history is separate from central history. After recovery, check results on the original server and bring back the information you need. Use a [separate snapshot](nas-central.md) for full NAS recovery.
+
+If a PC server installed on a NAS stops responding under **Existing local server**, you can also open **Emergency standalone mode**. It leaves the original port free for the PC server. Save any unfinished work first. A confirmation appears if switching could lose your input.
+
+<p align="center">
+  <img src="../images/en/dark/desktop-existing-outage.png" alt="Settings when an existing local server is unavailable" width="100%">
+</p>
+
+<p align="center">
+  <img src="../images/en/dark/desktop-emergency.png" alt="Emergency mode preserves the original connection preferences" width="100%">
+</p>
 
 ## Dedicated server
 

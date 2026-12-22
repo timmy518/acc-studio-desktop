@@ -13,6 +13,7 @@ function prune(map, stamp, keep = 500) {
 }
 
 function createTurnCompletion({
+  central,
   command,
   sessions, skey, stripContext, markBranchSession, toolsHeadVer, linkSession, saveSessions,
   approvalsOf, approvalDecide, versions, AUTO_EXCLUDES, fileJournal, jobRoot,
@@ -206,6 +207,7 @@ function createTurnCompletion({
         id: job.snapshot.id || null, commit: job.snapshot.commit || null, skipped: job.snapshot.skipped || null,
       } : null,
     });
+    central?.finish(job);
     running[job.agent].delete(job);
     try { messenger.jobEnded(job, finalText || job.text_out || ''); } catch {}
     pump();

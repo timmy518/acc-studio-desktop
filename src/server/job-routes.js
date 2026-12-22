@@ -150,6 +150,7 @@ function createUploads(UPLOAD_DIR, { transfers = new Map(), holdWork, idleMs = 1
 }
 
 function createJobRoutes({
+  central,
   command,
   json, readBody, broadcast, uploads: { saveUpload, validAttachment, startUpload, writeUpload, cancelUpload, appendList, takeList },
   jobs, queues, nextJobId, enqueue, preemptJob, finishJob,
@@ -182,7 +183,7 @@ function createJobRoutes({
       await cancelUpload(b?.uploadId);
       return json(res, 200, { ok: true });
     })],
-    ['/api/upload', upload], ['/api/send', post(send)], ['/api/preempt', post(preempt)],
+    ['/api/upload', upload], ['/api/send', post(receive)], ['/api/preempt', post(preempt)],
     ['/api/stop', post(stop)], ['/api/relay', post(relay)], ['/api/fork', post(fork)],
   ]);
 
@@ -240,10 +241,17 @@ function createJobRoutes({
     return '';
   }
 
-  async function send(res, b) {
-    const agent = asAgent(b.agent);
+  function receive(res, b) {
     const files = b.fileList ? takeList(b.fileList) : (Array.isArray(b.attachments) ? b.attachments : []);
     if (!files) return listError(res);
+    if (!central) return send(res, b, files);
+    const { fileList, ...body } = b;
+    const attachments = files.map(a => ({ path: a?.path, name: a?.name, type: a?.type }));
+    return central.send({ ...body, attachments }, (id, hash) => send(res, b, files, id, hash), json, res);
+  }
+
+  async function send(res, b, files, requestId, requestDigest) {
+    const agent = asAgent(b.agent);
     const attachments = [];
     for (let i = 0; i < files.length; i++) {
       const file = validAttachment(files[i]);
@@ -271,6 +279,10 @@ function createJobRoutes({
       if (!alt) return json(res, 400, { error: T`폴더가 없습니다: ${cwd}` });
       movedFrom = cwd; cwd = alt;
     }
+    if (central) {
+      try { central.workspaces.project(cwd); } catch (e) { return json(res, 400, { error: e.message }); }
+    }
+    if (central?.policy(cwd).mode === 'hold') return json(res, 409, { error: T('프로젝트 원본이 연결되지 않았습니다. 도구에서 NAS 작업 설정을 열어 폴더를 연결하세요.') });
     // Lead choices must reach per-model validation intact. Never turn a stale
     // or newly introduced option into a request for the default.
     const verify = b.command == null && needsCatalog(b.effort);
@@ -296,6 +308,7 @@ function createJobRoutes({
       fork: false,
       status: 'new',
       createdAt: new Date().toISOString(),
+      ...(requestId && { requestId, requestDigest }),
       ultracode
     };
     if (b.command != null) {
@@ -308,7 +321,10 @@ function createJobRoutes({
       catch (e) { return json(res, 400, { error: e.message }); }
     }
     const batch = /^[\w-]{6,40}$/.test(String(b.group || '')) ? sendBatch(String(b.group)) : null; // one message sent to several models at once
-    if (batch) job.sendGroup = batch.id;
+    if (batch) {
+      job.sendGroup = batch.id;
+      central?.loadGroup(batch);
+    }
     if (b.sessionId) attachToConversation(job, rootOf(String(b.sessionId)), b.direct === true);
     else if (batch) {
       if (batch.conv === undefined) batch.conv = b.resume !== false ? sharedConversationOf(b.groupAgents, cwd) : null; // settled by the batch's first request

@@ -55,6 +55,7 @@ Windows 앱을 설치하거나 기존 서버에 접속하려면 [데스크톱 �
 
 - [remote-access.md](remote-access.md) — 밖에서 접속하기. 같은 네트워크, Tailscale 앱, Tailscale Funnel, NAS 역방향 프록시 중 고르는 법과 길마다 설정 순서. 연결 프로그램은 공식 앱을 직접 받아 씁니다.
 - [security.md](security.md) — 로그인·외부 접속·암호 금고. 이 PC 판정, 로그인 쿠키와 실패 잠금, 비밀번호 방식 두 가지, `--lan`·`--proxy`·`--tunnel-port`, 커밋하면 안 되는 파일.
+- [nas-central.md](nas-central.md) — NAS 중앙 서버 이전과 롤백, Tailscale 접속, PC 작업 용량과 오프라인 복구.
 - [cluster.md](cluster.md) — 다기기 클러스터와 NAS Docker. 워커 연결, 작업을 보내고 받는 방식, NAS Docker 구성, Git Smart HTTP·WebDAV.
 - [operations.md](operations.md) — 운영과 문제 해결. 서버 상시 실행, 「서버 다시 시작」, Claude CLI 자동 업데이트, 과금 주의, 로그, 문제 해결 표, 시험.
 

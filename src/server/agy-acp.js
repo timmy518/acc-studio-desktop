@@ -51,6 +51,7 @@ function createAgyPolicy({ HOME, AGY_PRINT }) {
 }
 
 function createAgyAcp({
+  onUpdate,
   launch: { AGY_BIN, PORT, IMAGE_TYPES, spawnModel, cleanChildEnv, jobKey, projEnv },
   session: { agyMcpServers, agyCreditsOn, agyLimitsRefresh, noteAgySessionModels, agyUsage, linkSession },
   turn: { broadcast, finishJob, turnTimeoutMs, timeoutLabel, versionEvent, versionToolResult },
@@ -223,6 +224,7 @@ function createAgyAcp({
 
   // session/update notifications of the running turn: answer text and tool calls.
   function agyUpdate(job, u) {
+    onUpdate?.(job, u);
     const k = u.sessionUpdate;
     if (k === 'agent_thought_chunk') { stepThinkChunk(job, u.content && u.content.type === 'text' ? String(u.content.text || '') : ''); return; } // the model's thought: shown in the step list only
     if (k === 'agent_message_chunk') {

@@ -41,7 +41,7 @@ function gitDiff(cwd, file) {
 }
 
 function createHistoryRoutes({
-  json, readBody, pageBuild, NAME, norm, workRemoteOk,
+  central, json, readBody, pageBuild, NAME, norm, workRemoteOk,
   conversations: { sessions, rootOf, membersOf, findConversation, conversationList, summarize },
   log: { cache, refresh, isDeleted, getUsageLog, usageReport, turnQuery, ctxView },
   children: { claudeSubFiles, claudeModelName, codexChildren, readWorkPage },
@@ -96,6 +96,7 @@ function createHistoryRoutes({
     return json(res, 200, {
       now: new Date().toISOString(),
       total: cache.entries.length,
+      ...(central && { central: central.info() }),
       logSize: cache.cur.size,
       error: cache.error,
       build: pageBuild(),

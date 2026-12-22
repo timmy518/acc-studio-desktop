@@ -94,6 +94,55 @@ namespace AccStudio
             }
         }
 
+        internal sealed class Identity
+        {
+            public string id { get; set; }
+            public string role { get; set; }
+            public int protocol { get; set; }
+            public bool standby { get; set; }
+            internal bool Matches(string expected) => protocol == 1 && role == "nas-coordinator" &&
+                Guid.TryParseExact(id, "D", out _) && (string.IsNullOrEmpty(expected) || expected == id);
+        }
+
+        // Login cookies and WebView permissions remain scoped to each exact
+        // origin. Even a user-entered alternate must prove the saved NAS ID.
+        static async Task<Identity> Identify(Uri origin, string expected)
+        {
+            try {
+                using (var timeout = new CancellationTokenSource(3600)) {
+                    var raw = await Read(new Uri(origin, "api/central/identity"), HttpStatusCode.OK, "application/json", timeout.Token);
+                    if (raw == null) return null;
+                    var info = Runtime.Parse<Identity>(raw);
+                    return info?.Matches(expected) == true ? info : null;
+                }
+            } catch (Exception) { return null; }
+        }
+
+        internal static async Task<Identity> Inspect(string origin)
+        {
+            if (origin == null || origin != Origin(origin)) return null;
+            var info = await Identify(new Uri(origin), null);
+            if (info == null || await Probe(new Choice { remote = origin, port = 0 }, true) == null) return null;
+            return info;
+        }
+
+        internal static async Task<Status> Choose(Choice choice, bool skipActive)
+        {
+            if (!choice.Valid || !choice.Remote) return null;
+            foreach (string origin in choice.Routes) {
+                if (skipActive && origin == choice.Address.AbsoluteUri) continue;
+                if (origin != choice.remote && (choice.primaryOnly || string.IsNullOrEmpty(choice.serverId))) break;
+                var id = await Identify(new Uri(origin), choice.serverId);
+                if (id == null || (id.standby && (skipActive || origin != choice.remote))) continue;
+                var result = await Probe(new Choice { remote = origin, port = 0 }, true);
+                if (result == null) continue;
+                choice.serverId = id.id;
+                choice.ActiveRemote = origin;
+                return result;
+            }
+            return null;
+        }
+
         internal static async Task<Status> Probe(Choice choice, bool full)
         {
             if (!choice.Remote || !choice.Valid) return null;
@@ -102,6 +151,7 @@ namespace AccStudio
                 using (var timeout = new CancellationTokenSource(full ? 15000 : 9000))
                 {
                     var origin = choice.Address;
+                    if (choice.Central && await Identify(origin, choice.serverId) == null) return null;
                     // A misconfigured proxy that grants loopback access must
                     // not be accepted as a password-protected remote server.
                     if (full)

@@ -623,6 +623,15 @@ async function shoot(page, st, shot) {
       connected: ['bar', 'connected', 'remote-connected', 'remote-bar', 'detached', 'consent', 'permissions', 'retry'].includes(shot.desktop),
       // An existing server can still be running an earlier release.
       version: shot.desktop === 'connected' ? '1.8.0' : require('../../package.json').version };
+    if (shot.desktop === 'existing-outage') Object.assign(state, { connected: true, offline: true });
+    if (shot.desktop === 'emergency') Object.assign(state, { connected: true, own: true, emergency: true, port: 47863 });
+    if (['remote-nas', 'remote-recovery'].includes(shot.desktop)) {
+      Object.assign(state, { remote: 'https://lan.example.org:47873/',
+        serverId: 'edcdb954-62b5-41ba-8d27-20c7308b4567', recent: true,
+        alternatives: ['https://studio.example.org/', 'https://backup.example.org/'] });
+      if (shot.desktop === 'remote-recovery')
+        Object.assign(state, { connected: true, offline: true, signedIn: true, draftHeld: true, hasRecent: true });
+    }
     if (shot.desktop === 'consent') { state.asking = 'notifications'; state.number = 1; }
     if (shot.desktop === 'retry') {
       state.needsView = true;
@@ -631,6 +640,13 @@ async function shoot(page, st, shot) {
     }
     if (shot.desktop === 'permissions') state.permissions = { notifications: 'Allow', microphone: 'Deny', clipboard: 'Default' };
     await page.evaluate('window.showDesktop(' + JSON.stringify(state) + ')');
+    if (shot.desktop === 'remote-nas') {
+      const routeResults = [state.remote, ...state.alternatives].map((origin, i) => ({
+        origin, label: i < 2 ? (LANG === 'en' ? 'Available' : '연결 가능') : (LANG === 'en' ? 'Could not verify' : '연결 확인 실패'),
+        ok: i < 2,
+      }));
+      await page.evaluate('window.showDesktop(' + JSON.stringify({ routeResults }) + ')');
+    }
     if (shot.desktop === 'permissions') await page.evaluate("document.getElementById('permissions').open = true");
   } else {
     await page.go(BASE + '/api/meta');

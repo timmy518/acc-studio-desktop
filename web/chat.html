@@ -36,7 +36,7 @@
   <span class="menuwrap"><button class="tb" id="toolsBtn" data-menu>도구 ▾</button>
     <div class="menu">
       <a class="mi" href="/versions" id="workHistoryLink">작업 기록 · 턴별 변경 이력</a>
-      <a class="mi" href="/cluster">다기기 클러스터 · NAS · 프로젝트</a>
+      <a class="mi" id="nasLink" href="/cluster">다기기 클러스터 · NAS · 프로젝트</a>
       <a class="mi" href="/backup">자동 백업 · 암호 금고</a>
       <button class="mi" id="sidePaneBtn"><span class="tx">옆 패널<small>파일 보기 · 이 대화에서 다룬 파일</small></span></button>
       <button class="mi" id="usageBtn"><span class="tx">사용량<small>모든 모델의 턴·토큰과 구독 한도</small></span></button>
@@ -565,6 +565,9 @@ async function poll(){
   try{const r=await fetch('/api/entries?'+(state.lastTs?'since='+encodeURIComponent(state.lastTs):'limit=400'),ac?{signal:ac.signal}:undefined);
     if(r.status===401){location.href='/login';return}
     const j=await r.json();state.lastOk=Date.now();
+    if(j.central && state.meta && j.central.standby!==state.meta.central?.standby){
+      state.meta.central=j.central;showCoordinator(j.central);updateGoBtn();
+    }
     if (afterRestart && j.build && r.ok) {
       updates.restartAck = state.restartRequested = false;
       updates.checkedAt = 0;
@@ -888,7 +891,16 @@ async function selectConv(c,options){
   render();settleDone();
 }
 // ---- composer / jobs ----
-async function loadMeta(){try{const r=await fetch('/api/meta');state.meta=await r.json();checkInstalledUpdate();$('#leadBtn').style.display=state.meta.leadMode?'':'none';if(!state.meta.leadMode)leadMode.clear();((state.meta.models&&state.meta.models.claude)||[]).forEach(y=>{if(!y.slug)y.name=T(y.name)});const dl=$('#folders');dl.innerHTML=state.meta.folders.map(f=>'<option value="'+esc(f)+'">').join('');if(!$('#folder').value)$('#folder').value=state.meta.defaultCwd;$('#autoName').checked=!!(state.meta.settings&&state.meta.settings.autoName);$('#parallel').value=String((state.meta.settings&&state.meta.settings.parallel)||3);$('#ctxReset').value=String((state.meta.settings&&state.meta.settings.contextResetTokens!=null)?state.meta.settings.contextResetTokens:200000);turnLimitFill();$('#missedRuns').value=(state.meta.settings&&state.meta.settings.missedRuns)||'skip';alFill();fillModels();updateSess();refreshInstrBadge();accessUi();if($('#settingsPanel')&&$('#settingsPanel').style.display!=='none')fillSettings();if(!state.dfApplied){state.dfApplied=true;const d=dfAll();if(d.mode)$('#mode').value=d.mode;if(d.agent&&d.agent!==state.agent&&!state.sel&&!(d.agent==='antigravity'&&state.meta.agy===false))setAgent(d.agent)}keptApply()}catch(e){}}
+function showCoordinator(central){
+  if(!central)return;
+  const link=$('#nasLink');
+  link.textContent=central.standby?T('NAS 열람 전용 · 연결 상태'):T('NAS 중앙 서버 · 작업 설정');
+  $('#text').readOnly=!!central.standby;
+  $('#text').placeholder=central.standby?T('이전 확인 중인 서버입니다. 원래 서버에서 작업하세요.'):
+    T('{0}에게 보낼 내용. Enter = 보내기, Shift+Enter = 줄바꿈',state.agent==='both'?multiNames():NAME[state.agent]||'Claude Code');
+  if(central.standby)$('#go').disabled=true;
+}
+async function loadMeta(){try{const r=await fetch('/api/meta');state.meta=await r.json();showCoordinator(state.meta.central);checkInstalledUpdate();$('#leadBtn').style.display=state.meta.leadMode?'':'none';if(!state.meta.leadMode)leadMode.clear();((state.meta.models&&state.meta.models.claude)||[]).forEach(y=>{if(!y.slug)y.name=T(y.name)});const dl=$('#folders');dl.innerHTML=state.meta.folders.map(f=>'<option value="'+esc(f)+'">').join('');if(!$('#folder').value)$('#folder').value=state.meta.defaultCwd;$('#autoName').checked=!!(state.meta.settings&&state.meta.settings.autoName);$('#parallel').value=String((state.meta.settings&&state.meta.settings.parallel)||3);$('#ctxReset').value=String((state.meta.settings&&state.meta.settings.contextResetTokens!=null)?state.meta.settings.contextResetTokens:200000);turnLimitFill();$('#missedRuns').value=(state.meta.settings&&state.meta.settings.missedRuns)||'skip';alFill();fillModels();updateSess();refreshInstrBadge();accessUi();if($('#settingsPanel')&&$('#settingsPanel').style.display!=='none')fillSettings();if(!state.dfApplied){state.dfApplied=true;const d=dfAll();if(d.mode)$('#mode').value=d.mode;if(d.agent&&d.agent!==state.agent&&!state.sel&&!(d.agent==='antigravity'&&state.meta.agy===false))setAgent(d.agent)}keptApply()}catch(e){}}
 // ---- access from other devices: password, login count and rotation (this PC only); remote users get a logout button ----
 function accessUi(){const m=state.meta;if(!m)return;$('#accessBtn').style.display=((m.local&&(m.lan||m.proxy||m.tunnel))||m.authMode==='hash')?'':'none';$('#logoutBtn').style.display=m.local?'none':''}
 // The access panel can be rebuilt while a live update is in flight.
@@ -1110,7 +1122,29 @@ function ultraOn(){return $('#ultraBtn').getAttribute('aria-pressed')==='true'}
 function ultraSet(on){const b=$('#ultraBtn');b.setAttribute('aria-pressed',on?'true':'false');b.classList.toggle('on',!!on)}
 ultraSet(lsGet('agentchat.ultracode')==='1');$('#ultraBtn').addEventListener('click',()=>{ultraSet(!ultraOn());lsSet('agentchat.ultracode',ultraOn()?'1':'0')});
 $('#agClaude').onclick=()=>pickAgent('claude');$('#agCodex').onclick=()=>pickAgent('codex');$('#agAgy').onclick=()=>pickAgent('antigravity');$('#agBoth').onclick=()=>setAgent(state.agent==='both'?multiList()[0]:'both');
+// Keep a retry identity only until every target acknowledges this send. Store
+// a digest and a random number in this tab, never a second copy of the prompt.
+const requestNumber=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+let pendingRequest=null;
+async function identifySend(bodies,interrupt){
+  const raw=JSON.stringify([bodies,!!interrupt]),key='acc.pendingSend.v1';
+  let digest='';
+  if(crypto.subtle){
+    const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw));
+    digest=Array.from(new Uint8Array(hash)).join('.');
+  }
+  if(!pendingRequest&&digest)try{pendingRequest=JSON.parse(sessionStorage.getItem(key)||'null')}catch{}
+  const same=pendingRequest&&(digest?digest===pendingRequest.digest:pendingRequest.raw===raw);
+  const id=same?pendingRequest.id:requestNumber();
+  pendingRequest={id,digest,raw:digest?'':raw};
+  if(digest)try{sessionStorage.setItem(key,JSON.stringify({id,digest}))}catch{}
+  for(const body of bodies)body.requestId=id+'_'+body.agent;
+  return {group:bodies.length>1?'g'+id:'',finish(){
+    pendingRequest=null;try{sessionStorage.removeItem(key)}catch{}
+  }};
+}
 async function postSend(body){
+  body.requestId ||= requestNumber();
   async function post(url,data){
     const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-Agent-Chat':'1'},body:JSON.stringify(data)});
     if(r.status===401){location.href='/login';return{error:T('로그인이 필요합니다')}}
@@ -1167,6 +1201,8 @@ function waitingForView(){
 // A new conversation waiting for capacity has no earlier turn to interrupt.
 function queuedForView(){return waitingForView().filter(job=>job.reason==='lane')}
 function waitMessage(reason){
+  if(reason==='project')return T('같은 PC 작업 폴더에서 이전 작업이 끝나기를 기다리고 있습니다.');
+  if(reason==='worker')return T('실행 가능한 PC가 연결되면 NAS에서 자동으로 시작합니다.');
   if(reason==='limit')return T('동시 실행 한도에 도달했습니다. 자리가 나면 자동으로 시작합니다.');
   if(reason==='update')return T('Claude CLI 업데이트가 끝나면 자동으로 시작합니다.');
   return T('대기열에 넣었습니다.');
@@ -1174,6 +1210,10 @@ function waitMessage(reason){
 function updateGoBtn(){
   const b=$('#go');if(!b)return;
   b.disabled=!!state.sending||!composerRouteReady();
+  if(state.meta?.central?.standby){
+    b.disabled=true;b.classList.remove('preempt');b.textContent=T('열람 전용');
+    b.title=$('#text').placeholder=T('이전 확인 중인 서버입니다. 원래 서버에서 작업하세요.');return;
+  }
   const target=$('#sendTarget');if(target){const warn=!composerRouteReady();target.style.color=warn?'var(--warn)':'';target.textContent=!routeViewReady()?T('전송 대상 확인 중'):(state.kept&&state.kept.sel&&!state.convsReady)?T('이전 선택 대화 복원 중…'):state.sel?(T('보낼 대화: {0}', (state.sel.name||state.sel.title||state.sel.root))+($('#resume').checked?'':T(' · 새 세션'))):state.fresh?T('보낼 대화: 새 대화'):T('⚠ 대화 미선택 (전체 보기) — 왼쪽 목록에서 보낼 대화를 선택하거나 「＋ 새 대화」를 눌러 주세요')}
   if(draftUploads().length){b.disabled=true;b.classList.remove('preempt');b.textContent=T('업로드 중');b.title=T('첨부 파일이 모두 올라가면 보낼 수 있습니다');return}
   const hasText=!!$('#text').value.trim();
@@ -1210,16 +1250,16 @@ async function preemptJobs(ids){
 }
 async function send(forceInterrupt){
   if(!composerRouteReady()){toast(routeViewReady()?T('왼쪽 목록에서 보낼 대화를 선택하거나 「＋ 새 대화」를 눌러 주세요.'):T('전송 대상 대화를 먼저 선택해 주세요.'),'err');return}
-  if($('#go').disabled)return;
+  if($('#go').disabled||state.meta?.central?.standby)return;
   const text=$('#text').value.trim();
   if(!text){const q=queuedForView();if(q.length)await preemptJobs(q.map(x=>x.jobId));return}
   state.sending=true;$('#go').disabled=true;
   try{
     const targets=state.agent==='both'?multiList():[state.agent];
     // one message to several models is one conversation: the batch token lets the server tie their sessions together
-    const group=targets.length>1?'b'+Date.now().toString(36)+Math.random().toString(36).slice(2,8):'';
     const view=composerView(),freshJobs=state.fresh&&!state.sel?state.freshJobs:null;
     const draftOwner=draftUploadTarget(),attachments=state.attachments.slice(),bodies=targets.map(a=>agentBody(a,text));
+    const receipt=await identifySend(bodies,forceInterrupt),group=receipt.group;
     const stillHere=()=>composerView()===view||!!(freshJobs&&state.sel&&Array.from(freshJobs).some(id=>state.jobs[id]&&jobInConversation(state.jobs[id],state.sel)));
     const queuedNew=[];let preemptErr='';let preemptedAny=false;
     for(const body of bodies){
@@ -1240,6 +1280,7 @@ async function send(forceInterrupt){
         else queuedNew.push(j.jobId);
       }
     }
+    receipt.finish();
     histPush(text);
     const sentPaths=new Set(attachments.map(a=>a.path));
     if(stillHere()){

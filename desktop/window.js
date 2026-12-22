@@ -6,7 +6,7 @@ const send = (action, fields = {}) => window.chrome?.webview?.postMessage({ acti
 const ports = { attach: 47862, own: 47863 };
 const modes = ['own','attach','remote'];
 let mode = 'own';
-const address = s => s.remote ? s.remote.replace(/\/$/, '') : 'http://127.0.0.1:' + s.port;
+const address = s => s.remote ? (s.activeRemote || s.remote).replace(/\/$/, '') : 'http://127.0.0.1:' + s.port;
 const lang = window.I18N.lang;
 const text = (id, value) => { el(id).textContent = value; };
 const permissionInfo = {
@@ -60,6 +60,7 @@ function select(value) {
   el('remoteField').hidden = !remote;
   if (!remote) el('port').value = ports[mode];
   el('lanRow').hidden = !own;
+  el('nasOptions').hidden = !remote;
   el('accountRow').hidden = !own;
   el('accountHint').hidden = !own || !el('account').checked;
   text('go', own ? T('시작하기') : T('연결하기'));
@@ -68,8 +69,38 @@ function select(value) {
     el('lan').checked ? T('다른 기기는 접속 비밀번호가 필요합니다. 신뢰하는 네트워크에서만 허용하세요.') :
       T('이 PC에서만 접속할 수 있습니다. 창을 닫으면 서버는 트레이에서 계속 실행됩니다.'));
 }
+function hideExcerpt() { el('excerpt').hidden = true; text('excerptText', ''); }
+function clearTests() { el('routeResults').replaceChildren(); el('activeResults').replaceChildren(); }
 function show(s) {
+  if (s.routeResults) {
+    clearTests();
+    const target = el('connected').hidden ? el('routeResults') : el('activeResults');
+    for (const check of s.routeResults) {
+      const row = document.createElement('div'), origin = document.createElement('span'), label = document.createElement('strong');
+      origin.dir = 'ltr'; origin.textContent = check.origin;
+      label.className = check.ok ? 'reachable' : 'unavailable';
+      label.textContent = check.label;
+      row.append(origin, label); target.append(row);
+    }
+    return;
+  }
+  if (typeof s.readOnlyExcerpt === 'string') {
+    if (el('recovery').hidden || el('panel').hidden) return;
+    text('excerptText', s.readOnlyExcerpt);
+    el('excerpt').hidden = false;
+    el('excerptText').focus();
+    el('excerptText').scrollTop = el('excerptText').scrollHeight;
+    return;
+  }
+  if (!s.panel || s.reset || !s.hasRecent || s.asking) hideExcerpt();
   if (s.reset) {
+    clearTests();
+    el('autoRoute').checked = !(s.draft?.primaryOnly ?? s.primaryOnly);
+    const alt = s.draft?.alternatives || s.alternatives || [];
+    el('remoteSecond').value = (alt[0] || '').replace(/\/$/, '');
+    el('remoteThird').value = (alt[1] || '').replace(/\/$/, '');
+    el('recent').checked = !!(s.draft?.recent ?? s.recent);
+    el('nasOptions').open = alt.some(Boolean) || el('recent').checked;
     if (s.localPort) ports.attach = s.localPort;
     if (s.dedicatedPort) ports.own = s.dedicatedPort;
     if (!s.remote && s.port) ports[s.own ? 'own' : 'attach'] = s.port;
@@ -104,10 +135,21 @@ function show(s) {
   text('engine', s.remote ? remoteStatus : s.version || '—');
   text('resumeText', s.needsView ? T('작업 공간 다시 열기') : T('작업 공간으로 돌아가기'));
   el('permissions').hidden = !!s.needsView;
+  el('testActiveRoutes').hidden = el('routeInfo').hidden = !s.remote || !s.serverId;
+  text('routeInfo', s.serverId ? T('NAS 서버 ID · {0}', s.serverId) : '');
+  const outage = !!(s.routeFailure || (!s.own && s.offline));
+  el('recovery').hidden = !!s.asking || !(outage || s.hasRecent);
+  for (const id of ['recentOpen','recentClear']) el(id).hidden = !s.hasRecent;
+  for (const id of ['retryRoute','emergency','outage']) el(id).hidden = !outage;
+  el('held').hidden = !s.draftHeld;
   text('explain', s.remote ? T('연결을 끊어도 서버의 작업과 이 PC의 로그인은 유지됩니다. 공용 PC에서는 먼저 대화창에서 로그아웃하세요.') :
     s.detached ? T('서버는 실행 중이지만 자동 복구가 중단됐습니다. 작업이 끝나면 전용 서버를 중지한 뒤 다시 시작하세요.') :
     s.own ? T('서버를 중지하면 열린 터미널과 브라우저 탭이 닫힙니다. 작업이 진행 중이면 중지하지 않습니다.') :
     T('연결을 끊거나 프로그램을 종료해도 기존 서버와 진행 중인 작업은 유지됩니다.'));
+  if (s.emergency) {
+    text('kind', T('비상 독립 실행'));
+    text('explain', T('비상 대화는 이 PC에만 보관합니다. 이 서버를 중지하면 원래 연결 설정으로 돌아갑니다.'));
+  }
   text('disconnect', s.own ? T('전용 서버 중지') : T('연결 끊기'));
   text('statusText', s.remote ? (s.signedIn && !s.offline ? T('원격 서버') : remoteStatus) + '  ·  ' + address(s) :
     s.offline ? T('다시 연결하는 중…') : s.detached ? T('자동 복구 중단') :
@@ -142,15 +184,26 @@ el('langBtn').onclick = () => {
   if (mode !== 'remote') ports[mode] = el('port').value;
   send('langBtn', { draft: { attachPort: String(ports.attach), ownPort: String(ports.own), own: mode === 'own',
     remote: mode === 'remote', address: el('remoteAddress').value,
+    alternatives: routes(), primaryOnly: !el('autoRoute').checked, recent: el('recent').checked,
     lan: el('lan').checked, sessions: el('account').checked, auto: el('auto').checked } });
 };
 for (const id of ['backBtn','forwardBtn','refreshBtn','settingsBtn','browserBtn','resume','exit','disconnect'])
   el(id).onclick = () => send(id);
+const routes = () => [el('remoteSecond').value.trim(), el('remoteThird').value.trim()];
+for (const id of ['remoteAddress','remoteSecond','remoteThird']) el(id).oninput = clearTests;
+el('testRoutes').onclick = el('testActiveRoutes').onclick = () => send('testRoutes', {
+  remote: el('remoteAddress').value.trim(), alternatives: routes()
+});
+el('closeExcerpt').onclick = hideExcerpt;
+for (const id of ['recentOpen','retryRoute','emergency']) el(id).onclick = () => send(id);
+el('recentClear').onclick = () => {
+  if (confirm(T('이 PC의 발췌본을 삭제하고 최근 기록 보관을 끌까요?'))) send('recentClear');
+};
 el('connection').onsubmit = event => {
   event.preventDefault();
   if (mode === 'remote') {
     const remote = el('remoteAddress').value.trim();
-    send('connect', { remote, auto: el('auto').checked });
+    send('connect', { remote, alternatives: routes(), primaryOnly: !el('autoRoute').checked, recent: el('recent').checked, auto: el('auto').checked });
     return;
   }
   const port = Number(el('port').value);

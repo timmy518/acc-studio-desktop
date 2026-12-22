@@ -79,14 +79,14 @@ function createRequestTrust(opts = {}) {
   const forwarded = req => FORWARD_HEADERS.some(k => req.headers[k] !== undefined);
   // the headers of this request were written by a proxy we trust (not by the visitor)
   const viaTrustedProxy = req => (proxy || onTunnelPort(req)) && trusted.has(peerOf(req));
-  const isLocal = req => !onTunnelPort(req) && isLoopbackAddr(peerOf(req)) && loopbackHost(req.headers.host) && !forwarded(req);
+  const isLocal = req => !req.socket?.encrypted && !onTunnelPort(req) && isLoopbackAddr(peerOf(req)) && loopbackHost(req.headers.host) && !forwarded(req);
   const clientIp = req => {
     const peer = peerOf(req) || String((req.socket && req.socket.remoteAddress) || '');
     if (!viaTrustedProxy(req)) return peer;
     const values = String(req.headers[ipHeader] || '').split(',');
     return cleanIp(ipHeader === 'x-forwarded-for' ? values[values.length - 1] : values[0]) || peer;
   };
-  const isHttps = req => viaTrustedProxy(req) && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() === 'https';
+  const isHttps = req => !!req.socket?.encrypted || viaTrustedProxy(req) && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() === 'https';
   return { isLocal, clientIp, isHttps, onTunnelPort, forwarded, badTrusted: trusted.bad, ipHeader, defaultTrusted: !given.length };
 }
 

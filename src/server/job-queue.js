@@ -5,6 +5,7 @@ const { parallelSetting } = require('./window-settings');
 // The server owns the job collections. Stop handlers may replace an agent's queue,
 // and startJob registers a running job synchronously before its first await.
 function createJobQueue({
+  central,
   AGENTS, jobs, running, queues, jobRoot, getSettings, isClaudeUpdating, startJob,
   approvalsOf, approvalDecide, broadcast, T,
 }) {
@@ -26,7 +27,10 @@ function createJobQueue({
     // A lowered limit can still block this job even if its own earlier turn
     // exits. In that case stopping that turn would buy no capacity.
     if (limit !== 'unlimited' && active.size - same >= limit) return 'limit';
-    return same ? 'lane' : null;
+    if (same) return 'lane';
+    if (central?.busyBinding(job, running)) return 'project';
+    if (central && !central.available(job)) return 'worker';
+    return null;
   }
 
   // When a page reconnects, report the current reason if it has changed since enqueue.
@@ -38,7 +42,8 @@ function createJobQueue({
     };
   }
 
-  function enqueue(job) {
+  function enqueue(job, restoring = false) {
+    if (central && restoring !== true) central.queue(job);
     jobs.set(job.id, job);
     const why = blockedBy(job);
     if (!why) return startJob(job);
@@ -83,6 +88,8 @@ function createJobQueue({
     if (!job) return { ok: false, error: T('작업을 찾을 수 없습니다') };
     if (job.status !== 'queued') return { ok: true, already: job.status, stopped: [] };
     const reason = blockedBy(job);
+    if (reason === 'project') return { ok: false, error: T('같은 PC 작업 폴더에서 이전 작업이 끝나기를 기다리고 있습니다.') };
+    if (reason === 'worker') return { ok: false, error: T('이 요청을 실행할 PC 워커를 기다리고 있습니다.') };
     if (reason === 'update') {
       return { ok: false, error: T('Claude CLI 업데이트가 끝나면 자동으로 시작합니다.') };
     }
