@@ -42,7 +42,7 @@
     if (j.chrome && !st.chromeRegistered) registerChrome();
     for (const tab of SidePane.tabs()) if (tab.type === 'chrome') {
       if (!j.chrome) tab.close();
-      else tab.setLocalOnly(!remoteOk());
+      else { tab.setLocalOnly(!remoteOk()); tab.data.updateWorkers?.(); }
     }
     if (changed) SidePane.refreshMenu();
     if (!j.available) return;
@@ -104,9 +104,13 @@
       return;
     }
     const intro = el('p', '', T('자동·권한 무시는 바로 실행합니다. 안전 모드에서는 확장 창에서 허용 범위를 고릅니다. 읽기만·계획만은 글만 읽습니다.'));
+    const nas = Array.isArray(st.info?.chromeWorkers);
+    const worker = el('select', 'sb-url');
+    const choice = el('label', '', T('Chrome을 사용할 PC'));
+    choice.append(worker);
     const steps = el('ol');
     steps.append(el('li', '', T('chrome://extensions에서 개발자 모드를 켜고 압축해제된 확장 프로그램 로드로 chrome-extension 폴더를 선택하세요.')),
-      el('li', '', T('서버 PC의 Chrome에서 연결할 HTTPS 탭을 열고 ACC Studio for Chrome 아이콘을 누르세요.')),
+      el('li', '', nas ? T('아래에서 선택한 PC의 Chrome에서 HTTPS 탭을 열고 ACC Studio for Chrome 아이콘을 누르세요.') : T('서버 PC의 Chrome에서 연결할 HTTPS 탭을 열고 ACC Studio for Chrome 아이콘을 누르세요.')),
       el('li', '', T('아래에서 코드를 발급하고 확장 창에만 붙여 넣은 뒤 연결하세요.')));
     const status = el('strong'), origin = el('div', 'sb-chrome-site');
     status.setAttribute('role', 'status');
@@ -120,9 +124,29 @@
     const actions = el('div', 'sb-chrome-actions');
     actions.append(create, copy, stop);
     const info = el('p', 'sb-chrome-info');
-    box.append(el('small', '', 'ACC STUDIO  /  CHROME'), el('h2', '', T('Chrome 탭 연결')), intro, steps, status, origin, field, actions, info);
+    box.append(el('small', '', 'ACC STUDIO  /  CHROME'), el('h2', '', T('Chrome 탭 연결')), intro, steps, ...(nas ? [choice] : []), status, origin, field, actions, info);
     let current = '', disposed = false, busy = false, timer, queued;
+    if (nas) {
+      tab.data.updateWorkers = () => {
+        const previous = worker.value, initial = !worker.options.length;
+        const list = st.info.chromeWorkers || [];
+        worker.replaceChildren(new Option(T('실행 PC 선택'), ''));
+        for (const w of list) {
+          const name = list.some(x => x !== w && x.name === w.name) ? w.name + ' (' + w.id + ')' : w.name;
+          worker.add(new Option(name, w.id));
+        }
+        worker.value = initial && list.length === 1 ? list[0].id : list.some(w => w.id === previous) ? previous : '';
+        create.disabled = busy || !worker.value;
+      };
+      worker.onchange = () => { create.disabled = busy || !worker.value; };
+      tab.data.updateWorkers();
+    }
     function paint(data) {
+      if (nas) {
+        if (data.worker) worker.value = data.worker;
+        worker.disabled = !!data.id;
+        create.disabled = !worker.value;
+      }
       const waiting = data.state === 'waiting', paired = data.state === 'connected';
       if (data.id !== current || !waiting) field.value = '';
       if (data.code) field.value = data.code;
@@ -146,13 +170,16 @@
       clearTimeout(timer);
       busy = true;
       if (op !== 'chrome-status') create.disabled = stop.disabled = true;
-      const r = await post(op, { conv: tab.conv, id: current });
+      if (nas && op === 'chrome-pair') worker.disabled = true;
+      const r = await post(op, { conv: tab.conv, id: current, ...(nas && op === 'chrome-pair' && { worker: worker.value }) });
       busy = false;
       if (disposed) {
         if (r.code && r.id && op === 'chrome-pair') post('chrome-close', { conv: tab.conv, id: r.id });
         return;
       }
-      create.disabled = stop.disabled = false;
+      create.disabled = nas && !worker.value;
+      worker.disabled = !!current;
+      stop.disabled = false;
       if (r.ok) paint(r);
       else if (r.code === 'view-only') { field.value = ''; tab.close(); refresh(); return; }
       else status.textContent = r.error || T('서버에 연결하지 못했습니다.');

@@ -255,7 +255,7 @@ const terminals = require('./terminals').createTerminals({
 // The side pane's browser (src/server/browser-pane.js): this PC's Chrome without a window, shown in a 「브라우저」 tab and
 // driven from windows opened on this PC (or every signed-in device with ⚙ sidePane.remoteBrowser). Its profile is <state>/browser-profile-chrome.
 const browserPane = require('./browser-pane').createBrowserPane({
-  conversation: root => {
+  cluster, conversation: root => {
     const c = findConversation(root);
     if (c) return c.name || c.root;
     // A first turn gets its root before its first entry reaches the history log.
@@ -490,7 +490,7 @@ function buildGeneration(require, assets, live, initial) {
   });
   const { recordTurnFiles, turnFilesFor } = turnFiles;
   // the models' browser tool goes where the settings tool goes (turns the user sent), when this PC has a browser
-  const browserToolOn = job => browserPane.available && settingsToolOn(job);
+  const browserToolOn = job => settingsToolOn(job) && (central ? browserPane.chromeReady() : browserPane.available);
   const turnSteps = require('./turn-steps').createTurnSteps({
     STATE_DIR, getTurnCtx: () => turnCtx, getVersions: () => versions,
     broadcast, claudeSubs, claudeModelName, claudeSubFiles, jobRoot, toolSummary, versionToolResult, T,
@@ -521,7 +521,7 @@ function buildGeneration(require, assets, live, initial) {
   });
 
   const { shouldUseWorker, runRemoteTurn, resumeRemote } = require('./remote-turn').createRemoteTurn({
-    central, turnTimeoutMs, linkSession, settingsToolOn, tcToolOn, captureWorkerUsage,
+    central, turnTimeoutMs, linkSession, settingsToolOn, tcToolOn, browserToolOn, captureWorkerUsage,
     cluster, remoteTaskJobs, versions, fileJournal, NAME, PORT, LOG,
     jobRoot, rootOf, membersOf, transcriptOf, byLang, CONTEXT_END, refresh, broadcast, finishJob,
   });
@@ -585,7 +585,7 @@ function buildGeneration(require, assets, live, initial) {
   // generation's validated rates, even for usage recorded before the update.
   const { usageReport, accountUsage } = createUsage({ ...usageInputs, rates: require('./usage-rates').createRates() });
   const clusterRoutes = require('./cluster-routes').createClusterRoutes({
-    agent: () => agentRoutes, jobKey, pump,
+    agent: () => agentRoutes, jobKey, pump, browserPane,
     cluster, versions, remoteTaskJobs, WEB_DIR, isLoopback, workRemoteOk, json, readBody,
     handleLine: live.handleLine, broadcast, approvalAsk, approvalSummary, askTool,
   });

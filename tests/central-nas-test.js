@@ -20,7 +20,7 @@ async function until(fn, label, attempts = 200) {
   }
   throw Error('Timeout: ' + (typeof label === 'function' ? label() : label));
 }
-async function setup(t) {
+async function setup(t, extraEnv = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'acc-central-'));
   const data = path.join(tmp, 'data');
   const cwd = path.join(data, 'projects', 'demo');
@@ -39,7 +39,7 @@ async function setup(t) {
   const env = { ...process.env, PORT: String(port), NAS_DATA_DIR: data, NAS_DEFAULT_BACKUP_MOUNT: path.join(tmp, 'backups'),
     ACC_NAS_CENTRAL: '1', CLUSTER_TOKEN: token, AGENTCHAT_MASTER_KEY_FILE: path.join(tmp, 'keys', 'master.key'),
     AGENTCHAT_DISABLE_AUTO_PUSH: '1', LIVE_VIEW_HOST: '127.0.0.1', WORK_ISOLATE_IMPORTS: '1',
-    LIVE_VIEW_TOKEN: randomUUID(), CLAUDE_BIN: path.join(tmp, 'absent'), CODEX_BIN: path.join(tmp, 'absent'), AGY_BIN: path.join(tmp, 'absent') };
+    LIVE_VIEW_TOKEN: randomUUID(), CLAUDE_BIN: path.join(tmp, 'absent'), CODEX_BIN: path.join(tmp, 'absent'), AGY_BIN: path.join(tmp, 'absent'), ...extraEnv };
   for (const k of ['AGENT_CHAT_LOOP_PID', 'AGENT_CHAT_JOB', 'LIVE_VIEW_PROXY', 'NAS_BACKUP_DIR', 'BACKUP_PASSPHRASE',
     'WORK_VERSION_STATE_DIR', 'AGENTCHAT_TUNNEL_PORT', 'WORK_VERSIONS_DISABLE', 'AGENTS_HANDOFF_SKIP']) delete env[k];
   let child, output = '';
@@ -99,6 +99,80 @@ async function setup(t) {
   t.after(() => { if (!t.passed && warnings.length) console.error(warnings.slice(-3)); });
   return { data, tmp, cwd, token, base, api, send, done, worker, start, stop, warnings, output: () => output };
 }
+
+test('a NAS without Chrome pairs only through an opted-in PC and allows only tab actions on direct turns', async t => {
+  const h = await setup(t, { AGENTCHAT_BROWSER: 'off' });
+  const { id: serverId } = await h.api('central/identity');
+  assert.throws(() => createWorker({ chromeTabs: true, token: h.token }), /verified NAS/);
+  const actions = [];
+  const worker = await h.worker('desk', async ({ port, job, task }) => {
+    if (!actions.length) return { answer: 'First turn' };
+    assert.equal(task.central.chrome, true);
+    const tool = async (op, more = {}) => {
+      const res = await fetch('http://127.0.0.1:' + port + '/api/agent/browser', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Agent-Chat': '1', 'X-Agent-Key': job.key },
+        body: JSON.stringify({ op, ...more })
+      });
+      return res.json();
+    };
+    assert((await tool('open', { url: 'https://example.com' })).error);
+    const result = await tool('chrome_read', { mode: 'bypass', access: 'control', jobId: 'other' });
+    assert.equal(result.text, 'mock content');
+    const ref = result.controls[0].ref;
+    assert((await tool('chrome_click', { ref })).ok);
+    assert((await tool('chrome_click', { ref })).error);
+    return { answer: 'Read and clicked' };
+  }, { serverId, chromeTabs: true });
+  assert.equal((await h.api('browser/tabs')).chrome, false);
+  await assert.rejects(h.api('cluster/chrome', { workerId: 'desk', op: 'poll' }), { status: 403 });
+  const first = await h.done((await h.send('begin')).jobId);
+  assert.equal(first.ok, true, first.error);
+  const conv = first.root;
+  const invite = worker => h.api('browser/chrome-pair', { conv, worker });
+  await assert.rejects(invite('desk'), { status: 403 });
+  await h.api('setting', { sidePane: { remoteBrowser: true } });
+  const tabs = await h.api('browser/tabs');
+  assert.equal(tabs.available, false);
+  assert.equal(tabs.chrome, true);
+  assert.deepEqual(tabs.chromeWorkers, [{ id: 'desk', name: 'desk' }]);
+  assert.equal((await h.api('cluster/status')).workers[0].chrome, undefined);
+  await assert.rejects(invite('other'), { status: 400 });
+  const pair = await invite('desk');
+  const [, port, token] = pair.code.split(':');
+  assert.equal((await h.api('cluster/chrome', { op: 'hello', workerId: 'desk', key: 'wrong',
+    message: { token, origin: 'https://example.com' } }, { 'X-Cluster-Token': h.token })).closed, true);
+  const connect = async code => {
+    const ws = new (require('ws').WebSocket)('ws://127.0.0.1:' + port + '/tab', { origin: 'chrome-extension://' + 'a'.repeat(32) });
+    await once(ws, 'open');
+    ws.send(JSON.stringify({ type: 'hello', origin: 'https://example.com', token: code, permissions: 'acc-v1' }));
+    return ws;
+  };
+  await once(await connect('b'.repeat(43)), 'close');
+  const socket = await connect(token);
+  t.after(() => socket.terminate());
+  const hello = JSON.parse((await once(socket, 'message', { signal: AbortSignal.timeout(6000) }))[0]);
+  assert.equal(hello.type, 'paired');
+  assert.equal(hello.permissions, 'acc-v1');
+  assert.equal(hello.connection, undefined);
+  await once(await connect(token), 'close');
+  actions.push(hello.type);
+  socket.on('message', raw => {
+    const msg = JSON.parse(raw);
+    actions.push([msg.type, msg.access]);
+    socket.send(JSON.stringify({ type: 'result', id: msg.id, text: 'mock content',
+      controls: [{ action: 'click', label: 'Button', ref: randomUUID() }] }));
+  });
+  const second = await h.done((await h.send('use tab', { sessionId: conv, resume: true })).jobId);
+  assert.equal(second.ok, true, second.error);
+  assert.deepEqual(actions, ['paired', ['chrome_read', 'ask'], ['chrome_click', 'ask']]);
+  const closed = once(socket, 'close', { signal: AbortSignal.timeout(4000) });
+  await h.api('setting', { sidePane: { remoteBrowser: false } });
+  await closed;
+  await h.api('setting', { sidePane: { remoteBrowser: true } });
+  assert.equal((await h.api('browser/chrome-status', { conv })).state, 'idle');
+  await worker.stop();
+  assert.equal((await h.api('browser/tabs')).chrome, false);
+});
 
 test('an account choice pins the named PC and cannot resume another profile or expose a home', async t => {
   const h = await setup(t);

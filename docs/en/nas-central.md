@@ -107,6 +107,8 @@ To set or reset the first sign-in password, use `docker compose exec -u node cen
 
 The configuration uses [Tailscale's container settings](https://tailscale.com/docs/features/containers/docker/docker-params) and [Serve](https://tailscale.com/docs/features/tailscale-serve). ACC owns the network namespace. A separate container sends private HTTPS traffic to **tunnel port 47864, which requires sign-in**. Funnel is off. Keep `network-state` unique to this device. [Tailscale on Synology](https://tailscale.com/docs/integrations/synology) is a separate option for NAS administration.
 
+Use the most recent sign-in link in the container logs and keep it private. The `30m` value of `TS_BOOT_TIMEOUT` prevents a restart every 60 seconds while you sign in. It limits container startup time. Request a fresh sign-in link if yours expires. For an existing [DSM project](https://kb.synology.com/en-global/DSM/help/ContainerManager/docker_project?version=7), update the Compose file, choose **Action → Build**, then **Start**. Restart alone preserves the old settings. Issuing an [HTTPS certificate](https://tailscale.com/docs/how-to/set-up-https-certificates) puts the device’s fully qualified domain name in a public log.
+
 In a browser, open an available address directly. Compare `id` at `/api/central/identity` for all addresses. Confirm that each blocks guest access to conversations and opens the same chat after sign-in. Never register a different server, another data copy or a proxy that still points to the original PC as an alternate.
 
 ## 4. Switch to one writable server
@@ -135,6 +137,16 @@ Install the same program version and the required model CLIs on the worker, then
 node bin/worker.js --home "D:/Private/worker" --coordinator https://lan.example.org:47873 --alternatives https://studio.example.org,https://proxy.example.org --max-jobs 2
 node bin/worker.js --home "D:/Private/worker"
 ```
+
+### Connect Chrome on a worker
+
+Use server and worker version 1.11.3 or later. Start only the PCs you want to use for pairing with the command below. The profile must already have the coordinator ID. Specify the flag each time. Stopping the worker ends its connections.
+
+```powershell
+node bin/worker.js --home "D:/Private/worker" --chrome-tabs
+```
+
+Enable **Allow driving the browser from other devices**. Migration retains this setting. To change it on a NAS, ask the model in a direct turn to set `sidePane.remoteBrowser` and approve if prompted. In [Connect a Chrome tab](side-pane.md#connect-a-chrome-tab), choose the **PC running Chrome** and enter the code there. Check worker IDs if two names match. You select the tab yourself. The PC listens on loopback only. The worker uses its existing NAS connection to relay requests and results. A read-only migration preview cannot accept workers.
 
 The worker checks each address for a matching active server ID without credentials before connecting. To bind a PC folder, supply a JSON file such as `{"source":"C:/Projects/local-tools"}` with `--bindings` and select that PC and `source` in the window. Connect trusted PCs only. The Windows account and model permission mode determine what the CLI can do on the PC.
 

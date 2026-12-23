@@ -6,10 +6,10 @@ const { T } = require('./i18n');
 
 const protocol = require('../cluster/central-protocol');
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
-const WORKER_API = /^\/api\/cluster\/(register|heartbeat|unregister|poll|accepted|complete|stream|approval|transfer|control|relay|packet|receipt)$/;
+const WORKER_API = /^\/api\/cluster\/(register|heartbeat|unregister|chrome|poll|accepted|complete|stream|approval|transfer|control|relay|packet|receipt)$/;
 
 function createClusterRoutes({
-  cluster, agent, jobKey, pump, versions, remoteTaskJobs, WEB_DIR, isLoopback, workRemoteOk, json, readBody,
+  cluster, agent, jobKey, pump, browserPane, versions, remoteTaskJobs, WEB_DIR, isLoopback, workRemoteOk, json, readBody,
   handleLine, broadcast, approvalAsk, approvalSummary, askTool,
   serveGit = (...args) => require('../studio/vcs/studio-git-http').serve(...args),
   serveMount = (...args) => require('../studio/vcs/studio-dav').serve(...args),
@@ -32,13 +32,26 @@ function createClusterRoutes({
       let op = url.pathname.slice('/api/cluster/'.length);
       const central = cluster.central;
       if (['transfer', 'control', 'relay', 'packet', 'receipt', 'accepted'].includes(op) && !central) return json(res, 404, { error: 'Central mode is off' });
-      if (op === 'register') return json(res, 200, { ok: true, worker: cluster.registerWorker(b), ...(central && { central: central.info() }) });
+      if (op === 'chrome') {
+        if (!central || central.standby || !cluster.token || !browserPane?.chromeWorker)
+          return json(res, 403, { closed: true });
+        return json(res, 200, await browserPane.chromeWorker(b));
+      }
+      if (op === 'register') {
+        const worker = cluster.registerWorker(b);
+        if (central) browserPane?.registerChrome?.(worker, b.chrome);
+        return json(res, 200, { ok: true, worker, ...(central && { central: central.info() }) });
+      }
       if (op === 'heartbeat') {
         const w = cluster.heartbeat(String(b.workerId || ''), b);
         if (!w) return json(res, 404, { error: '미등록 워커입니다. 다시 register 하세요.' });
         return json(res, 200, { ok: true, worker: w });
       }
-      if (op === 'unregister') return json(res, 200, cluster.unregisterWorker(String(b.workerId || '')));
+      if (op === 'unregister') {
+        const result = cluster.unregisterWorker(String(b.workerId || ''));
+        if (central) browserPane?.registerChrome?.();
+        return json(res, 200, result);
+      }
       if (op === 'poll') {
         const id = String(b.workerId || '');
         const task = await (central ? cluster.pollTask(id, b.waitMs, b.active) : cluster.pollTask(id, b.waitMs));

@@ -688,6 +688,7 @@ flowchart TB
 - `src/server/terminals.js` — `createTerminals`, `pickProvider`, `shellEnv`
 - `src/server/browser-pane.js` — `createBrowserPane`, `findBrowser`, `checkUrl`
 - `src/server/chrome-tab.js`, `chrome-extension/` — 대화별 Chrome 탭 연결, 턴 권한 적용과 저장한 허용 취소
+- `src/cluster/worker-chrome.js`, `src/server/chrome-channel.js` — NAS 워커가 로컬 확장에 연결하고 인증된 `POST /api/cluster/chrome` 요청으로 해당 연결의 명령을 받아 결과를 전달합니다. 연결 정보는 메모리에만 두고 워커가 다시 등록되면 폐기합니다.
 
 ### 함께 쓰는 파일
 

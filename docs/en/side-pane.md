@@ -292,6 +292,12 @@ When a Codex turn runs a shell command, the server collects its output as it com
 
 Add **ACC Studio for Chrome** once to work with a signed-in tab. The web and Windows desktop editions use the same extension. Check the site and conversation before sharing a page with a model.
 
+**On a NAS coordinator**, use the [worker PC that allows Chrome pairing](nas-central.md) wherever the steps below refer to the server PC. Enable remote browser control and start the worker with `--chrome-tabs`. Select that PC under **PC running Chrome** before generating a code. The model handling the conversation may run on another worker.
+
+<p align="center">
+  <img src="../images/en/dark/side-pane-chrome-worker.png" alt="Choose the worker PC running Chrome" width="464">
+</p>
+
 1. On the computer running the server, open a regular window in Chrome 106 or later. Go to `chrome://extensions`, turn on **Developer mode** and choose **Load unpacked**.
 2. Select the program's `chrome-extension` folder. For an installed desktop copy, use `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension`. For the ZIP, look beside `ACC Studio.exe`. Pin the extension. After updating the files, use **Reload** on its extension card.
 3. Choose a conversation and open **Tools ▾ → Side pane → Files ▾ → New tab → Connect a Chrome tab**. To issue a code remotely, enable **⚙ Settings → Side pane → Allow driving the browser from other devices** in a local window on the server PC. Use server 1.11.2 or later with extension 1.1.0 or later. Restart the server and reload the extension after updating. Older versions still ask for each action.

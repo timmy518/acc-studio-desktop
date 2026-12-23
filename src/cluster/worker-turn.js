@@ -54,7 +54,7 @@ async function runTurn({ task, workerId, accountEnv = {}, check, call, emitLine,
   const commands = createAgentCommand({
     ...launch, IMAGE_TYPES, PORT, projEnv, agyPrintFor: agy.agyPrintFor,
     shouldVersion: () => details.branch, tcToolOn: () => details.context, settingsToolOn: () => details.settings,
-    termToolOn: () => false, browserToolOn: () => false,
+    termToolOn: () => false, browserToolOn: () => details.settings === true && details.chrome === true && 'chrome',
   });
   const emit = o => emitLine(JSON.stringify(o));
   const approval = async payload => {

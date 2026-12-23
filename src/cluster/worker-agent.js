@@ -297,6 +297,8 @@ function createWorker(opts = {}) {
   let running = false;
   let registered = false;
   const routeChoice = opts.serverId ? require('./server-choice').serverChoice([coordinator, ...(opts.alternatives || [])], opts.serverId) : null;
+  let chromeBridge;
+  if (opts.chromeTabs && (!routeChoice || !token)) throw Error('Chrome tabs require a verified NAS and worker token');
   const centralDir = opts.centralDir || path.join(workDir, 'central');
   const diskFree = () => {
     try { const s = fs.statfsSync(fs.existsSync(centralDir) ? centralDir : os.tmpdir()); return s.bavail * s.bsize; }
@@ -392,7 +394,7 @@ function createWorker(opts = {}) {
     const endpoint = routeChoice ? await routeChoice.get() : coordinator;
     const res = await fetch(endpoint + route, {
       redirect: 'error',
-      signal: AbortSignal.timeout(/\/(relay|approval|packet)$/.test(route) ? 1800000 : 65000),
+      signal: AbortSignal.timeout(route === '/api/cluster/chrome' ? 20000 : /\/(relay|approval|packet)$/.test(route) ? 1800000 : 65000),
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -658,6 +660,7 @@ function createWorker(opts = {}) {
     if (!cachedCaps) cachedCaps = detectCapabilities();
     if (codexCatalog) cachedModels.codex = await codexCatalog.refresh();
     const registration = await api('/api/cluster/register', {
+      ...(chromeBridge && { chrome: chromeBridge.registration }),
       ...cachedCaps, ...((opts.serverId || opts.profiles) && { profiles: profiles.advertise() }), protocol: 1, bindings: Object.keys(opts.bindings || {}),
       overlapping: require('./workspace-files').overlappingBindings(opts.bindings || {}),
       diskFree: diskFree(), cacheBytes: opts.cacheBytes ?? 2 * 1024 ** 3,
@@ -730,12 +733,14 @@ function createWorker(opts = {}) {
   }
 
   async function start(startOpts = {}) {
+    if (opts.chromeTabs) chromeBridge = await require('./worker-chrome').startChromeBridge({ api, workerId });
     running = true;
     const retryForever = !!(startOpts.retryForever || opts.retryForever);
     try {
       await registerOnce(false);
     } catch (e) {
       if (!retryForever) {
+        chromeBridge?.close();
         running = false;
         throw e;
       }
@@ -768,6 +773,7 @@ function createWorker(opts = {}) {
   }
 
   async function stop() {
+    chromeBridge?.close();
     running = false;
     if (hbTimer) { clearInterval(hbTimer); hbTimer = null; }
     if (approvalBridge) { try { approvalBridge.close(); } catch {} approvalBridge = null; approvalBridgePort = 0; }

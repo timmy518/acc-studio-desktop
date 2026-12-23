@@ -73,6 +73,7 @@ function loadOrSaveConfig(args) {
     throw Error('Invalid worker bindings');
   const alternatives = get('--alternatives')?.split(',').filter(Boolean) || cfg.alternatives || [];
   if (alternatives.length && !serverId) throw Error('Multiple addresses require a server ID');
+  if (args.includes('--chrome-tabs') && !serverId) throw Error('--chrome-tabs requires a verified NAS server ID');
   if (serverId) require('../src/cluster/server-choice').addresses([coordinator, ...alternatives], serverId);
   const vaultState = get('--vault-state') ? path.resolve(get('--vault-state')) : (cfg.vaultState || '');
   const masterKeyFile = get('--master-key') ? path.resolve(get('--master-key')) : (cfg.masterKeyFile || '');
@@ -182,6 +183,7 @@ if (require.main === module) {
     const worker = createWorker({
       coordinator: cfg.coordinator,
       token: cfg.token, workerId: cfg.workerId, cacheBytes: cfg.cacheBytes, bindings: cfg.bindings,
+      chromeTabs: argv.includes('--chrome-tabs'),
       serverId: cfg.serverId, alternatives: cfg.alternatives, centralDir: path.join(cfg.home, 'central'),
       hostname: cfg.hostname,
       maxJobs: cfg.maxJobs,

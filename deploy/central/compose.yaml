@@ -2,7 +2,7 @@
 name: acc-central
 services:
   central:
-    image: ${ACC_CENTRAL_IMAGE:-acc-studio-central:1.10.0}
+    image: ${ACC_CENTRAL_IMAGE:-acc-studio-central:1.11.3}
     build:
       context: ../..
       dockerfile: deploy/Dockerfile
@@ -51,6 +51,7 @@ services:
       TS_HOSTNAME: ${ACC_TAILSCALE_HOST:-acc-studio}
       TS_USERSPACE: "true"
       TS_AUTH_ONCE: "true"
+      TS_BOOT_TIMEOUT: "30m"
       TS_STATE_DIR: /var/lib/tailscale
       TS_SERVE_CONFIG: /config/serve.json
       TS_EXTRA_ARGS: --accept-dns=false

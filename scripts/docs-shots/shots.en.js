@@ -381,6 +381,11 @@ module.exports = {
     desc: 'Steps for pairing a Chrome tab with this conversation and the button to generate a one-time code.',
     how: 'Real pairing screen before generating a code'
   },
+  'side-pane-chrome-worker': {
+    title: 'Side pane · Chrome on a NAS worker',
+    desc: 'Select the PC running Chrome from the workers connected to the NAS.',
+    how: 'Real pairing panel with a demo PC, before generating a code'
+  },
   'side-pane-browser': {
     title: 'Side pane · browser',
     desc: 'A browser tab ("Files ▾ → New tab → New browser tab") with the demo project\'s dev server preview open (http://localhost:5173/, a cart page). The tab is named after the page title; on top ←, → and ⟳ and the address bar, below the page as the server\'s Chrome on this PC draws it. Click, scroll and type on that picture.',

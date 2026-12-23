@@ -197,7 +197,7 @@ Whether other devices (a phone, for example) may control the [side pane](side-pa
 | Allow driving the browser from other devices | Signed-in devices can control the side pane browser and [manage Chrome pairing](side-pane.md#connect-a-chrome-tab). Turning this off ends remote codes and connections and restores view-only access | Off | On, off | Right away | Server | `sidePane.remoteBrowser` (approval) |
 
 - Both can be changed only in a window opened on this PC. On another device the checkbox is dimmed, and the server refuses a change sent from another device as well.
-- Select **Allow** to enable each switch. Signed-in devices can run commands with terminal input enabled. Browser control lets them use existing sign-ins and manage Chrome pairing. Select the tab yourself in the extension on the server PC.
+- Select **Allow** to enable each switch. Signed-in devices can run commands with terminal input enabled. Browser control lets them use existing sign-ins and manage Chrome pairing. Select the tab yourself in the extension on the server PC. A [NAS worker](nas-central.md) also needs `--chrome-tabs`.
 - Typing into a terminal is running commands on this PC, and the side pane browser uses the sign-ins kept in its own profile. That is why both are off by default ([security.md](security.md)).
 - On the server they are saved as `settings.sidePane.remoteTerminal` and `settings.sidePane.remoteBrowser` in `webchat-sessions.json` (absent when off).
 

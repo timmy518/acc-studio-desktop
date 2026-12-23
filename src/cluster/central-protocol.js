@@ -14,12 +14,14 @@ function allowRelay(route, details) {
   if (route === '/api/work-branch') return !!details.branch;
   if (route === '/api/studio-agent') return !!details.studio;
   if (route === '/api/agent/settings') return !!details.settings;
+  if (route === '/api/agent/browser') return details.settings === true && details.chrome === true;
   if (route === '/api/agent/context') return !!details.context;
   return agentPath.test(route);
 }
 
 async function relay(task, job, b, agent, jobKey, res) {
   if (!job || job.status !== 'running' || task.stop || typeof b.route !== 'string' ||
+      (b.route === '/api/agent/browser' && !['chrome_read', 'chrome_click', 'chrome_fill'].includes(b.body?.op)) ||
       !allowRelay(b.route, task.central)) throw Error('Unavailable worker tool');
   const url = new URL(b.route, 'http://localhost');
   const req = Readable.from([Buffer.from(JSON.stringify({ ...b.body, jobId: job.id }))]);

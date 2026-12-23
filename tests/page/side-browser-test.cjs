@@ -46,7 +46,7 @@ window.fetch=async(url,opts)=>{
  if(url==='/api/sessions')data={sessions:testConvs};
  else if(url==='/api/meta')data={folders:[],defaultCwd:'C:/work',settings:testSettings,sessions:{},local:${local},agy:true,models:{claude:[{slug:'',name:'기본'}],claudeEfforts:[],codex:[],codexLevels:[],antigravity:[]},browser:{available:${avail},name:'Chrome',control:${local},remote:false}};
  else if(url.startsWith('/api/entries'))data={entries:testEntries};
- else if(url.startsWith('/api/browser/tabs'))data={available:${avail},name:'Chrome',chrome:${local}||!!testSettings.sidePane?.remoteBrowser,control:${local}||!!testSettings.sidePane?.remoteBrowser,remote:!!(testSettings.sidePane&&testSettings.sidePane.remoteBrowser),max:6,tabs:fakeTabs};
+ else if(url.startsWith('/api/browser/tabs'))data=window.workerTabs||{available:${avail},name:'Chrome',chrome:${local}||!!testSettings.sidePane?.remoteBrowser,control:${local}||!!testSettings.sidePane?.remoteBrowser,remote:!!(testSettings.sidePane&&testSettings.sidePane.remoteBrowser),max:6,tabs:fakeTabs};
  else if(url==='/api/browser/open'){if(!${local}){status=403;data={ok:false,code:'view-only',error:'보기 전용'}}else{const t={id:'b'+(fakeTabs.length+1),url:'https://example.com/',title:'',loading:true,canBack:false,canForward:false,w:800,h:600,req:body.req||'',conv:body.conv||'',sleeping:false};fakeTabs.push(t);data={ok:true,url:t.url,tab:t}}}
  else if(url==='/api/browser/chrome-pair')data={ok:true,id:'test',code:'fake-code',state:'waiting'};
  else if(url==='/api/browser/chrome-status')data={ok:true,state:'idle'};
@@ -121,6 +121,15 @@ try{
    check('remote window can generate a code',field.value==='fake-code');
    testSettings.sidePane={remoteBrowser:false};await SideBrowser.refresh();await tick();
    check('revocation removes the code and panel',!field.value&&!field.isConnected&&!SidePane.open('chrome',{}));
+   window.workerTabs={available:false,control:false,chrome:true,remote:true,chromeWorkers:[{id:'one',name:'Desk'},{id:'two',name:'Desk'}]};
+   await SideBrowser.refresh();await tick();
+   SidePane.open('chrome',{}, {show:true,focus:true});await tick();
+   const chooser=document.querySelector('.sb-chrome select'),generate=document.querySelector('.sb-chrome-actions .sb-go');
+   check('a central server without Chrome offers distinct worker choices',chooser&&chooser.options.length===3&&chooser.options[1].text!==chooser.options[2].text&&generate.disabled);
+   chooser.value='two';chooser.dispatchEvent(new Event('change'));generate.click();await tick();
+   check('pairing is bound to the chosen PC',chooser.disabled&&posts.filter(p=>p.url==='/api/browser/chrome-pair').pop().body.worker==='two');
+   window.workerTabs=null;await SideBrowser.refresh();await tick();
+   check('the central panel closes when the last eligible worker leaves',!chooser.isConnected);
    document.getElementById('sidePaneMenuBtn').click();await tick(80);
    check('no Chrome tab appears in new or recently closed entries after revocation',!chromeItem());
    document.getElementById('sidePaneMenuBtn').click();await tick(80);

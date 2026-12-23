@@ -9,7 +9,7 @@ const { T } = require('./i18n');
 const TIMEOUT_MS = 600000;
 
 function createRemoteTurn({
-  central, turnTimeoutMs, linkSession, settingsToolOn, tcToolOn, captureWorkerUsage,
+  central, turnTimeoutMs, linkSession, settingsToolOn, tcToolOn, browserToolOn, captureWorkerUsage,
   cluster, remoteTaskJobs, versions, fileJournal, NAME, PORT, LOG,
   jobRoot, rootOf, membersOf, transcriptOf, byLang, CONTEXT_END, refresh, broadcast, finishJob,
   findBin = bin => require('../studio/ops/studio-bins').findBin(bin),
@@ -155,6 +155,7 @@ function createRemoteTurn({
         ...(job.account?.worker && { account: job.account }),
         session: central.native(job), directPrompt: prompt, fork: !!job.fork,
         command: !!job.command, worker: !!job.worker, branch: !!job.branchKey, studio: !!job.studio,
+        ...(browserToolOn?.(job) && { chrome: true }),
         settings: settingsToolOn(job), context: tcToolOn(job), ultracode: !!job.ultracode,
       } });
       return resumeRemote(job, ct);

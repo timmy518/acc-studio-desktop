@@ -20,7 +20,8 @@ function createAgentCommand({
     if (tcToolOn(job)) env.AGENT_CHAT_TURN_CONTEXT = '1';
     if (settingsToolOn(job)) env.AGENT_CHAT_SETTINGS = '1';
     if (termToolOn(job)) env.AGENT_CHAT_TERMINAL = '1';
-    if (browserToolOn(job)) env.AGENT_CHAT_BROWSER = '1';
+    const browser = browserToolOn(job);
+    if (browser) env.AGENT_CHAT_BROWSER = browser === 'chrome' ? 'chrome' : '1';
     return env;
   }
 

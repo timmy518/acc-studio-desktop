@@ -107,6 +107,8 @@ docker compose exec tailscale tailscale serve status
 
 [Tailscale 컨테이너 설정](https://tailscale.com/docs/features/containers/docker/docker-params)과 [Serve](https://tailscale.com/docs/features/tailscale-serve)를 사용합니다. ACC 컨테이너가 네트워크를 소유합니다. 별도 컨테이너가 인증된 HTTPS를 **로그인이 필요한 터널 포트 47864**로 연결합니다. Funnel은 꺼져 있습니다. `network-state`를 다른 기기로 복제하지 마세요. NAS 자체 관리용 [Synology Tailscale](https://tailscale.com/docs/integrations/synology)은 별도로 설정할 수 있습니다.
 
+초기 로그인은 최신 컨테이너 로그의 주소로 진행하세요. 이 주소는 공유하지 마세요. `TS_BOOT_TIMEOUT`을 `30m`로 설정해 인증 중 60초마다 컨테이너가 종료되는 것을 방지합니다. 이 시간은 컨테이너의 시작 제한입니다. 로그인 링크가 만료되면 새로 발급하세요. 기존 프로젝트에서는 Compose 파일을 갱신한 뒤 [DSM의 프로젝트](https://kb.synology.com/ko-kr/DSM/help/ContainerManager/docker_project?version=7)에서 **작업 → 빌드**를 실행하고 **시작**하세요. 다시 시작만 하면 기존 설정이 유지됩니다. [HTTPS 인증서](https://tailscale.com/docs/how-to/set-up-https-certificates)를 발급하면 해당 기기의 전체 도메인 이름이 공개 기록에 남습니다.
+
 브라우저에서는 작동하는 주소를 직접 여세요. 주소마다 `/api/central/identity`의 `id`를 비교하고, 로그인 전 대화 접근이 차단되고 로그인 후 같은 대화가 열리는지 확인합니다. 다른 서버, 다른 데이터 사본 또는 아직 기존 PC 서버를 가리키는 프록시를 대체 주소로 등록하면 안 됩니다.
 
 ## 4. 하나의 서버만 쓰기 가능하게 전환합니다
@@ -135,6 +137,16 @@ docker compose cp central:/tmp/acc-worker-XXXXXX ./worker-transfer
 node bin/worker.js --home "D:/Private/worker" --coordinator https://lan.example.org:47873 --alternatives https://studio.example.org,https://proxy.example.org --max-jobs 2
 node bin/worker.js --home "D:/Private/worker"
 ```
+
+### 실행 PC의 Chrome 연결
+
+서버와 워커를 1.11.3 이상으로 맞추고 사용할 PC에서만 아래처럼 실행합니다. 중앙 서버의 ID가 등록된 프로필이 필요합니다. 실행할 때마다 옵션을 지정하세요. 워커를 중지하면 해당 PC의 연결이 종료됩니다.
+
+```powershell
+node bin/worker.js --home "D:/Private/worker" --chrome-tabs
+```
+
+**다른 기기에서 브라우저 조작 허용**을 켜야 합니다. 기존 PC에서 켠 설정은 이전 시 유지됩니다. NAS에서 설정을 바꾸려면 직접 보낸 대화에서 모델에게 `sidePane.remoteBrowser` 변경을 요청하고 권한 모드에 따라 승인하세요. [Chrome 탭 연결](side-pane.md#chrome-탭-연결)에서 **Chrome을 사용할 PC**를 고르고 그 PC에서 코드를 입력하세요. 같은 이름이 두 개면 워커 ID도 확인하세요. 연결할 탭은 직접 선택합니다. PC의 연결 포트는 로컬에서만 열리고 워커가 기존 NAS 연결을 통해 요청과 결과를 전달합니다. 읽기 전용 이전본은 워커를 받지 않습니다.
 
 워커는 자격 증명 없이 주소별 서버 ID와 운영 상태를 확인한 후 연결합니다. PC 폴더를 직접 연결하려면 `--bindings`로 `{"source":"C:/Projects/local-tools"}` 같은 JSON 파일을 지정하고 화면에서 해당 PC와 `source`를 고르세요. 신뢰하는 PC만 연결하세요. 워커에서 CLI가 실행할 수 있는 범위는 해당 Windows 계정과 모델의 실행 권한에 따릅니다.
 

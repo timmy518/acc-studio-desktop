@@ -208,6 +208,51 @@ async function run() {
     assert((await revoke).error);
     await p.getByText('Disconnected', { exact: true }).waitFor();
     await p.close();
+    // In central mode the extension still speaks only to this PC's loopback
+    // port. The full authenticated HTTP relay is covered in central-nas-test.
+    const pc = { workerId: 'worker', hostname: 'Worker', protocol: 1 };
+    const nas = createBrowserPane({
+      stateDir: process.cwd(), bin: null, conversation: root => root === 'demo' && 'Demo conversation',
+      cluster: { central: { standby: false }, token: 'demo', onlineWorkers: () => [pc] },
+      isLocal: () => false, allowRemote: () => remote
+    });
+    const bridge = await require('../../src/cluster/worker-chrome').startChromeBridge({
+      workerId: pc.workerId, api: async (route, body) => {
+        assert.equal(route, '/api/cluster/chrome');
+        return nas.chromeWorker(body);
+      }
+    });
+    const listener = http.createServer((req, res) => nas.handle(req, res, new URL(req.url, 'http://localhost')));
+    try {
+      remote = true;
+      nas.registerChrome(pc, bridge.registration);
+      listener.listen(0, '127.0.0.1');
+      await once(listener, 'listening');
+      const url = 'http://127.0.0.1:' + listener.address().port + '/api/browser/chrome-pair';
+      const code = await (await fetch(url, { method: 'POST', headers: { 'X-Agent-Chat': '1' },
+        body: JSON.stringify({ conv: 'demo', worker: pc.workerId }) })).json();
+      await target.goto(sample);
+      const win = await openPanel();
+      await pair(win, code);
+      const callWorker = (op, mode, args) => nas.tool(agent, { op, ...args }, { root: 'demo', running: () => true, mode });
+      const data = await callWorker('chrome_read', 'plan');
+      assert(data.ok);
+      const ref = data.controls.find(c => c.action === 'click').ref;
+      assert((await callWorker('chrome_click', 'readonly', { ref })).error);
+      assert((await callWorker('chrome_click', 'auto', { ref })).ok);
+      assert.equal(await target.locator('#go').innerText(), 'Done');
+      const answer = callWorker('chrome_read', 'safe');
+      await win.locator('#review').waitFor();
+      remote = false;
+      nas.settingChanged();
+      assert((await answer).error);
+      await win.getByText('Disconnected', { exact: true }).waitFor();
+      await win.close();
+    } finally {
+      nas.close();
+      bridge.close();
+      listener.close();
+    }
     // Pending clicks must never outlive the document or its review window.
     for (const end of ['reload', 'close panel', 'disconnect', 'close tab']) {
       await target.goto(sample);
@@ -231,7 +276,7 @@ async function run() {
       }
     }
     assert.deepEqual(errors, []);
-    console.log('PASS Chrome MV3, remote pairing, turn/site/global grants, revocation, auto/bypass, read-only, read, fill, click, denial, stale control, cancellation, navigation, reload and close');
+    console.log('PASS Chrome MV3, NAS worker, remote pairing, turn/site/global grants, revocation, auto/bypass, read-only, read, fill, click, denial, stale control, cancellation, navigation, reload and close');
   } finally {
     pane.close();
     server.close();

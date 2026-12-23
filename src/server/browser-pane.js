@@ -122,7 +122,11 @@ function createBrowserPane(o) {
   const FRAME_MS = Math.round(1000 / Math.min(60, Math.max(2, Number(env.AGENTCHAT_BROWSER_FPS) || 25))); // at most 25 frames a second
   const profile = path.join(o.stateDir, found?.name === 'Chrome' ? 'browser-profile-chrome' : 'browser-profile');
   const pidFile = profile + '.pid';
-  const chrome = require('./chrome-tab').createChromeTabs({ conversation: o.conversation, max: MAX_TABS });
+  const chrome = require('./chrome-tab').createChromeTabs({
+    conversation: o.conversation, max: MAX_TABS,
+    workers: o.cluster?.central ? () => o.allowRemote() && !o.cluster.central.standby && o.cluster.token
+      ? o.cluster.onlineWorkers() : [] : undefined
+  });
   const ownPorts = () => [o.port, o.tunnelPort].map(Number).filter(Boolean);
   const log = o.log || (() => {});
   const broadcast = (ev, data) => { try { o.broadcast(ev, data); } catch { /* no window */ } };
@@ -553,8 +557,11 @@ function createBrowserPane(o) {
       req.on('error', () => resolve(null));
     });
   }
+  function canPair(req) {
+    return o.cluster?.central ? chrome.targets().length > 0 : available && canControl(req);
+  }
   function list(req, stats) {
-    return { chrome: available && canControl(req), available, name: found ? found.name : '', control: available && canControl(req), remote: !!o.allowRemote(), max: MAX_TABS, tabs: [...tabs.values()].map(t => view(t, stats)) };
+    return { chrome: canPair(req), ...(o.cluster?.central && { chromeWorkers: chrome.targets() }), available, name: found ? found.name : '', control: available && canControl(req), remote: !!o.allowRemote(), max: MAX_TABS, tabs: [...tabs.values()].map(t => view(t, stats)) };
   }
   async function handle(req, res, url) {
     if (url.pathname !== '/api/browser' && !url.pathname.startsWith('/api/browser/')) return false;
@@ -574,14 +581,14 @@ function createBrowserPane(o) {
     }
     if (req.method !== 'POST') { json(res, 405, { ok: false, error: T('지원하지 않는 요청') }); return true; }
     if (req.headers['x-agent-chat'] !== '1') { json(res, 403, { ok: false, error: T('요청 헤더가 필요합니다') }); return true; }
-    if (!available) { json(res, 404, { ok: false, code: 'none', error: T('이 PC에 Chrome 또는 Chromium이 없어 브라우저 탭을 쓸 수 없습니다.') }); return true; }
+    const extension = op.startsWith('chrome-');
+    if (!available && !(extension && o.cluster?.central)) { json(res, 404, { ok: false, code: 'none', error: T('이 PC에 Chrome 또는 Chromium이 없어 브라우저 탭을 쓸 수 없습니다.') }); return true; }
     if (!canControl(req)) { json(res, 403, { ok: false, code: 'view-only', error: T('다른 기기에서는 브라우저를 볼 수만 있습니다. 이 PC의 ⚙ 설정 → 옆 패널에서 조작을 허용할 수 있습니다.') }); return true; }
     const b = await readJson(req);
     if (!b) { json(res, 400, { ok: false, error: 'bad json' }); return true; }
     try {
-      const extension = op.startsWith('chrome-');
       // The local owner can revoke access while a request body is arriving.
-      if (!canControl(req)) { json(res, 403, { ok: false, code: 'view-only', error: T('이 PC의 창에서만 할 수 있습니다') }); return true; }
+      if (!canControl(req) || (extension && !canPair(req))) { json(res, 403, { ok: false, code: 'view-only', error: T('이 PC의 창에서만 할 수 있습니다') }); return true; }
       const r = extension ? await chrome.route(op, b, !o.isLocal(req)) : await route(op, b);
       json(res, r.status || (r.ok === false ? 400 : 200), r);
     } catch (e) { json(res, 500, { ok: false, error: e.message }); }
@@ -667,9 +674,9 @@ function createBrowserPane(o) {
   }
   const brief = root => ownTabs(root).map(t => ({ tab: t.id, title: t.title, url: shownUrl(t.url) }));
   async function tool(me, b, ctx) {
-    if (!available) return { error: '이 PC에 Chrome 또는 Chromium이 없어 browser 도구를 쓸 수 없다.' };
     const op = String(b.op || '');
     if (op.startsWith('chrome_')) return chrome.tool(me, b, ctx);
+    if (!available) return { error: '이 PC에 Chrome 또는 Chromium이 없어 browser 도구를 쓸 수 없다.' };
     if (!['open', 'read', 'screenshot', 'wait_user'].includes(op)) return { error: 'op는 open·read·screenshot·wait_user·chrome_read·chrome_click·chrome_fill 중 하나다.' };
     if ((op === 'open' || op === 'wait_user') && ctx.readOnly) return { error: '이 턴은 읽기 전용(읽기만/계획만) 권한이라 read·screenshot만 된다. 페이지를 열거나 사용자에게 맡기려면 사용자에게 안전·자동 권한으로 다시 요청해 달라고 말하라.' };
     touch();
@@ -753,6 +760,12 @@ function createBrowserPane(o) {
     profile,
     handle,
     tool,
+    chromeReady: () => chrome.targets().length > 0,
+    chromeWorker: chrome.workerRequest,
+    registerChrome(worker, info) {
+      chrome.register(worker, info);
+      broadcast('browser.tabs', { tabs: [...tabs.values()].map(t => view(t)) });
+    },
     meta: req => ({ available, name: found ? found.name : '', control: available && canControl(req), remote: !!o.allowRemote() }),
     settingChanged() {
       if (!o.allowRemote()) chrome.closeRemote();

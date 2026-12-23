@@ -113,6 +113,7 @@
 | **chrome-permissions**<br>[그림](dark/chrome-permissions.png) | **Chrome 확장 · 저장한 허용 취소** · 442px<br>연결한 사이트의 허용을 취소하거나 저장한 허용을 모두 지울 수 있습니다. | 실제 확장 화면에 예시 사이트 표시 |
 | **side-pane-chrome-menu**<br>[그림](dark/side-pane-chrome-menu.png) | **옆 패널 · 새 탭 메뉴** · 1366px<br>「파일 ▾」 메뉴의 「새 탭」에서 새 브라우저 탭을 열거나 로그인한 Chrome 탭을 연결합니다. | 실제 |
 | **side-pane-chrome**<br>[그림](dark/side-pane-chrome.png) | **옆 패널 · Chrome 탭 연결** · 1366px<br>선택한 대화에 Chrome 탭을 연결하는 안내와 일회용 코드 발급 버튼입니다. | 실제 연결 화면. 코드는 발급하지 않음 |
+| **side-pane-chrome-worker**<br>[그림](dark/side-pane-chrome-worker.png) | **옆 패널 · NAS에 연결한 PC의 Chrome** · 1366px<br>NAS에 연결한 실행 PC 중 Chrome 탭을 연결할 PC를 선택합니다. | 실제 연결 화면에 예시 PC를 표시. 코드 발급 전 |
 | **side-pane-browser**<br>[그림](dark/side-pane-browser.png) | **옆 패널 · 브라우저** · 1366px<br>「파일 ▾ → 새 탭 → 새 브라우저 탭」의 브라우저 탭에 시연 프로젝트의 개발 서버 미리보기(http://localhost:5173/, 장바구니 페이지)를 연 모습. 탭 이름은 페이지 제목이고, 위에 ←·→·⟳ 단추와 주소창, 아래에 서버가 이 PC의 Chrome으로 그린 페이지 화면이 있습니다. 이 화면을 눌러 클릭·스크롤·입력합니다. | 실제(서버가 띄운 Chrome이 그린 화면. 페이지는 그림 도구가 이 PC 안에서 낸 시연 페이지) |
 | **chat-mobile**<br>[그림](dark/chat-mobile.png) | **휴대폰 폭 대화창** · 375px<br>폭 375px. 대화 목록은 ☰로 여닫습니다. 입력줄은 모델 탭 줄과 모델 줄(모델·강도·↯ 울트라코드, 좁아서 「↯」만)이 보이고, 권한·옵션과 폴더 줄은 「권한·폴더 ▾」 뒤에 접혀 있습니다. | 실제 |
 | **chat-mobile-config**<br>[그림](dark/chat-mobile-config.png) | **휴대폰 폭 · 「권한·폴더 ▾」** · 375px<br>휴대폰 폭에서 「권한·폴더 ▾」를 눌러 권한·「옵션 ▾」 줄과 폴더 줄을 펼친 모습. | 실제 |

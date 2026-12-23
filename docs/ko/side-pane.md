@@ -292,6 +292,12 @@ Codex 턴이 셸 명령을 실행하면 그 출력이 나오는 대로 서버에
 
 이미 로그인한 탭을 쓰려면 **ACC Studio for Chrome**을 한 번만 추가하세요. 웹판과 Windows 데스크톱판이 같은 확장을 씁니다. 모델에 탭을 보여 주기 전에는 사이트와 대화 이름을 확인하세요.
 
+**NAS 중앙 서버로 접속했다면** 아래 설명에서 서버 PC 대신 [Chrome 연결을 허용한 실행 PC](nas-central.md)를 사용하세요. 원격 브라우저 조작을 켜고 그 PC에서 워커를 `--chrome-tabs`로 시작합니다. **Chrome을 사용할 PC**에서 해당 PC를 고른 뒤 코드를 발급하세요. 이 대화의 요청을 처리하는 모델이 다른 PC에서 실행될 수도 있습니다.
+
+<p align="center">
+  <img src="../images/ko/dark/side-pane-chrome-worker.png" alt="NAS에 연결된 PC 중 Chrome을 사용할 PC 선택" width="464">
+</p>
+
 1. 서버가 실행되는 PC에서 Chrome 106 이상의 일반 창을 열고 `chrome://extensions`로 이동합니다. **개발자 모드**를 켜고 **압축해제된 확장 프로그램을 로드합니다**를 누릅니다.
 2. 프로그램 폴더의 `chrome-extension`을 선택합니다. 설치형 데스크톱판은 `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension`, ZIP판은 `ACC Studio.exe` 옆에 있습니다. 확장 아이콘을 고정합니다. 파일을 업데이트한 뒤에는 확장 카드에서 새로고침하세요.
 3. ACC Studio에서 대화를 고르고 **도구 ▾ → 옆 패널 → 파일 ▾ → 새 탭 → Chrome 탭 연결**을 여세요. 원격 창에서도 코드를 발급하려면 서버 PC의 로컬 창에서 **⚙ 설정 → 옆 패널 → 다른 기기에서 브라우저 조작 허용**을 켜세요. 서버 1.11.2 이상과 확장 1.1.0 이상을 함께 사용하고 업데이트 후에는 서버를 다시 시작하고 확장을 새로고침하세요. 이전 버전과 연결하면 요청마다 확인합니다.

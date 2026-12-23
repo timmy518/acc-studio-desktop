@@ -688,6 +688,7 @@ flowchart TB
 - `src/server/terminals.js` — `createTerminals`, `pickProvider`, `shellEnv`
 - `src/server/browser-pane.js` — `createBrowserPane`, `findBrowser`, `checkUrl`
 - `src/server/chrome-tab.js`, `chrome-extension/` — pairing per conversation, turn permissions and revoking saved grants
+- `src/cluster/worker-chrome.js` and `src/server/chrome-channel.js` connect a worker to its local extension. Authenticated `POST /api/cluster/chrome` requests pull commands for that connection and return results. Connection credentials stay in memory and expire on worker registration changes.
 
 ### Related files
 

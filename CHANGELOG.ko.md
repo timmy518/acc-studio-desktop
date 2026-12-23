@@ -4,6 +4,11 @@
 
 서버 버전은 `package.json`에, Windows 프로그램 버전은 `desktop/release.json`에 기록합니다. 아래는 최신 변경 순입니다.
 
+## 데스크톱 0.5.3 / ACC Studio 1.11.3 — 2026-12-23
+
+- **[NAS 중앙 서버](docs/ko/nas-central.md)**에서 Chrome 탭을 연결할 실행 PC를 선택할 수 있습니다. 원격 조작을 허용하고 PC 워커에 `--chrome-tabs`를 추가하세요. NAS에는 Chrome이 필요 없습니다.
+- Tailscale 컨테이너의 시작 대기 시간을 30분으로 늘려 첫 로그인 도중 1분마다 다시 시작되는 문제를 해결했습니다. 기존 프로젝트에는 새 Compose 설정으로 컨테이너를 다시 만들어야 적용됩니다.
+
 ## 데스크톱 0.5.2 / ACC Studio 1.11.2 — 2026-12-23
 
 - **[Chrome 탭 연결](docs/ko/side-pane.md#chrome-탭-연결)**이 원격 브라우저 조작 설정을 따릅니다. 끄면 원격에서 만든 코드와 연결이 종료됩니다.

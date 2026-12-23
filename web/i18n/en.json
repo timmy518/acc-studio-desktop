@@ -1617,5 +1617,8 @@
  "서버 PC의 Chrome에서 연결할 HTTPS 탭을 열고 ACC Studio for Chrome 아이콘을 누르세요.": "On the computer running ACC Studio Server, open the HTTPS tab in Chrome and click ACC Studio for Chrome.",
  "로그인한 다른 기기에서도 이 PC의 브라우저를 조작하고 Chrome 탭 연결을 관리할 수 있게 할까요? 브라우저의 로그인을 그대로 사용합니다. 연결할 탭은 이 PC의 확장에서 직접 선택합니다.": "Allow other signed-in devices to control this PC’s browser and manage Chrome pairing? They can use existing sign-ins. Choose the tab yourself in the extension on this PC.",
  "Chrome 요청 처리 중": "Processing Chrome request",
- "현재 버전은 요청마다 확인합니다. 서버와 확장을 업데이트하고 새 코드로 연결하세요.": "This version asks for each request. Update the server and extension, then pair again with a new code."
+ "현재 버전은 요청마다 확인합니다. 서버와 확장을 업데이트하고 새 코드로 연결하세요.": "This version asks for each request. Update the server and extension, then pair again with a new code.",
+ "Chrome을 사용할 PC": "PC running Chrome",
+ "실행 PC 선택": "Select a worker PC",
+ "아래에서 선택한 PC의 Chrome에서 HTTPS 탭을 열고 ACC Studio for Chrome 아이콘을 누르세요.": "On the PC selected below, open the HTTPS tab in Chrome and click ACC Studio for Chrome."
 }

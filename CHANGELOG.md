@@ -4,6 +4,11 @@
 
 The server version is in `package.json` and the Windows app version is in `desktop/release.json`. The newest changes appear first.
 
+## Desktop 0.5.3 / ACC Studio 1.11.3 — 2026-12-23
+
+- **[NAS coordinator](docs/en/nas-central.md)** users can select a worker PC for Chrome pairing. Allow remote control and add `--chrome-tabs` when starting the worker. The NAS can run without Chrome.
+- The Tailscale container now waits up to 30 minutes for startup so it can stay up during the first sign-in. Recreate existing containers with the updated Compose file to apply this change.
+
 ## Desktop 0.5.2 / ACC Studio 1.11.2 — 2026-12-23
 
 - **[Connect a Chrome tab](docs/en/side-pane.md#connect-a-chrome-tab)** follows the remote browser control setting. Turning it off ends remote codes and connections.

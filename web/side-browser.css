@@ -26,6 +26,8 @@
 .sb-chrome li+li{margin-top:8px}
 .sb-chrome li::marker{color:var(--accent)}
 .sb-chrome .sb-url{display:block;box-sizing:border-box;width:100%;margin:10px 0;color:var(--text)}
+.sb-chrome label{display:block;margin-bottom:18px;color:var(--muted)}
+.sb-chrome select.sb-url{height:34px;margin-top:4px}
 .sb-chrome-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .sb-chrome-actions button.sm{height:32px;padding:0 14px;border-radius:0}
 .sb-chrome .sb-go{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}

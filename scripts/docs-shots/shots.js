@@ -607,6 +607,16 @@ return [
     prep: [{ waitFor: '#banner .bn', ms: 10000 }, ...sidePane('chrome', {}, '.sb-chrome-actions')],
     clip: '#sidePanel', pad: 0,
     desc: '선택한 대화에 Chrome 탭을 연결하는 안내와 일회용 코드 발급 버튼입니다.', how: '실제 연결 화면. 코드는 발급하지 않음' },
+  { name: 'side-pane-chrome-worker', title: '옆 패널 · NAS에 연결한 PC의 Chrome', url: '/#c=@fix', height: 780,
+    prep: [{ waitFor: '#banner .bn', ms: 10000 }, { eval: `(async () => {
+      const original = window.fetch;
+      window.fetch = (url, options) => url === '/api/browser/tabs' ?
+        Promise.resolve(new Response(JSON.stringify({ available: false, chrome: true, remote: true,
+          chromeWorkers: [{ id: 'studio', name: 'Studio PC' }] }))) : original(url, options);
+      await SideBrowser.refresh();
+    })()` }, ...sidePane('chrome', {}, '.sb-chrome select')],
+    clip: '#sidePanel', pad: 0,
+    desc: 'NAS에 연결한 실행 PC 중 Chrome 탭을 연결할 PC를 선택합니다.', how: '실제 연결 화면에 예시 PC를 표시. 코드 발급 전' },
   { name: 'side-pane-browser', title: '옆 패널 · 브라우저', url: '/#c=@fix', height: 780,
     // the tab belongs to the conversation on screen, so the selection from the address has to be there before it opens
     prep: [{ waitFor: '#banner .bn', ms: 10000 }, { browserOpen: '/', wait: 800 },
