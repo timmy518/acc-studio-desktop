@@ -153,11 +153,17 @@
 <div id="projPanel" class="panel" style="display:none"></div>
 <div id="rolePanel" class="panel" style="display:none"></div>
 <div id="childPanel" class="panel" style="display:none"></div>
+<div id="accountsPanel" class="panel" style="display:none">
+  <div class="ph"><button class="sm" id="accountsBack">‹ 설정</button><b>AI 계정 관리</b><button class="sm" id="accountsRefresh">새로고침</button><button class="sm" data-close>닫기</button></div>
+  <div id="accountFeedback" role="status" aria-live="polite"></div>
+  <div id="accountList"></div>
+</div>
 <div id="settingsPanel" class="panel" style="display:none">
   <div class="ph"><b>⚙ 설정</b><span class="is" id="setSaved"></span><button class="sm" id="settingsClose">닫기</button></div>
   <div class="hint">바꾸면 바로 저장됩니다. 「이 기기」 항목만 이 브라우저에 저장되고, 나머지는 서버에 저장되어 PC와 휴대폰에서 똑같이 쓰입니다.</div>
   <h3>화면 언어 · Language</h3>
   <div class="row"><label class="f">언어 <select id="langSel"><option value="">자동 · Auto</option><option value="ko">한국어</option><option value="en">English</option></select></label><span class="is">서버에 저장되어 모든 기기에 적용됩니다. 「자동」은 서버가 도는 컴퓨터의 언어를 따릅니다. 화면과 서버 안내만 바뀌고, 모델에게 보내는 글과 대화 내용은 그대로입니다.</span></div>
+  <div class="row act"><button class="sm" id="accountsBtn">AI 계정 관리</button><span class="is">CLI 로그인 · 기본 계정과 대화별 계정 선택</span></div>
   <h3>모델별 기본값</h3>
   <div class="hint">입력줄에서 모델이나 강도를 「기본」으로 두면 여기 정한 값으로 보냅니다. 「도구 기본값」은 각 프로그램에 설정되어 있는 모델을 그대로 쓴다는 뜻입니다. 모델을 따로 정하지 않은 예약·자동 검토·팀·위임에도 같은 값이 쓰입니다.</div>
   <div class="row"><b class="who claude dl">Claude</b><label class="f">모델 <select id="dfClaudeModel"></select></label><label class="f">강도 <select id="dfClaudeEffort"></select></label></div>
@@ -869,7 +875,7 @@ async function selectConv(c,options){
   if(!options?.adoptDraft && (state.sel?.root!==c?.root || state.fresh))leadMode.clear();
   const dk=draftKey();draftSave();
   if ((state.sel && state.sel.root) !== (c && c.root)) { state.historyShown = 60; state.previousScrollTop = 0; }
-  state.pendingFork=null;state.fresh=false;state.sel=c?{...c,members:[...(c.members||[])]}:null;
+  state.pendingFork=null;state.fresh=false;state.sel=c?{...c,members:[...(c.members||[])]}:null;syncAccountPanel();if(usageOpen())loadUsage();else loadLimitsBadge();
   if(!(options&&options.preserveHash))try{history.replaceState(null,'',c?'#c='+encodeURIComponent(c.root):location.pathname+location.search)}catch(e){}
   draftSwap(dk,options&&options.adoptDraft);
   const workHistoryLink=document.getElementById('workHistoryLink');
@@ -1855,7 +1861,7 @@ async function loadUsage(){
   report.setAttribute('aria-busy', 'true');
   if (!usageEditing) $('#usageError').textContent = '';
   try {
-    const r = await fetch('/api/usage?' + new URLSearchParams(query), { cache: 'no-store' });
+    const r = await fetch('/api/usage?' + new URLSearchParams(query), { cache: 'no-store', headers: usageHeaders() });
     const u = await r.json();
     if (request !== usageRequest) return;
     if (!r.ok || !u.range || !u.totals?.selected) throw Error('usage');
@@ -1955,7 +1961,9 @@ async function loadUsage(){
   }
 }
 function limitsBadge(L){const parts=[];for(const a of ['claude','codex','antigravity']){const l=L&&L[a];if(!l||!l.windows)continue;const w=l.windows;const cell=k=>{const x=w[k];if(!x)return T('<span title="이 요금제에는 {0} 한도가 없습니다">{1} <span style="font-weight:600">없음</span></span>', winName(k), winName(k));const p=Math.round(x.pct||0);const s=limState(x,l);return '<span title="'+esc(s.tip)+'"'+(s.old?' style="opacity:.55"':'')+'>'+winName(k)+' <span style="font-weight:600;color:'+(s.gone?'var(--muted)':pctColor(p))+'">'+(s.gone?'—':p+'%')+'</span></span>'};parts.push('<span class="lim"><b class="who '+a+'">'+NAME[a]+'</b>'+cell('five_hour')+'<span>·</span>'+cell('seven_day')+'</span>')}$('#limitBadge').innerHTML=parts.join('')}
-async function loadLimitsBadge(){try{const r=await fetch('/api/usage?days=1');const u=await r.json();limitsBadge(u.limits)}catch(e){}}
+function usageHeaders(){return state.sel?.root ? {'X-ACC-Conversation': state.sel.root} : {}}
+ let badgeRequest=0;
+ async function loadLimitsBadge(){const i=++badgeRequest;try{const r=await fetch('/api/usage?days=1',{headers:usageHeaders()});const u=await r.json();if(i===badgeRequest)limitsBadge(u.limits)}catch(e){}}
 $('#usageBtn').onclick=()=>{if(usageOpen())$('#usagePanel').style.display='none';else loadUsage()};
 // ---- standing instructions: global + per-folder text that the server prepends to every prompt ----
 async function loadInstr(){const cwd=$('#folder').value.trim();const r=await fetch('/api/instructions?cwd='+encodeURIComponent(cwd));return r.json()}
@@ -2397,6 +2405,7 @@ async function saveDefaults(patch){const s=$('#setSaved');s.textContent=T('저�
   const r=await fetch('/api/setting',{method:'POST',headers:{'Content-Type':'application/json','X-Agent-Chat':'1'},body:JSON.stringify({defaults:patch})}).then(y=>y.json()).catch(()=>({error:T('저장하지 못했습니다')}));
   if(r.error){s.textContent='';alert(r.error)}else{s.textContent=T('저장됨');setTimeout(()=>{if(s.textContent===T('저장됨'))s.textContent=''},1800)}
   await loadMeta();fillSettings()}
+const syncAccountPanel=setupAccounts();
 function openSettings(){$('#settingsPanel').style.display='block';fillSettings()}
 $('#settingsBtn').onclick=()=>{if($('#settingsPanel').style.display!=='none')$('#settingsPanel').style.display='none';else openSettings()};
 $('#settingsClose').onclick=()=>{$('#settingsPanel').style.display='none'};

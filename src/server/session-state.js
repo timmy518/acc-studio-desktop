@@ -18,6 +18,7 @@ function readSessions(file) {
     byFolder: data.byFolder || {},
     created: data.created || {},
     links: data.links || {},
+    cliOwners: objectOrEmpty(data.cliOwners),
     names: data.names || {},
     pins: data.pins || {},
     hidden: data.hidden || {},

@@ -91,6 +91,7 @@ class ClusterCoordinator {
       ...(info.diskFree !== undefined ? { diskFree: Number(info.diskFree) || 0, cacheBytes: Number(info.cacheBytes) || 0 } : {}),
       memFreeMb: Number(info.memFreeMb) || 0,
       gpu: info.gpu ? String(info.gpu).slice(0, 120) : null,
+      profiles: require('../server/cli-profiles').workerProfiles(info.profiles),
       agents: Array.isArray(info.agents) ? info.agents.map(String) : [],
       tools: Array.isArray(info.tools) ? info.tools.map(String) : [],
       models: sanitizeModelCatalog(info.models),
@@ -116,6 +117,13 @@ class ClusterCoordinator {
     if (!w) return null;
     w.lastSeenMs = Date.now();
     w.status = 'online';
+    if (stats.profiles !== undefined) {
+      const profiles = require('../server/cli-profiles').workerProfiles(stats.profiles);
+      if (JSON.stringify(profiles) !== JSON.stringify(w.profiles)) {
+        w.profiles = profiles;
+        this.onChange('worker.models', w);
+      }
+    }
     if (stats.memFreeMb !== undefined) w.memFreeMb = Number(stats.memFreeMb) || 0;
     if (stats.diskFree !== undefined) w.diskFree = Number(stats.diskFree) || 0;
     if (stats.activeJobs !== undefined) w.activeJobs = Number(stats.activeJobs) || 0;
@@ -217,7 +225,7 @@ class ClusterCoordinator {
   pickWorker(task, excludeIds = new Set()) {
     let candidates = this.onlineWorkers().filter(w => {
       if (excludeIds.has(w.workerId)) return false;
-      if (task.central && !this.central.accepts(w, { cwd: task.central.cwd, agent: task.requireAgent })) return false;
+      if (task.central && !this.central.accepts(w, { cwd: task.central.cwd, agent: task.requireAgent, account: task.central.account })) return false;
       if (task.targetWorker && w.workerId !== task.targetWorker && w.hostname !== task.targetWorker) return false;
       if (task.requireAgent && !w.agents.includes(task.requireAgent)) return false;
       if (Array.isArray(task.requireTools) && task.requireTools.some(rt => !w.tools.includes(rt))) return false;

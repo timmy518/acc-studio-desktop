@@ -580,3 +580,29 @@ mark{background:color-mix(in srgb,var(--warn) 35%,transparent);color:var(--brigh
   .leadScroll .leadHint{margin-top:10px;padding-top:8px}
   .leadFoot button,#leadAdd,.leadRole button{min-height:32px}
 }
+
+/* AI accounts share the settings drawer on desktop and narrow screens. */
+#accountFeedback:not(:empty){margin:8px 0;padding:6px 9px;background:var(--panel2);border-left:2px solid var(--accent)}
+#accountFeedback.bad,.acct-error{color:var(--danger);border-color:var(--danger)}
+.acct-scope{color:var(--bright);font-weight:600;overflow-wrap:anywhere}
+.acct-group{margin:14px 0 16px;border-top:1px solid var(--line2);padding-top:10px}
+.acct-head,.acct-actions,.acct-stats{display:flex;align-items:center;flex-wrap:wrap;gap:6px 9px}
+.acct-head>b{flex:1 1 90px;min-width:0;overflow-wrap:anywhere}
+.acct-group>.acct-head>.who{font-size:14px}
+.acct-group>.acct-head{margin-bottom:8px}
+.acct-group .row{margin:5px 0 9px}
+.acct-head>form{flex-basis:100%}
+.acct-actions{margin-top:7px}
+.acct-actions input{flex:1 1 100px;min-width:0}
+.acct-row{padding:9px 10px;margin-top:6px;border:1px solid var(--line);border-left:2px solid var(--line2);background:var(--panel2)}
+.acct-row.chosen{border-left-color:var(--accent)}
+.acct-row .acct-head{color:var(--muted);font-size:12px}
+.acct-row .acct-head b{color:var(--bright);font-size:13px}
+.acct-selected{color:var(--accent);font-weight:600}
+.acct-info,.acct-error{margin-top:3px;font-size:12px;overflow-wrap:anywhere}
+.acct-info{color:var(--text)}
+.acct-stats{gap:6px 14px;margin:8px 0}
+.acct-metric{flex:1 1 130px;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:3px 6px;font-size:12px}
+.acct-metric small{color:var(--muted);font-size:11px}
+.acct-meter{width:100%;background:var(--line2);height:3px}
+.acct-meter>i{display:block;height:100%;background:var(--accent)}

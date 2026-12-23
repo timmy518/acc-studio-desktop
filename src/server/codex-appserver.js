@@ -246,7 +246,7 @@ function createCodexAppServer(deps) {
         }
         return;
       }
-      if (method === 'account/rateLimits/updated') { if (p.rateLimits && deps.onLimits) deps.onLimits(p.rateLimits); return; }
+      if (method === 'account/rateLimits/updated') { if (p.rateLimits && deps.onLimits) deps.onLimits(p.rateLimits, job); return; }
       if (method === 'turn/started') { if (p.threadId === st.threadId && p.turn && p.turn.id) st.turnId = p.turn.id; return; }
       if (method === 'turn/completed') {
         if (p.threadId !== st.threadId) return; // a sub-agent's turn; ours is still running

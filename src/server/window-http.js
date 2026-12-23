@@ -50,7 +50,7 @@ function createWindowHttp() {
   }
 
   function createHandler({
-    central, nasBackups, access, isLoopback, busyReason, restartBlocker, scheduleExit, live,
+    central, accounts, nasBackups, access, isLoopback, busyReason, restartBlocker, scheduleExit, live,
     pageAssets, i18nScript, PAGE, fileView, terminals, browserPane,
     clusterRoutes, versionRoutes, historyRoutes, windowStatus, agentRoutes,
     jobRoutes, collaborationRoutes, projectRoutes, conversationRoutes,
@@ -116,6 +116,7 @@ function createWindowHttp() {
           req.refuseLate = refuse;
         }
 
+        if (accounts && url.pathname === '/api/ai-accounts') return await accounts(req, res);
         if (live && url.pathname === '/api/reload') {
           if (!isLoopback(req) || req.headers['x-agent-chat'] !== '1') {
             return json(res, 403, { error: T('이 PC의 창에서만 할 수 있습니다') });

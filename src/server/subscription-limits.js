@@ -26,14 +26,15 @@ function limitView(lim, extra) {
 }
 
 function createSubscriptionLimits({
-  STATE_DIR, LIMITS_FILE, broadcast, T, AGENTS, running, getSettings, agentLimitsOf, hasAgentAvailable,
+  STATE_DIR, LIMITS_FILE, broadcast, T, AGENTS, running, getSettings, agentLimitsOf, hasAgentAvailable, accountOf = () => 'auto',
 }) {
   const limits = { claude: null, codex: null, antigravity: null };
   try { Object.assign(limits, JSON.parse(fs.readFileSync(LIMITS_FILE, 'utf8'))); } catch { /* none yet */ }
 
-  function noteLimits(agent, lim, full) {
-    if (!lim) return limits[agent];
-    const old = limits[agent];
+  function noteLimits(agent, lim, full, account = 'auto') {
+    const key = account === 'auto' ? agent : agent + ':' + account;
+    if (!lim) return limits[key];
+    const old = limits[key];
     // A Claude turn event may name just one window. Keep the others with their
     // original timestamps until a complete /usage snapshot replaces them.
     if (agent === 'claude' && !full && old && old.windows) {
@@ -41,12 +42,12 @@ function createSubscriptionLimits({
     } else {
       lim = { ...lim, windows: stamp(lim.windows, lim.at) };
     }
-    limits[agent] = lim;
+    limits[key] = lim;
     try {
       fs.mkdirSync(STATE_DIR, { recursive: true });
       fs.writeFileSync(LIMITS_FILE, JSON.stringify(limits, null, 1));
     } catch { /* keep the in-memory reading */ }
-    broadcast('usage.limits', { agent, ...lim });
+    broadcast('usage.limits', account === 'auto' ? { agent, ...lim } : { agent });
     return lim;
   }
 
@@ -63,8 +64,9 @@ function createSubscriptionLimits({
       .map(([k, w]) => `${winLabel(k)} ${w.stale ? '—' : Math.round(w.pct || 0) + '%'}`).join(' · ');
   }
 
-  function windowsFor(agent, model) {
-    const lim = limits[agent];
+  function windowsFor(agent, model, root) {
+    const account = accountOf(agent, root);
+    const lim = limits[account === 'auto' ? agent : agent + ':' + account];
     if (!lim || !lim.windows) return [];
     const m = String(model || '').toLowerCase();
     return Object.entries(lim.windows).filter(([k, w]) => {
@@ -79,9 +81,9 @@ function createSubscriptionLimits({
     }).map(([k, w]) => ({ k, w, at: w.at || lim.at || null }));
   }
 
-  function availability(agent, model) {
+  function availability(agent, model, root) {
     const reserves = agentLimitsOf(), now = Date.now();
-    const windows = windowsFor(agent, model).map(({ k, w, at }) => {
+    const windows = windowsFor(agent, model, root).map(({ k, w, at }) => {
       const reset = w.resetsAt ? Date.parse(w.resetsAt) : NaN;
       // Delegation ignores a reading only after a positive reset time has passed.
       const passed = Number.isFinite(reset) && reset > 0 && reset < now;
@@ -103,10 +105,10 @@ function createSubscriptionLimits({
   }
 
   // Short form returned by list_conversations and rejected delegations.
-  function modelsSummary() {
+  function modelsSummary(root) {
     return AGENTS.map(agent => {
       const { defaults } = getSettings();
-      return availability(agent, (defaults && defaults[agent] && defaults[agent].model) || '');
+      return availability(agent, (defaults && defaults[agent] && defaults[agent].model) || '', root);
     }).filter(x => x.installed).map(x => ({
       agent: x.agent, working: x.working, available: x.available,
       left: Object.fromEntries(x.windows.map(w => [w.name, w.left == null ? '초기화됨' : w.left + '%'])),

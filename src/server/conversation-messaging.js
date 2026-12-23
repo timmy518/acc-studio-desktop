@@ -123,7 +123,7 @@ function createConversationMessaging({
     isRunning: j => !!j && j.status === 'running',
     deliver: async (j, text) => {
       if (j.child?.remote && j.agent !== 'antigravity') return j.child.steer(text);
-      if (j.agent === 'claude') return j.child && j.child.pid ? claudeInbox.post(j.child.pid, j.sessionId || '', text) : { ok: false, error: 'Claude 턴의 프로세스를 찾지 못했다' };
+      if (j.agent === 'claude') return j.child && j.child.pid ? claudeInbox.post(j.child.pid, j.sessionId || '', text, j.accountEnv?.CLAUDE_CONFIG_DIR) : { ok: false, error: 'Claude 턴의 프로세스를 찾지 못했다' };
       if (j.agent === 'codex') return j.child && typeof j.child.steer === 'function' ? j.child.steer(text) : { ok: false, error: '이 Codex 턴은 실행 중에 메시지를 받을 수 없다(exec 방식)' };
       if (j.agent === 'antigravity') return { ok: true, pickup: true, via: 'hook' }; // its PreInvocation hook takes it before the next model call
       return { ok: false, error: '알 수 없는 모델' };

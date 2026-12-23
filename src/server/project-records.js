@@ -29,7 +29,7 @@ function openProjectRegistry({ versions, STATE_DIR }) {
 // Associate work with a conversation before the CLI starts, then complete that association
 // when the CLI reports its session. The registry and job tables belong to the server.
 function createProjectRecords({
-  registry, versions, STATE_DIR, turnCtx, sessions, jobs, fileJournal, jobRoot, rootOf, norm,
+  registry, versions, STATE_DIR, turnCtx, sessions, jobs, fileJournal, jobRoot, rootOf, norm, rememberAccount,
   getClaudeIds, saveSessions, broadcast, conversationList,
 }) {
   const PROJECT_MAP = path.resolve(STATE_DIR, 'project-map.json'); // for the hooks (hooks/handoff-project.js): groups, paths, conversation and session → project
@@ -158,6 +158,7 @@ function createProjectRecords({
   }
 
   function linkSession(job) {
+    rememberAccount?.(job);
     markBranchSession(job);
     if (job.fileJournal) fileJournal.bind(job.fileJournal, job.sessionId || jobRoot(job));
     if (job.kind === 'fork' && !job.root && job.sessionId && job.sessionId !== job.resumeId && job.sessionId !== job.forkFrom) {

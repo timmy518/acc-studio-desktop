@@ -100,6 +100,34 @@ async function setup(t) {
   return { data, tmp, cwd, token, base, api, send, done, worker, start, stop, warnings, output: () => output };
 }
 
+test('an account choice pins the named PC and cannot resume another profile or expose a home', async t => {
+  const h = await setup(t);
+  const profiles = require('../src/server/cli-profiles').createProfiles(path.join(h.tmp, 'pc-private'));
+  const row = profiles.add('codex', 'Work');
+  profiles.mark(row.agent, row.id, true);
+  const calls = [];
+  const exec = async ({ task, workerId }) => {
+    calls.push([workerId, task.central.account?.id, task.central.resume]);
+    return { ok: true, answer: 'done', nativeSession: 'native-' + calls.length };
+  };
+  await h.worker('other-pc', exec);
+  await h.worker('chosen-pc', exec, { profiles });
+  const info = await h.api('ai-accounts', { op: 'list' });
+  assert.ok(!JSON.stringify(info).includes('pc-private'));
+  assert.equal(info.local, false);
+  const choice = info.accounts.find(r => r.alias === 'Work');
+  assert.equal(choice.id, 'chosen-pc:' + row.id);
+  await assert.rejects(h.api('ai-accounts', { op: 'login', agent: 'codex', id: choice.id, confirm: true }), { status: 403 });
+  await h.api('ai-accounts', { op: 'select', agent: 'codex', id: choice.id, confirm: true });
+  const first = await h.done((await h.send('only the named worker')).jobId);
+  assert.equal(first.ok, true, first.error);
+  await h.done((await h.send('same profile', { sessionId: first.root, resume: true })).jobId);
+  await h.api('ai-accounts', { op: 'select', root: first.root, agent: 'codex', id: 'auto', confirm: true });
+  await h.done((await h.send('new login', { sessionId: first.root, resume: true })).jobId);
+  assert.deepEqual(calls.slice(0, 2), [['chosen-pc', row.id, null], ['chosen-pc', row.id, 'native-1']]);
+  assert.deepEqual(calls[2].slice(1), [undefined, null]);
+});
+
 test('NAS persists queued work, prevents cross-device duplicates and resumes the owning PC session', async t => {
   const h = await setup(t);
   const id = await h.api('central/identity');

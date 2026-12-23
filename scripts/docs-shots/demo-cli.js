@@ -45,6 +45,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const after = flag => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : null; };
 
 // ---- calls that are not turns ----
+if (who === 'claude' && args[0] === 'auth' && args[1] === 'status') {
+  out({ loggedIn: true, subscriptionType: process.env.CLAUDE_CONFIG_DIR ? 'Team' : 'Max' });
+  return;
+}
+if (who === 'antigravity' && args.includes('--status')) { process.stdout.write('Signed in'); return; }
 if (args[0] === '--version') { process.stdout.write(who === 'claude' ? '9.9.9 (Claude Code)\n' : who === 'codex' ? 'codex-cli 9.9.9\n' : 'agy 9.9.9\n'); process.exit(0); }
 if (who === 'claude' && args.includes('--input-format') && args.includes('--strict-mcp-config') && args.includes('--no-session-persistence')) {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
@@ -138,6 +143,11 @@ if (who === 'codex' && args[0] === 'app-server') {
       let m; try { m = JSON.parse(line); } catch (e) { continue; }
       if (m.id === undefined || !m.method) continue; // notifications (initialized) and answers this stand-in never asked for
       if (m.method === 'initialize') reply(m.id, { userAgent: 'codex-cli 9.9.9' });
+      else if (m.method === 'account/read') reply(m.id, { account: { type: 'chatgpt', planType: 'Pro' } });
+      else if (m.method === 'account/rateLimits/read') reply(m.id, { rateLimits: {
+        primary: { windowDurationMins: 300, usedPercent: 24, resetsAt: Math.floor(Date.now() / 1000) + 7800 },
+        secondary: { windowDurationMins: 10080, usedPercent: 46, resetsAt: Math.floor(Date.now() / 1000) + 205000 },
+      } });
       else if (m.method === 'model/list') {
         const catalog = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.codex', 'models_cache.json'), 'utf8'));
         reply(m.id, { data: catalog.models.map(model => ({

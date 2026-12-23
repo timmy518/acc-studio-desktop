@@ -76,6 +76,14 @@ test('show account CLI sessions on request, separately from the private log', { 
     { type: 'event_msg', payload: { type: 'user_message', message: 'Sample account turn' } },
   ].map(v => JSON.stringify(v)).join('\n') + '\n';
   fs.writeFileSync(file, text);
+  const profiles = require('../../src/server/cli-profiles').createProfiles(path.join(f.profile, '.acc-studio', 'cli-accounts'));
+  const { id } = profiles.add('codex', 'Local');
+  const named = session.slice(0, -1) + '2', other = session.slice(0, -1) + '3';
+  const folder = path.join(profiles.dir, id, 'sessions');
+  fs.mkdirSync(folder, { recursive: true });
+  for (const sid of [named, other]) fs.writeFileSync(path.join(folder, 'rollout-' + sid + '.jsonl'), text.replace(session, sid));
+  fs.mkdirSync(path.join(f.root, 'handoff', 'state'), { recursive: true });
+  fs.writeFileSync(path.join(f.root, 'handoff', 'state', 'webchat-sessions.json'), JSON.stringify({ byFolder: {}, cliOwners: { [named]: id } }));
   for (const enabled of [false, true, false]) {
     const supervisor = spawn(process.execPath, [require.resolve('../../desktop/engine'),
       String(f.port), '0', 'en', enabled ? '1' : '0'],
@@ -86,6 +94,8 @@ test('show account CLI sessions on request, separately from the private log', { 
     assert.doesNotMatch(page, /ACC Studio · (작업 버전 )?시험판/);
     const listing = await (await f.request('sessions?imports=1')).json();
     assert.equal(listing.sessions.some(item => item.members.includes(session)), enabled);
+    assert.equal(listing.sessions.some(item => item.members.includes(named)), enabled);
+    assert.equal(listing.sessions.some(item => item.members.includes(other)), false);
     assert.equal(fs.readFileSync(file, 'utf8'), text);
     assert.doesNotMatch(fs.readFileSync(path.join(f.root, 'handoff/handoff.jsonl'), 'utf8'), /Sample account turn/);
     await f.stop();

@@ -40,10 +40,10 @@ function createCodexLimits({ CODEX_SESSIONS, readTail, num, epochIso, limits, no
     return out;
   }
 
-  function noteCodexLive(rl) {
+  function noteCodexLive(rl, account = 'auto') {
     if (rl.limitId && rl.limitId !== 'codex') return;
     const lim = normalizeCodexLive(rl);
-    const cur = limits.codex;
+    const cur = limits[account === 'auto' ? 'codex' : 'codex:' + account];
     if (!Object.keys(lim.windows).length) return;
     if (cur) {
       lim.windows = { ...(cur.windows || {}), ...lim.windows };
@@ -52,7 +52,10 @@ function createCodexLimits({ CODEX_SESSIONS, readTail, num, epochIso, limits, no
     }
     const same = cur && JSON.stringify(cur.windows) === JSON.stringify(lim.windows)
       && String(cur.credits || '') === String(lim.credits || '') && (cur.plan || '') === (lim.plan || '');
-    if (!same) noteLimits('codex', lim);
+    if (!same) {
+      if (account === 'auto') noteLimits('codex', lim);
+      else noteLimits('codex', lim, false, account);
+    }
   }
 
   function codexLimitsFromRollouts() {

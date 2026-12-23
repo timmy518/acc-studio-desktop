@@ -105,19 +105,20 @@ function createCommand({
   jobs, queues, running, getSettings, nextJobId, enqueue, finishJob, modelChoices, hasAgentAvailable,
   refreshModels, applyDefaults, availability, broadcast, messaging: { jobRoot, agentLimitsOf, overTurnLimit, messenger, msgParty },
 }) {
-  const catalog = () => workerCatalog(modelChoices(), hasAgentAvailable, availability);
-  async function menu() {
+  const catalog = job => workerCatalog(modelChoices(), hasAgentAvailable,
+    (agent, model) => availability(agent, model, job && jobRoot(job)));
+  async function menu(root) {
     await refreshModels(true);
     const models = modelChoices();
-    const choices = workerCatalog(models, hasAgentAvailable, availability);
+    const choices = workerCatalog(models, hasAgentAvailable, (agent, model) => availability(agent, model, root));
     const agents = AGENTS.filter(a => choices.some(x => x.agent === a));
     return { agents, choices, defaults: Object.fromEntries(agents.map(a => {
       const row = modelAt(models, a, '');
       return [a, { efforts: modelEfforts(models, a, row), model: row?.slug || '' }];
     })) };
   }
-  function plan(input, lead) {
-    const plan = commandPlan(input, catalog());
+  function plan(input, lead, root) {
+    const plan = commandPlan(input, catalog(root ? { root } : lead));
     requireValue(hasAgentAvailable(lead.agent), T('이 PC에서 지휘 모델을 실행할 수 없습니다.'));
     applyDefaults?.(lead);
     const models = modelChoices();
@@ -136,7 +137,7 @@ function createCommand({
 
   function choicesFor(lead) {
     const parallel = parallelSetting(getSettings().parallel);
-    return catalog().filter(x => parallel !== 1 || x.agent !== lead.agent);
+    return catalog(lead).filter(x => parallel !== 1 || x.agent !== lead.agent);
   }
   // Remember what the lead was shown. Even between a status read and a run,
   // a CLI update can redirect an alias to a different model.
@@ -148,7 +149,7 @@ function createCommand({
   function prepare(job) {
     if (job.worker) {
       const w = job.worker;
-      workerChoice(catalog(), w);
+      workerChoice(catalog(job), w);
       requireValue(job.agent === w.agent && job.model === w.model && (job.effort || '') ===
         (w.agent === 'antigravity' ? '' : w.effort), T('하위 모델 또는 강도가 변경되어 실행을 중단했습니다.'));
       requireValue(active(jobs.get(job.delegateFrom)), T('지휘 턴이 종료되었습니다.'));
@@ -339,7 +340,7 @@ function createCommand({
     requireValue(!limits.depth || (lead.relayDepth || 0) < limits.depth, T('사용자가 정한 위임 단계 제한에 도달했습니다.'));
     requireValue(!limits.perTurn || (lead.agentOut || 0) + tasks.length <= limits.perTurn,
       T('사용자가 정한 턴당 위임 횟수를 초과합니다.'));
-    const available = catalog();
+    const available = catalog(lead);
     const busy = new Set(all.filter(r => !r.result).map(r => r.worker.slot));
     // Validate the entire batch before enqueuing even the first item.
     const batch = tasks.map(t => pick(lead, t, available, busy, op === 'followup' ? selected : null));

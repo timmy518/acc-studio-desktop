@@ -742,6 +742,8 @@ These features work only on Windows. The server uses `cmd.exe`, `start`, Windows
 
 ## 14. The ⚙ settings panel
 
+**[AI accounts](settings.md#ai-accounts)** lets you add Claude and Codex logins and choose one for each conversation. Antigravity can switch the shared sign-in on the execution PC. Existing CLI logins still work.
+
 - **Where**: **⚙** at the far right of the header.
 - **What happens**: changes are saved immediately. Only the **This device** items are saved in this browser; the rest are saved on the server and used the same on PC and phone.
 - **Groups**: **Language** (Auto, 한국어, English; saved on the server and applied to every device), **Per-model defaults** (model and effort for Claude, Codex and Antigravity; **Tool default** uses each CLI's setting as it is; also used by schedules, automatic review, teams and delegation that do not set a model of their own), **When the window first opens** (receiving model, permission, working folder), **Behaviour** (titling, concurrent runs, new session threshold, turn time limit, missed scheduled runs), **Forwarding and delegation between models** (depth limit, times per turn, limits to keep), **Commit credit** (author, list the model as co-author, commit owner), **Side pane** (**Allow terminal input from other devices**, **Allow driving the browser from other devices**; shown only when the feature exists, changed only in a window opened on this PC), **This device** (**Notify with a sound and a notification when a turn finishes**).

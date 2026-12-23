@@ -282,6 +282,7 @@ function detectCapabilities() {
 }
 
 function createWorker(opts = {}) {
+  const profiles = opts.profiles || require('../server/cli-profiles').createProfiles();
   const coordinator = String(opts.coordinator || process.env.CLUSTER_COORDINATOR || 'http://127.0.0.1:47862').replace(/\/+$/, '');
   const token = String(opts.token || process.env.CLUSTER_TOKEN || '');
   const workerId = opts.workerId || ('w-' + os.hostname().toLowerCase().replace(/[^a-z0-9-]/g, '') + '-' + crypto.randomBytes(3).toString('hex'));
@@ -657,7 +658,7 @@ function createWorker(opts = {}) {
     if (!cachedCaps) cachedCaps = detectCapabilities();
     if (codexCatalog) cachedModels.codex = await codexCatalog.refresh();
     const registration = await api('/api/cluster/register', {
-      ...cachedCaps, protocol: 1, bindings: Object.keys(opts.bindings || {}),
+      ...cachedCaps, ...((opts.serverId || opts.profiles) && { profiles: profiles.advertise() }), protocol: 1, bindings: Object.keys(opts.bindings || {}),
       overlapping: require('./workspace-files').overlappingBindings(opts.bindings || {}),
       diskFree: diskFree(), cacheBytes: opts.cacheBytes ?? 2 * 1024 ** 3,
       hostname: opts.hostname || cachedCaps.hostname,
@@ -750,7 +751,7 @@ function createWorker(opts = {}) {
       const changed = models !== cachedModels.codex;
       if (changed) cachedModels.codex = models;
       api('/api/cluster/heartbeat', {
-        ...(changed ? { models: cachedModels } : {}), diskFree: diskFree(),
+        ...((opts.serverId || opts.profiles) && { profiles: profiles.advertise() }), ...(changed ? { models: cachedModels } : {}), diskFree: diskFree(),
         workerId,
         memFreeMb: Math.round(os.freemem() / 1048576),
         activeJobs

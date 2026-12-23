@@ -21,6 +21,7 @@ const CHECKED_MODULES = Object.freeze([
   'context-continuation.js', 'auto-review.js', 'model-catalog.js', 'codex-models.js',
   'open-session.js', 'work-branch.js', 'restart-guard.js', 'model-choices.js',
   'server-timers.js', 'live-reload.js', 'chrome-tab.js',
+  'cli-profiles.js', 'cli-auth.js', 'ai-accounts.js',
 ]);
 
 function loopIsAlive() {

@@ -34,7 +34,7 @@ function createCliProcess({
         cwd: job.cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
         env: cleanChildEnv({
           AGENT_CHAT_PORT: String(PORT), AGENT_CHAT_JOB: job.id, AGENT_CHAT_KEY: jobKey(job),
-          ...projEnv(job), MCP_TOOL_TIMEOUT: process.env.MCP_TOOL_TIMEOUT || '1800000',
+          ...projEnv(job), ...job.accountEnv, MCP_TOOL_TIMEOUT: process.env.MCP_TOOL_TIMEOUT || '1800000',
         }),
       });
     } catch (e) {

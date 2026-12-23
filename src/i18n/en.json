@@ -737,5 +737,15 @@
  "프로젝트 원본이 연결되지 않았습니다. 도구에서 NAS 작업 설정을 열어 폴더를 연결하세요.": "The project source is disconnected. Open Central NAS in Tools and connect a folder.",
  "전송하지 않은 파일은 실행 PC의 복구 폴더에 남겨 두었습니다.": "Unsent files were kept in the recovery folder on the worker PC.",
  "같은 PC 작업 폴더에서 이전 작업이 끝나기를 기다리고 있습니다.": "Waiting for the previous job to finish in the same PC folder.",
- "이전 파일 기록을 다시 열 수 없습니다.": "Could not reopen the previous file history."
+ "이전 파일 기록을 다시 열 수 없습니다.": "Could not reopen the previous file history.",
+ "계정 변경을 마치지 못했습니다. 로그인 상태를 확인하세요.": "Could not complete the account change. Check sign-in status.",
+ "계정 설정을 적용할 수 없습니다. 별칭과 로그인 상태, 진행 중인 작업을 확인하세요.": "Could not apply the change. Check the account name, sign-in status and active jobs.",
+ "로그인을 취소했습니다.": "Sign-in cancelled.",
+ "요청을 확인할 수 없습니다.": "Could not verify the request.",
+ "CLI 계정 변경 중입니다.": "A CLI account change is in progress.",
+ "CLI 응답을 확인하지 못했습니다. 설치 상태와 실행 PC의 로그인 창을 확인하세요.": "No valid CLI response. Check the installation and the browser on the execution PC.",
+ "이 계정을 사용할 수 없습니다. AI 계정 관리에서 로그인과 실행 PC를 확인하세요.": "Account unavailable. Check the sign-in and execution PC in AI accounts.",
+ "이 계정에서 진행 중인 작업이나 로그인이 끝난 뒤 다시 시도하세요.": "Wait for jobs and sign-in attempts on this account to finish.",
+ "같은 모델에서 아직 쓰지 않는 별칭을 48자 이내로 입력하세요.": "Choose a unique name of up to 48 characters for this provider.",
+ "계정 대화 기록을 저장하지 못했습니다. 저장 공간과 연결을 확인하세요.": "Could not save the chat history. Check storage and connectivity."
 }

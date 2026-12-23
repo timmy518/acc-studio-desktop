@@ -164,7 +164,9 @@ function createCliEvents({
     } else if (o.type === 'tool_use_summary' && o.summary) { // only when CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES is set (it costs a small model call per batch)
       stepAdd(job, { kind: 'sum', label: o.summary });
     } else if (o.type === 'rate_limit_event' && o.rate_limit_info) {
-      const lim = noteLimits('claude', normalizeClaudeLimits(o.rate_limit_info));
+      const account = job.account && require('./ai-accounts').slot(job.account);
+      const lim = account ? noteLimits('claude', normalizeClaudeLimits(o.rate_limit_info, account), false, account)
+        : noteLimits('claude', normalizeClaudeLimits(o.rate_limit_info));
       broadcast('job.note', { jobId: job.id, note: T('한도: {0}', limitLine(lim)) });
     } else if (o.type === 'result') {
       if (!defer && o.session_id) { job.sessionId = o.session_id; linkSession(job); }
@@ -258,7 +260,7 @@ function createCliEvents({
     } else if (o._cx === 'file' && o.file) {
       addFile(job, o.file, o.kind || 'update', true);
     } else if (o._cx === 'limits' && o.lim) {
-      try { noteCodexLive(o.lim); } catch {}
+      try { job.account ? noteCodexLive(o.lim, require('./ai-accounts').slot(job.account)) : noteCodexLive(o.lim); } catch {}
     } else if (o._cx === 'cancelAsk' && o.requestId !== undefined) {
       for (const a of approvalsOf(job.id)) if (a.requestId === o.requestId) approvalDecide(a.id, false, false, T('Codex가 요청을 거두었습니다'));
     } else if (o._cx === 'result') {

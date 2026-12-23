@@ -4,6 +4,11 @@
 
 The server version is in `package.json` and the Windows app version is in `desktop/release.json`. The newest changes appear first.
 
+## Desktop 0.5.0 / ACC Studio 1.11.0 — 2026-12-23
+
+- **[AI accounts](docs/en/settings.md#ai-accounts)** lets you add Claude and Codex logins and choose one for each conversation. Antigravity can switch the shared sign-in on the execution PC. Existing CLI logins still work.
+- Requests keep the account selected at submission. Switching starts a new CLI session inside the same chat. Each account shows its own limits and usage.
+
 ## Desktop 0.4.0 / ACC Studio 1.10.0 — 2026-12-22
 
 - The optional [central NAS server](docs/en/nas-central.md) supports LAN HTTPS and Tailscale independently of WebDAV, mapped drives and the existing reverse proxy. Rehearse migration in read-only mode, verify backups before activation, roll back or restore to a new directory.

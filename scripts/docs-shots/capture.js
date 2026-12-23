@@ -168,6 +168,10 @@ function writeDemoFiles(st, project) {
   // schedules: a weekday 09:00 prompt and the 22:00 digest, written here with lastRun = now instead of through /api/schedule. A schedule
   // saved through the API counts as missed when its time passed less than 6 hours ago and runs at once (a 「◷ …」 conversation would
   // appear in some runs and not in others, and the digest would call the fake Claude); with lastRun now, nothing is due during the run.
+  const profiles = require('../../src/server/cli-profiles').createProfiles(
+    path.join(demoEnv(st, project).LOCALAPPDATA, '.acc-studio', 'cli-accounts'));
+  const extra = profiles.add('claude', LANG === 'ko' ? '업무용' : 'Work');
+  profiles.mark('claude', extra.id, true);
   const S = W.D.schedule;
   const schedules = [
     { id: 'scdemo1', kind: 'prompt', name: S.name, time: '09:00', days: [1, 2, 3, 4, 5], enabled: true, missed: 'run', agent: 'claude', model: '', effort: '', mode: 'readonly', conv: 'new', cwd: project, text: S.text, lastRun: at },

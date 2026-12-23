@@ -12,6 +12,7 @@ const convDelete = require('./conversation-delete');
 // Kept on purpose: the CLIs' own session files, the work versions (the projects' file history), snapshots, the usage ledger, digests,
 // backups and the merge notes (merge-log.jsonl).
 function createConversationPurge({
+  accounts,
   sessions, jobs, debates, teamRuns, underWayRoot, cache, convNameCache, terminals, turnCtx, registry,
   rootOf, jobRoot, membersOf, pendingApprovals, conversationList, forgetCodexSessions, forgetBatches,
   saveSessions, rebuild, refresh, broadcast, holdWork, isDeleted, stepsFile, writeHookMapNow, T,
@@ -80,8 +81,9 @@ function createConversationPurge({
       if ([jobRoot(j), j.sessionId].some(id => id && members.has(id))) collectUploads(j.text);
     }
     for (const id of ids) {
+      accounts?.drop(id);
       sessions.deleted[id] = at;
-      for (const k of ['names', 'pins', 'hidden', 'autoNamed', 'summaries', 'review', 'roles', 'forks', 'created', 'toolsSeen', 'links', 'tcSessions', 'branchSessions']) if (sessions[k]) delete sessions[k][id];
+      for (const k of ['names', 'pins', 'hidden', 'autoNamed', 'summaries', 'review', 'roles', 'forks', 'created', 'toolsSeen', 'links', 'tcSessions', 'branchSessions', 'cliOwners']) if (sessions[k]) delete sessions[k][id];
     }
     for (const [k, v] of Object.entries(sessions.links)) if (members.has(v)) delete sessions.links[k];
     for (const [k, v] of Object.entries(sessions.byFolder)) if (v && members.has(v.session_id)) delete sessions.byFolder[k]; // a new message in that folder must not resume a deleted session

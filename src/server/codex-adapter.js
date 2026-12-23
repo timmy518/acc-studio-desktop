@@ -16,7 +16,7 @@ function createCodexAdapter({
   function spawnEnv(job) {
     return cleanChildOverrides({
       AGENT_CHAT_PORT: String(PORT), AGENT_CHAT_JOB: job.id, AGENT_CHAT_KEY: jobKey(job),
-      ...projEnv(job), MCP_TOOL_TIMEOUT: process.env.MCP_TOOL_TIMEOUT || '1800000',
+      ...projEnv(job), ...job.accountEnv, MCP_TOOL_TIMEOUT: process.env.MCP_TOOL_TIMEOUT || '1800000',
     });
   }
 
@@ -70,7 +70,7 @@ function createCodexAdapter({
     },
     onFile: (job, file, kind) => addFile(job, file, kind, true),
     onContext: (job, c) => ctxCodex(job, c),
-    onLimits: rl => noteCodexLive(rl),
+    onLimits: (rl, job) => job?.account ? noteCodexLive(rl, require('./ai-accounts').slot(job.account)) : noteCodexLive(rl),
     ask: (job, card) => approvalAsk(job, card),
     cancelAsk,
     recall: (job, key) => codexAllowed(job, key),

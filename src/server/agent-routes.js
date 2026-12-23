@@ -238,7 +238,7 @@ function createAgentRoutes({
     const list = conversationList(false).filter(c => !c.hidden || c.root === myRoot).filter(c => !q || ((c.name || '') + ' ' + (c.title || '') + ' ' + ((c.role && c.role.name) || '') + ' ' + (c.project || '')).toLowerCase().includes(q)).slice(0, Math.min(Number(b.limit) || 30, 100));
     return json(res, 200, {
       me: myRoot ? { id: myRoot, name: myConv ? myConv.name : '' } : null,
-      models: modelsSummary(),
+      models: modelsSummary(myRoot),
       conversations: list.map(c => ({ ...convSummary(c), me: c.root === myRoot }))
     });
   }
@@ -459,8 +459,8 @@ function createAgentRoutes({
     const effort = EFFORT_RE.test(String(b.effort || '')) ? String(b.effort || '') : '';
     // No more left in a 5-hour or weekly window of that model (or no more than the user keeps back): its turn would fail or run on paid
     // extra usage, so the delegating model is told to pick another one.
-    const av = availability(target, model || lc.model || '');
-    if (!av.available) { const L = agentLimitsOf(); return json(res, 200, { error: `${NAME[target]}의 구독 한도가 남지 않았다(${av.blockedBy.join(', ')}${L.reserve5h || L.reserveWeek ? ` · 사용자가 남겨 두라고 한 5시간 ${L.reserve5h}%·주간 ${L.reserveWeek}% 포함` : ''}). 다른 모델에 맡기거나 직접 하라.`, models: modelsSummary() }); }
+    const av = availability(target, model || lc.model || '', myRoot);
+    if (!av.available) { const L = agentLimitsOf(); return json(res, 200, { error: `${NAME[target]}의 구독 한도가 남지 않았다(${av.blockedBy.join(', ')}${L.reserve5h || L.reserveWeek ? ` · 사용자가 남겨 두라고 한 5시간 ${L.reserve5h}%·주간 ${L.reserveWeek}% 포함` : ''}). 다른 모델에 맡기거나 직접 하라.`, models: modelsSummary(myRoot) }); }
     const look = byLang(target === 'claude' ? 'Read 도구로 열면 보인다' : target === 'codex' ? 'view_image 도구로 볼 수 있다' : '열어 보라', target === 'claude' ? 'show when you open them with the Read tool' : target === 'codex' ? 'can be seen with the view_image tool' : 'open them to look');
     const fileNote = attachments.length ? '\n' + byLang(`첨부 파일(절대 경로, 이미지는 ${look}):`, `Attached files (absolute paths; images ${look}):`) + `\n${attachments.map(a => '- ' + a.path).join('\n')}` : '';
     // The sub-task text carries only the sub-task. Quoting the delegating turn's own request here (tried 2026-11-11) made a

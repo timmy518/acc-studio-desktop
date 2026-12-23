@@ -63,7 +63,7 @@ test('session, conversation and deletion records survive a save and reload', t =
   const data = { settings: { lang: 'ko', autoName: false, custom: true } };
   for (const key of [
     'byFolder', 'created', 'links', 'names', 'pins', 'hidden', 'autoNamed', 'summaries', 'review',
-    'forks', 'roles', 'teams', 'toolsSeen', 'turnStart', 'tcSessions', 'branchSessions', 'deleted', 'quiet',
+    'forks', 'roles', 'teams', 'toolsSeen', 'turnStart', 'cliOwners', 'tcSessions', 'branchSessions', 'deleted', 'quiet',
   ]) data[key] = { id: key };
   data.schedules = [{ id: 'task' }];
   data.deletePending = [{ ids: ['old'] }];

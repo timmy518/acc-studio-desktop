@@ -29,6 +29,39 @@ namespace AccStudio
             }
             throw new Exception(label + " " + message);
         }
+        async Task CheckAccounts()
+        {
+            await workspace.ExecuteScriptAsync("document.querySelector('#settingsBtn').click()");
+            await Ui(workspace, "document.querySelector('#accountsBtn').offsetWidth>0", "local account settings available");
+            await workspace.ExecuteScriptAsync("document.querySelector('#accountsBtn').click()");
+            await Ui(workspace, "document.querySelectorAll('#accountList:not([inert]) .acct-group').length===3 && " +
+                "document.querySelector('#accountList').innerText.includes('Pro') && " +
+                "!document.querySelector('#accountList').innerText.includes('NEVER-EMIT')",
+                "three provider statuses in the standalone WebView");
+            await workspace.ExecuteScriptAsync(@"(() => {
+                const g = document.querySelector('.acct-group[data-agent=codex]');
+                g.querySelector('.acct-head button').click();
+                g.querySelector('form input').value='Desktop QA';
+                g.querySelector('form .go').click();
+            })()");
+            await Ui(workspace, "document.querySelectorAll('.acct-group[data-agent=codex] .acct-row').length===2",
+                "added a separate Codex profile");
+            await workspace.ExecuteScriptAsync(@"(() => {
+                const ask=window.confirm;
+                try {
+                    window.confirm=()=>true;
+                    document.querySelector('.acct-group[data-agent=codex] .acct-row:last-child .acct-actions button').click();
+                } finally {window.confirm=ask}
+            })()");
+            await Ui(workspace, "document.querySelector('.acct-group[data-agent=codex] .acct-row:last-child .acct-meter i')?.style.width==='76%' && " +
+                "document.querySelector('.acct-group[data-agent=codex] select').value==='auto'",
+                "isolated fake login has its own allowance and leaves the existing choice intact");
+            await workspace.ExecuteScriptAsync("document.querySelector('#accountsBack').click()");
+            await Ui(workspace, "document.querySelector('#accountsBtn').offsetWidth>0 && document.querySelector('#accountsPanel').offsetWidth===0",
+                "back to settings");
+            await workspace.ExecuteScriptAsync("document.querySelector('#settingsClose').click()");
+            await Ui(workspace, "document.querySelector('#settingsPanel').offsetWidth===0", "close account settings");
+        }
         async Task CheckUpload(string mode)
         {
             // The WebView posts real Blob slices to this test's isolated server.
@@ -266,6 +299,7 @@ namespace AccStudio
                 await Ui(workspace, "!!window.Notification && !!navigator.clipboard?.writeText && !!navigator.clipboard?.readText",
                     "notification and clipboard APIs available");
                 await CheckPermissions();
+                await CheckAccounts();
                 await workspace.ExecuteScriptAsync("document.getElementById('leadBtn').click()");
                 await Ui(workspace, "document.querySelector('#leadDialog[open]') && document.querySelector('#leadRoster').childElementCount", "lead mode roster");
                 await workspace.ExecuteScriptAsync("document.querySelector('#leadAdd').click()");

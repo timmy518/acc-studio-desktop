@@ -12,9 +12,10 @@ async function profile() {
     probe.listen(0, '127.0.0.1', () => { const p = probe.address().port; probe.close(() => resolve(p)); });
   });
   const env = { ...process.env, ...fakeBins(profile), AGENT_CHAT_CLI_RUNNER: process.execPath,
-    ACC_TEST_PROFILE: profile, ACC_DESKTOP_ROOT: root, AGY_PRINT: '1', USERPROFILE: profile, HOME: profile };
+    ACC_TEST_PROFILE: profile, SHARED_TEST_DIR: profile, ACC_DESKTOP_ROOT: root, AGY_PRINT: '1', USERPROFILE: profile, HOME: profile };
+  delete env.CODEX_HOME; delete env.CLAUDE_CONFIG_DIR;
   fs.mkdirSync(path.join(root, 'handoff'), { recursive: true });
-  fs.writeFileSync(path.join(root, 'handoff', 'fake.json'), JSON.stringify({ delay: { claude: 2400 }, args: true }));
+  fs.writeFileSync(path.join(root, 'handoff', 'fake.json'), JSON.stringify({ accounts: true, delay: { claude: 2400 }, args: true }));
   const read = name => JSON.parse(fs.readFileSync(path.join(root, name + '.json'), 'utf8'));
   const request = (route, body, timeout = 20000) => fetch('http://127.0.0.1:' + port + '/api/' + route, {
     headers: { 'X-Agent-Chat': '1', 'Content-Type': 'application/json' },

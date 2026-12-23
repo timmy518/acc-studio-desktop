@@ -181,16 +181,18 @@ const firstLine = s => String(s || '').split('\n').map(x => x.trim()).find(Boole
 
 class ClaudeSubagentFiles {
   constructor(projectsDir, opts = {}) {
-    this.dir = projectsDir; this.indexMs = opts.indexMs || 60000; this.listMs = opts.listMs || 15000;
+    this.extra = opts.extra || (() => []); this.dir = projectsDir; this.indexMs = opts.indexMs || 60000; this.listMs = opts.listMs || 15000;
     this.index = new Map(); this.indexAt = 0; this.lists = new Map(); this.byId = new Map(); this.metas = new Map(); this.counts = new Map();
   }
   // the session folders that hold a subagents folder, looked up again at most once a minute (or after forget())
   reindex() {
     const index = new Map();
-    let projects = []; try { projects = fs.readdirSync(this.dir, { withFileTypes: true }); } catch { /* no projects folder */ }
-    for (const p of projects) {
-      if (!p.isDirectory()) continue;
-      const pd = path.join(this.dir, p.name);
+    const projects = [];
+    for (const dir of [this.dir, ...this.extra()]) {
+      try { for (const p of fs.readdirSync(dir, { withFileTypes: true })) if (p.isDirectory()) projects.push(path.join(dir, p.name)); }
+      catch { /* no projects folder */ }
+    }
+    for (const pd of projects) {
       let ents = []; try { ents = fs.readdirSync(pd, { withFileTypes: true }); } catch { continue; }
       for (const e of ents) if (e.isDirectory() && UUID.test(e.name)) { const sd = path.join(pd, e.name, 'subagents'); if (fs.existsSync(sd)) index.set(e.name, sd); }
     }

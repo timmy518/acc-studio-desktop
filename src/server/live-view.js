@@ -95,6 +95,13 @@ if (versions) versions.studio.coordinator = cluster;
 const USAGE_FILE = path.join(STATE_DIR, 'usage.jsonl');          // one line per finished turn: tokens, time, model
 const LIMITS_FILE = path.join(STATE_DIR, 'usage-limits.json');   // the latest subscription-limit snapshot each tool reported
 const HOME = os.homedir();
+const profiles = require('./cli-profiles').createProfiles();
+function profileFolders(agent) {
+  if (central || process.env.WORK_ISOLATE_IMPORTS === '1') return [];
+  try {
+    return profiles.read().profiles.filter(r => r.agent === agent).map(r => path.join(profiles.dir, r.id));
+  } catch { return []; }
+}
 const DEFAULT_CWD_ENV = (process.env.AGENTS_DEFAULT_CWD || '').trim(); // see defaultCwd(): ⚙ setting → this → the home folder
 const importHome = (versions && process.env.WORK_ISOLATE_IMPORTS === '1') ? path.join(STATE_DIR, 'isolated-imports') : HOME;
 const CLAUDE_PROJECTS = path.join(importHome, '.claude', 'projects');
@@ -154,6 +161,7 @@ i18n.setLang(sessions.settings.lang || ''); // '' = automatic: AGENTCHAT_LANG, e
 // The list and the open action share the same desktop session index.
 const { claudeAppLinks, openElsewhere } = require('./open-session').createOpenSession({
   importHome, HOME, CLAUDE_PROJECTS, CODEX_SESSIONS, CLAUDE_BIN, CODEX_BIN, AGY_BIN,
+  externalEnv: (...args) => accounts.externalEnv(...args),
   NAME, T, rootOf, busyOf: root => busyOf(root), spawn, spawnSync: require('child_process').spawnSync, tmpdir: os.tmpdir,
 });
 
@@ -161,7 +169,7 @@ const { claudeAppLinks, openElsewhere } = require('./open-session').createOpenSe
 const { ChildSessions, readWorkPage, tokenTotals: codexChildTotals } = require('./codex-child-sessions');
 const codexChildren = new ChildSessions();
 const claudeSubs = require('./claude-subagents'); // Claude subagents: a turn's live record of them, its usage outside the main loop, their files
-const claudeSubFiles = new claudeSubs.ClaudeSubagentFiles(CLAUDE_PROJECTS);
+const claudeSubFiles = new claudeSubs.ClaudeSubagentFiles(CLAUDE_PROJECTS, { extra: () => profileFolders('claude').map(p => path.join(p, 'projects')) });
 const { createUsageLog, createChildUsageLog } = require('./usage-log');
 const { getUsageLog, recordUsage: appendUsage, codexModelOf } = createUsageLog({
   STATE_DIR, USAGE_FILE, CODEX_SESSIONS, readHead, num, broadcast,
@@ -172,7 +180,7 @@ const { capture: captureChildUsage, captureWorker: captureWorkerUsage, getChildU
 const { conversationList, findConversation, refreshCodexChildren } = createConversations({
   getSessions: () => sessions, getEntries: () => cache.entries,
   getRunning: () => running, getUsageLog, captureChildUsage,
-  AGENTS, CLAUDE_PROJECTS, CODEX_SESSIONS, CODEX_INDEX,
+  AGENTS, profileFolders, CLAUDE_PROJECTS, CODEX_SESSIONS, CODEX_INDEX,
   AGY_BRAIN: path.join(importHome, '.gemini', 'antigravity-cli', 'brain'),
   LOG, HELPER_FALLBACK, INTERNAL_DIR, norm, refresh, isDeleted, rootOf,
   claudeAppLinks, claudeModelName, codexChildren, claudeSubFiles, convNameCache,
@@ -302,7 +310,7 @@ const { sendBatch, forgetBatches, sharedConversationOf, mergeNote, linkConversat
 const {
   projEnv, resolveProject, markBranchSession, linkSession, convProjectOf, scheduleHookMap, writeHookMapNow, startProjectRecords,
 } = createProjectRecords({
-  registry, versions, STATE_DIR, turnCtx, sessions, jobs, fileJournal, jobRoot, rootOf, norm,
+  registry, versions, STATE_DIR, turnCtx, sessions, jobs, fileJournal, jobRoot, rootOf, norm, rememberAccount: job => accounts.remember(job),
   getClaudeIds: () => getClaudeIds(), saveSessions, broadcast, conversationList,
 });
 
@@ -310,11 +318,27 @@ const {
 const usageInputs = {
   getUsageLog, getClaudeIds: () => getClaudeIds(),
   claudeModelName, asAgent, getChildUsage, claudeSubs, codexModelOf,
-  getLimitsReport: () => ({ claude: (claudeLimitsRefresh(), limitView(limits.claude, { refresh: claudeLimitState() })), codex: limitView(codexLimitsFromRollouts()), antigravity: (agyLimitsRefresh(), limitView(limits.antigravity)) /* asking agy or claude /usage costs no turn; each at most once in ten minutes */ }),
+  getLimitsReport: root => Object.fromEntries(AGENTS.map(agent => {
+     const id = accounts.limitFor(agent, root);
+     if (id !== 'auto') return [agent, limitView(limits[agent + ':' + id]) || null];
+     if (agent === 'codex') return [agent, limitView(codexLimitsFromRollouts())];
+     if (agent === 'claude') {
+       claudeLimitsRefresh();
+       return [agent, limitView(limits.claude, { refresh: claudeLimitState() })];
+     }
+     agyLimitsRefresh();
+     return [agent, limitView(limits.antigravity)];
+   })),
 };
 const { claudeUsage, codexUsage, agyUsage } = createUsage(usageInputs);
 const { limits, noteLimits, epochIso, limitView, limitLine, availability, modelsSummary } = require('./subscription-limits').createSubscriptionLimits({
+  accountOf: (agent, root) => accounts.limitFor(agent, root),
   STATE_DIR, LIMITS_FILE, broadcast, T, AGENTS, running, getSettings: () => sessions.settings, agentLimitsOf, hasAgentAvailable,
+});
+const accounts = require('./ai-accounts').createAccounts({
+  broadcast, profiles, STATE_DIR, LOG, jobs, sessions, jobRoot, membersOf, rootOf, saveSessions, refresh, cluster, central,
+  limits, noteLimits, limitView, holdWork, spawnModel, cleanChildEnv,
+  bins: { claude: CLAUDE_BIN, codex: CODEX_BIN, antigravity: AGY_BIN },
 });
 const { noteCodexLive, codexLimitsFromRollouts } = require('./codex-limits').createCodexLimits({
   CODEX_SESSIONS, readTail, num, epochIso, limits, noteLimits, T,
@@ -335,7 +359,7 @@ const {
 } = approvals;
 // The CLI reports update state when a job is checked and calls pump when the update ends.
 const { enqueue, pump, queuedView, preemptJob } = require('./job-queue').createJobQueue({
-  central, AGENTS, jobs, running, queues, jobRoot, getSettings: () => sessions.settings,
+  central, accounts, AGENTS, jobs, running, queues, jobRoot, getSettings: () => sessions.settings,
   isClaudeUpdating: () => isClaudeUpdating(), startJob: job => live.startJob(job),
   approvalsOf, approvalDecide, broadcast, T,
 });
@@ -358,7 +382,7 @@ const { ctxLive, ctxCodex, ctxFinish, ctxView } = require('./context-monitor').c
 timers.repeatAfter(claudeUpdate, updateStart, updateCheck);
 timers.primeAntigravity({ AGY_BIN, agyModels, agyLimitsRefresh });
 const { askHaiku, maybeAutoName, summarize } = require('./conversation-helpers').createConversationHelpers({
-  helperDir, spawnModel, CLAUDE_BIN, cleanChildEnv, noteLimits, normalizeClaudeLimits, recordUsage, claudeUsage,
+  accounts, helperDir, spawnModel, CLAUDE_BIN, cleanChildEnv, noteLimits, normalizeClaudeLimits, recordUsage, claudeUsage,
   getSessions: () => sessions, getEntries: () => cache.entries, rootOf, findConversation, refresh, stripContext, byLang, saveSessions, broadcast,
   membersOf, transcriptOf, holdWork, T, AGENTS, NAME,
 });
@@ -404,7 +428,7 @@ timers.startScheduleChecks(() => { if (!central?.standby) return tickSchedules()
 
 // ---------- conversation deletion (POST /api/delete) ----------
 const { deleteConversation, purgePending } = require('./conversation-purge').createConversationPurge({
-  sessions, jobs, debates, teamRuns, underWayRoot, cache, convNameCache, terminals, turnCtx, registry,
+  accounts, sessions, jobs, debates, teamRuns, underWayRoot, cache, convNameCache, terminals, turnCtx, registry,
   rootOf, jobRoot, membersOf, pendingApprovals, conversationList, forgetCodexSessions, forgetBatches,
   saveSessions, rebuild, refresh, broadcast, holdWork, isDeleted, stepsFile: id => live.current.stepsFile(id), writeHookMapNow, T,
   LOG, LOG_DIR, LOG_BASE, TURN_FILES, UPLOAD_DIR,
@@ -488,7 +512,7 @@ function buildGeneration(require, assets, live, initial) {
     refreshModels: refreshLeadModels, applyDefaults,
   });
   const { finishJob } = require('./turn-completion').createTurnCompletion({
-    central, command,
+    central, accounts, command,
     sessions, skey, stripContext, markBranchSession, toolsHeadVer, linkSession, saveSessions,
     approvalsOf, approvalDecide, versions, AUTO_EXCLUDES, fileJournal, jobRoot,
     recordTurnFiles, recordTurnSteps, recordUsage, ctxFinish, turnCtx, tcToolOn,
@@ -548,7 +572,7 @@ function buildGeneration(require, assets, live, initial) {
     membersOf, transcriptOf, composePrompt,
   });
   const { startJob } = createTurnRunner({
-    central, command,
+    central, accounts, command,
     running, broadcast, finishJob, flushPreNotes, sessions,
     setup: { refreshCodexModels, applyDefaults, resolveProject, effortModel, maybeStartFresh, prepareCross },
     records: { versions, shouldVersion, beginTurnRecords, snapshotsOn, takeSnapshot },
@@ -559,7 +583,7 @@ function buildGeneration(require, assets, live, initial) {
   const { PAGE, pageAssets, i18nScript } = assets;
   // The ledger and active turns stay with the host. Each new report uses this
   // generation's validated rates, even for usage recorded before the update.
-  const { usageReport } = createUsage({ ...usageInputs, rates: require('./usage-rates').createRates() });
+  const { usageReport, accountUsage } = createUsage({ ...usageInputs, rates: require('./usage-rates').createRates() });
   const clusterRoutes = require('./cluster-routes').createClusterRoutes({
     agent: () => agentRoutes, jobKey, pump,
     cluster, versions, remoteTaskJobs, WEB_DIR, isLoopback, workRemoteOk, json, readBody,
@@ -616,6 +640,7 @@ function buildGeneration(require, assets, live, initial) {
   });
 
   const handleRequest = createHandler({
+    accounts: (req, res) => accounts.handle(req, res, { readBody, json, isLoopback, findConversation, usage: accountUsage }),
     central, nasBackups, access, isLoopback, busyReason, restartBlocker, scheduleExit, live,
     pageAssets, i18nScript, PAGE, fileView, terminals, browserPane,
     clusterRoutes, versionRoutes, historyRoutes, windowStatus, agentRoutes,

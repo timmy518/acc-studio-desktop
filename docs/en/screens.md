@@ -444,6 +444,8 @@ Panels open in the drawer on the right, one at a time, and close with each panel
 | Role | **Conversation ▾** → **Role** | The conversation's role name and role instructions | [features.md](features.md) |
 | Helper session work log | A helper session's name below a conversation row | The work steps and token use of a Codex helper thread or a Claude subagent, read again every 5 seconds | [features.md](features.md#31-conversation-list) |
 
+**[AI accounts](settings.md#ai-accounts)** lets you add Claude and Codex logins and choose one for each conversation. Antigravity can switch the shared sign-in on the execution PC. Existing CLI logins still work.
+
 <p align="center">
   <img src="../images/en/dark/chat-panel-settings.png" alt="⚙ Settings with Concurrent runs set to Unlimited" width="464">
 </p>

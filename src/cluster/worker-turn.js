@@ -36,7 +36,7 @@ async function bridge(job, details, call) {
   return { port: server.address().port, close() { server.close(); server.closeAllConnections(); } };
 }
 
-async function runTurn({ task, workerId, check, call, emitLine, flush, register, executor }) {
+async function runTurn({ task, workerId, accountEnv = {}, check, call, emitLine, flush, register, executor }) {
   const { agent, mode, model, effort, timeoutMs } = task.payload;
   const { cwd, attachments, prompt, fallback } = check;
   const details = task.central;
@@ -49,7 +49,7 @@ async function runTurn({ task, workerId, check, call, emitLine, flush, register,
   const local = await bridge(job, details, call);
   const PORT = local.port;
   const launch = createCliRuntime({ HOME: os.homedir(), APP_ROOT: path.resolve(__dirname, '../..'), LOG: path.join(check.dir, 'log') });
-  const projEnv = () => ({ AGENTS_HANDOFF_SKIP: '1', AGENT_CHAT_REMOTE: '1' });
+  const projEnv = () => ({ ...accountEnv, AGENTS_HANDOFF_SKIP: '1', AGENT_CHAT_REMOTE: '1' });
   const agy = createAgyPolicy({ HOME: os.homedir(), AGY_PRINT: false });
   const commands = createAgentCommand({
     ...launch, IMAGE_TYPES, PORT, projEnv, agyPrintFor: agy.agyPrintFor,
@@ -61,7 +61,7 @@ async function runTurn({ task, workerId, check, call, emitLine, flush, register,
     await flush();
     return call('approval', payload);
   };
-  const inbox = require('../server/claude-inbox').createClaudeInbox();
+  const inbox = require('../server/claude-inbox').createClaudeInbox({ sessionsDir: accountEnv.CLAUDE_CONFIG_DIR && path.join(accountEnv.CLAUDE_CONFIG_DIR, 'sessions') });
   const steer = text => {
     if (job.child?.steer) return job.child.steer(text);
     if (agent === 'claude' && job.child?.pid) return inbox.post(job.child.pid, job.sessionId || '', text);

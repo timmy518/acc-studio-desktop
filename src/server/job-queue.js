@@ -5,7 +5,7 @@ const { parallelSetting } = require('./window-settings');
 // The server owns the job collections. Stop handlers may replace an agent's queue,
 // and startJob registers a running job synchronously before its first await.
 function createJobQueue({
-  central,
+  central, accounts,
   AGENTS, jobs, running, queues, jobRoot, getSettings, isClaudeUpdating, startJob,
   approvalsOf, approvalDecide, broadcast, T,
 }) {
@@ -43,6 +43,7 @@ function createJobQueue({
   }
 
   function enqueue(job, restoring = false) {
+    accounts?.pin(job);
     if (central && restoring !== true) central.queue(job);
     jobs.set(job.id, job);
     const why = blockedBy(job);

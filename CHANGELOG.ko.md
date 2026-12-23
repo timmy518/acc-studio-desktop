@@ -4,6 +4,11 @@
 
 서버 버전은 `package.json`에, Windows 프로그램 버전은 `desktop/release.json`에 기록합니다. 아래는 최신 변경 순입니다.
 
+## 데스크톱 0.5.0 / ACC Studio 1.11.0 — 2026-12-23
+
+- **[AI 계정 관리](docs/ko/settings.md#ai-계정-관리)**에서 Claude와 Codex 계정을 추가하고 대화마다 다른 계정을 쓸 수 있습니다. Antigravity는 실행 PC의 공유 계정을 변경합니다. 기존 CLI 로그인은 그대로 사용할 수 있습니다.
+- 요청을 보낼 때 사용 계정을 정하고 계정이 바뀌면 같은 대화 안에서 새 CLI 세션을 시작합니다. 계정별 잔여 한도와 사용량도 따로 표시합니다.
+
 ## Desktop 0.4.0 / ACC Studio 1.10.0 — 2026-12-22
 
 - [NAS 중앙 서버](docs/ko/nas-central.md)를 별도로 설치할 수 있습니다. 내부망 HTTPS와 Tailscale 전용 경로로 WebDAV·RaiDrive·기존 역방향 프록시 없이 접속합니다. 읽기 전용 이전 연습, 백업 검증 후 운영 전환, 전환 취소와 전체 복구를 지원합니다.

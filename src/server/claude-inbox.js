@@ -9,8 +9,8 @@ const fs = require('fs'), path = require('path'), os = require('os'), net = requ
 function createClaudeInbox(opts = {}) {
   const dirOf = () => opts.sessionsDir || process.env.CLAUDE_SESSIONS_DIR || path.join(os.homedir(), '.claude', 'sessions');
   // pid: the claude process of the turn; sessionId (when known) must match the registration, so a reused pid is never written to.
-  function post(pid, sessionId, text) {
-    const dir = dirOf();
+  function post(pid, sessionId, text, home) {
+    const dir = home ? path.join(home, 'sessions') : dirOf();
     let reg = null; try { reg = JSON.parse(fs.readFileSync(path.join(dir, `${pid}.json`), 'utf8')); } catch (e) { return Promise.resolve({ ok: false, error: 'Claude 세션 등록 정보를 찾지 못했다' }); }
     if (sessionId && reg.sessionId && reg.sessionId !== sessionId) return Promise.resolve({ ok: false, error: 'Claude 세션 등록 정보가 이 턴의 세션과 다르다' });
     const pipe = reg.messagingSocketPath; if (!pipe) return Promise.resolve({ ok: false, error: '이 Claude 세션에는 수신함이 없다' });

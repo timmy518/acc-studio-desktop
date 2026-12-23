@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const { T } = require('../server/i18n');
 const { WorkspaceServer } = require('./workspace-server');
 
-const inputFields = ('id requestId requestDigest agent text cwd mode model effort attachments resumeId fork createdAt ultracode ' +
+const inputFields = ('id requestId requestDigest account accountUnavailable agent text cwd mode model effort attachments resumeId fork createdAt ultracode ' +
   'root sendGroup crossFrom direct kind forkFrom relayFrom relayBy relayKind relayDepth chosenProject command worker ' +
   'commandChoice branchOf teamRun roleOverride delegateFrom delegateFromAgent sessionId startedAt turnId version ' +
   'agentTools toolsHeadSent queueOrder originalRequest review instr branchKey studio forkName forkSourceName cutTs ' +
@@ -115,6 +115,8 @@ class CentralStore {
     const policy = this.policy(job.cwd);
     if (this.standby || policy.mode === 'hold') return false;
     if (worker.protocol !== 1 || !worker.agents.includes(job.agent)) return false;
+    if (job.account?.worker && (worker.workerId !== job.account.worker || !worker.profiles?.some(r =>
+      r.id === job.account.id && r.agent === job.agent && r.generation === job.account.generation))) return false;
     if (policy.worker && policy.worker !== worker.workerId) return false;
     if (policy.mode === 'bound' && !worker.bindings.includes(policy.binding)) return false;
     return true;

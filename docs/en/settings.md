@@ -50,6 +50,29 @@ Press the **⚙** button at the right end of the top bar and the **⚙ Settings*
   <img src="../images/en/dark/chat-panel-settings.png" alt="⚙ Settings panel: the groups from Language down to This device" width="464">
 </p>
 
+### AI accounts
+
+Open **⚙ Settings → AI accounts** to see the current CLI sign-ins and select an account. All three providers start with **Existing CLI login**. Leave this selected to continue using the login you already have.
+
+<p align="center">
+  <img src="../images/en/dark/chat-panel-accounts.png" alt="Default account, this chat’s account, sign-in status and remaining limits" width="464">
+</p>
+
+1. In a local window on the PC that runs the model, choose **＋ Add account** under Claude Code or GPT (Codex). Give it a unique name for that provider and choose **Save**.
+2. Choose **Sign in** on the new row and authenticate in the browser on that PC. Keep passwords and authorization codes out of ACC. If you closed the browser page, choose **Cancel sign-in** and try again.
+3. Set **Default account** to use it across chats. To change just one conversation, open that chat and select an account under **This chat**. Choose **Use default** to clear the override. Requests already sent keep their original account, including queued requests.
+4. Choose **Refresh** to recheck the CLI. Remaining limits and reset times appear when the CLI reports them. Account totals include tokens and estimated API costs from the start of account tracking. Earlier records remain in the overall usage totals.
+
+Antigravity shares one login on the PC. **Switch account** signs out first, then opens a new sign-in. Cancelling can leave you signed out. Wait for work on an account to finish before signing out. Changing **Existing CLI login** can affect other apps using the same credentials.
+
+**Sharing chat history** · When a different account takes over, ACC keeps the conversation and passes context from it to a new CLI session. Check the scope in the confirmation dialog. Schedules, teams, reviews and delegated tasks follow the chat’s choice for the target model first. If a selected account is unavailable or signed out, sign in again on the execution PC or select another account.
+
+**Open in a terminal** · A CLI session reopens with its original login. If a change of account prevents it from opening, sign back in to the original account and choose **Refresh**. Sessions from separate profiles cannot be opened in the provider’s desktop app.
+
+**Storage and access** · Added Claude subscriptions and Codex accounts use separate profiles under `%LOCALAPPDATA%\.acc-studio\cli-accounts` on the execution PC, or `.acc-studio/cli-accounts` under the user’s home on other systems. Each CLI manages its own login and settings in that profile. ACC only links transcripts from separate profiles to the ACC server that started those sessions. Turning off CLI session imports in Desktop also disables imports from those profiles. Keep this folder private and outside projects because it holds credentials. Profiles do not provide a security boundary between programs running as the same OS user.
+
+Signed-in ACC users on other devices can select a registered account by name for a chat. Signing in, signing out and viewing email addresses require a local window. On a [central NAS](nas-central.md), choose an account registered on a connected PC. Account management is unavailable through the model settings tool.
+
 ### 1-0. Language
 
 <p align="center">

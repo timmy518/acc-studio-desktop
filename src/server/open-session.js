@@ -5,7 +5,7 @@ const path = require('path');
 
 function createOpenSession({
   importHome, HOME, CLAUDE_PROJECTS, CODEX_SESSIONS, CLAUDE_BIN, CODEX_BIN, AGY_BIN,
-  NAME, T, rootOf, busyOf, spawn, spawnSync, tmpdir,
+  NAME, T, rootOf, busyOf, spawn, spawnSync, tmpdir, externalEnv,
 }) {
   const CLAUDE_DATA = path.join(importHome, 'AppData', 'Local', 'Claude-Data');
   let appLinkCache = { at: 0, map: {} };
@@ -101,6 +101,11 @@ function createOpenSession({
   }
 
   function openElsewhere({ agent, sessionId, cwd, target }) {
+    let env;
+    try {
+      const override = externalEnv?.(agent, sessionId, target);
+      if (override) env = { ...process.env, ...override };
+    } catch (e) { return { ok: false, error: e.message }; }
     let dir = HOME; // path.resolve() leaves the plain name of a folder that really exists, so nothing in it can break out of the quotes below
     try { if (cwd && fs.statSync(cwd).isDirectory()) dir = path.resolve(cwd); } catch (e) { /* keep HOME */ }
     let links = claudeAppLinks();
@@ -132,7 +137,7 @@ function createOpenSession({
       fs.writeFileSync(tmp, `@echo off\r\ntitle ${NAME[agent]} ${sessionId.slice(0, 8)}\r\ncd /d "${dir}"\r\n"${bin}" ${verb} ${sessionId}\r\n`);
       const wt = findWt();
       const line = wt ? `start "" "${wt}" -d "${dir}" cmd /k "${tmp}"` : `start "" cmd /k "${tmp}"`;
-      spawn('cmd.exe', ['/c', line], { windowsVerbatimArguments: true, detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      spawn('cmd.exe', ['/c', line], { ...(env && { env }), windowsVerbatimArguments: true, detached: true, stdio: 'ignore', windowsHide: true }).unref();
       return { ok: true, how: wt ? 'Windows Terminal' : T('명령 프롬프트'), cmd: `${path.basename(bin)} ${verb} ${sessionId}` };
     } catch (e) { return { ok: false, error: T('터미널을 열지 못했습니다: {0}', e.message) }; }
   }

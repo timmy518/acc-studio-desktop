@@ -43,20 +43,31 @@ function stripContext(t) {
 
 function createConversations({
   getSessions, getEntries, getRunning, getUsageLog, captureChildUsage,
-  AGENTS, CLAUDE_PROJECTS, CODEX_SESSIONS, CODEX_INDEX, AGY_BRAIN,
+  AGENTS, profileFolders = () => [], CLAUDE_PROJECTS, CODEX_SESSIONS, CODEX_INDEX, AGY_BRAIN,
   LOG, HELPER_FALLBACK, INTERNAL_DIR, norm, refresh, isDeleted, rootOf,
   claudeAppLinks, claudeModelName, codexChildren, claudeSubFiles, convNameCache,
 }) {
   // ---------- conversation list: shared log + each app's own session files ----------
   const headCache = new Map();
+  // Named homes are shared by the user's ACC processes. Never import a
+  // different server's transcript, or treat it as an automatic CLI login.
+  function ownsProfile(profile, id) {
+    return !profile || getSessions().cliOwners?.[id]?.split('/')[0] === profile;
+  }
   function claudeAppSessions() {
-    const out = []; let dirs = [];
-    try { dirs = fs.readdirSync(CLAUDE_PROJECTS); } catch (e) { return out; }
-    const files = [];
-    for (const d of dirs) {
-      const dir = path.join(CLAUDE_PROJECTS, d);
+    const out = [], files = [], folders = [];
+    for (const base of [CLAUDE_PROJECTS, ...profileFolders('claude').map(p => path.join(p, 'projects'))]) {
+      const profile = base === CLAUDE_PROJECTS ? null : path.basename(path.dirname(base));
+      try { for (const d of fs.readdirSync(base)) folders.push({ dir: path.join(base, d), profile }); } catch {}
+    }
+    for (const { dir, profile } of folders) {
       let names = []; try { names = fs.readdirSync(dir); } catch (e) { continue; }
-      for (const n of names) if (n.endsWith('.jsonl')) { const f = path.join(dir, n); try { const st = fs.statSync(f); files.push({ f, mtime: st.mtimeMs, size: st.size, id: n.slice(0, -6) }); } catch (e) { /* ignore */ } }
+      for (const n of names) {
+        const id = n.slice(0, -6);
+        if (!n.endsWith('.jsonl') || !ownsProfile(profile, id)) continue;
+        const f = path.join(dir, n);
+        try { const st = fs.statSync(f); files.push({ f, mtime: st.mtimeMs, size: st.size, id }); } catch {}
+      }
     }
     files.sort((a, b) => b.mtime - a.mtime);
     // A transcript written by `claude -p` (entrypoint sdk-cli: a script, a test or another tool on this PC) is listed only when this
@@ -101,8 +112,9 @@ function createConversations({
   const CLAUDE_KIDS = 60; // the newest Claude subagents a conversation's helper list shows
   function refreshCodexChildren() {
     const files = [];
-    const walk = (dir, depth) => { let names = []; try { names = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; } for (const d of names) { const p = path.join(dir, d.name); if (d.isDirectory()) { if (depth < 4) walk(p, depth + 1); } else if (d.isFile() && d.name.startsWith('rollout-') && d.name.endsWith('.jsonl')) { try { const st = fs.statSync(p); files.push({ f: p, mtime: st.mtimeMs, size: st.size }); } catch (e) { /* ignore */ } } } };
+    const walk = (dir, depth, profile) => { let names = []; try { names = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; } for (const d of names) { const p = path.join(dir, d.name); if (d.isDirectory()) { if (depth < 4) walk(p, depth + 1, profile); } else if (d.isFile() && d.name.startsWith('rollout-') && d.name.endsWith('.jsonl')) { try { const st = fs.statSync(p); files.push({ f: p, mtime: st.mtimeMs, size: st.size, profile }); } catch (e) { /* ignore */ } } } };
     walk(CODEX_SESSIONS, 0);
+    for (const p of profileFolders('codex')) walk(path.join(p, 'sessions'), 0, path.basename(p));
     files.sort((a, b) => b.mtime - a.mtime);
     const parents = codexChildren.refresh(files, path.dirname(CODEX_INDEX));
     captureChildUsage?.();
@@ -114,6 +126,7 @@ function createConversations({
     let ordinary = 0;
     for (const it of files) {
       const fileId = rolloutId(it.f);
+      if (!ownsProfile(it.profile, fileId)) continue;
       if (codexChildren.children.has(fileId) || codexChildren.guardians.has(fileId)) continue;
       if (++ordinary > 80 && !parents.has(fileId)) continue;
       const c = headCache.get(it.f);

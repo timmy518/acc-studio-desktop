@@ -76,7 +76,7 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
   function codexUsage(job, u) {
     if (!u) return null;
     // Codex counts cached tokens inside input_tokens; the records keep input without its cached part, like the other models'
-    return { input: Math.max(0, num(u.input_tokens) - num(u.cached_input_tokens)), cached: num(u.cached_input_tokens), cache_write: num(u.cache_write_input_tokens), output: num(u.output_tokens), cost: 0, api_ms: 0, turns: 1, model: job.model || codexModelOf(job.sessionId) || '' };
+    return { input: Math.max(0, num(u.input_tokens) - num(u.cached_input_tokens)), cached: num(u.cached_input_tokens), cache_write: num(u.cache_write_input_tokens), output: num(u.output_tokens), cost: 0, api_ms: 0, turns: 1, model: job.model || codexModelOf(job.sessionId, job.accountEnv?.CODEX_HOME) || '' };
   }
   // Antigravity reports ordinary input and cache reads apart already (its own records split every step exactly; e.g. one Argon turn:
   // input 206,819, cache reads 1,205,594). Taking the cache off the input again left the input at 0 for 238 of 282 turns until 2026-12-08.
@@ -106,9 +106,9 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
   }
   // a whole Claude turn at list price: its main loop and what it used outside it (the CLI's own total covers both)
   function claudeEstimate(r) { const a = claudeTokenCost(r), b = subTokenCost(r); return a === null && b === null ? null : (a || 0) + (b || 0); }
-  function claudeTurnCosts() {
+  function claudeTurnCosts(rows = getUsageLog()) {
     const last = new Map(), costs = new Map();
-    for (const r of getUsageLog()) {
+    for (const r of rows) {
       if (r.agent !== 'claude') continue;
       const total = Number(r.cost), k = r.session_id || '', prev = k ? last.get(k) : undefined, est = claudeEstimate(r);
       let c;
@@ -148,7 +148,29 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
     return price(input - long.input, cached - long.cached, cache_write - long.cache_write, output - long.output, rates)
       + price(long.input, long.cached, long.cache_write, long.output, longAstraRates);
   }
-  function usageReport(query) {
+  // Use the same historical pricing and Claude session deltas as the usage
+  // panel. Older records have no owner and stay in the original totals only.
+  function accountUsage() {
+    const out = Object.create(null), rows = getUsageLog(), costs = claudeTurnCosts(rows);
+    function add(agent, id, r, cost) {
+      if (!id) return;
+      const a = out[agent + ':' + id] ||= { tokens: 0, cost: 0, priced: 0, rows: 0 };
+      a.tokens += num(r.input) + num(r.output) + num(r.cached) + (agent === 'codex' ? 0 : num(r.cache_write));
+      a.rows++;
+      if (cost != null) { a.cost += cost; a.priced++; }
+    }
+    for (const r of rows) {
+      if (!r.account) continue;
+      add(r.agent, r.account, r, r.agent === 'claude' ? costs.get(r) : apiEquivalent(r));
+      if (r.agent === 'claude' && r.sub) {
+        const a = out['claude:' + r.account];
+        a.tokens += num(r.sub.input) + num(r.sub.output) + num(r.sub.cached) + num(r.sub.cache_write);
+      }
+    }
+    for (const r of getChildUsage()) if (r.account) add('codex', r.account, r, apiEquivalent({ ...r, agent: 'codex' }));
+    return out;
+  }
+  function usageReport(query, root) {
     const now = Date.now(), today = kstDay(now), weekStart = shiftDay(today, -6);
     const { from, to } = usageRange(query, today);
     const blank = () => ({ turns: 0, input: 0, cached: 0, cache_write: 0, output: 0, ms: 0, cost: 0, priced: 0 });
@@ -216,10 +238,10 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
       });
     return { now: new Date(now).toISOString(), range: { from: start, to, today, span }, days: dayList, totals,
       models: [...models.values()].sort((a, b) => (Number(!!a.sub) - Number(!!b.sub)) || (b.turns - a.turns)),
-      limits: getLimitsReport(), recent: recent.slice(-15).reverse(), records: getUsageLog().length };
+      limits: getLimitsReport(root), recent: recent.slice(-15).reverse(), records: getUsageLog().length };
   }
 
-  return { claudeUsage, codexUsage, agyUsage, claudeTokenCost, subTokenCost, claudeEstimate, claudeTurnCosts, apiEquivalent, usageReport };
+  return { claudeUsage, codexUsage, agyUsage, claudeTokenCost, subTokenCost, claudeEstimate, claudeTurnCosts, apiEquivalent, accountUsage, usageReport };
 }
 
 module.exports = { num, kstDay, addCodexCall, createUsage };

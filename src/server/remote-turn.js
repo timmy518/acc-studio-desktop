@@ -95,7 +95,7 @@ function createRemoteTurn({
     if (!streamedText && answer) broadcast('job.text', { jobId: job.id, text: answer });
     if (central) {
       central.remember(job, done);
-      if (job.agent === 'codex' && done.result?.childUsage) captureWorkerUsage(done.result.childUsage);
+      if (job.agent === 'codex' && done.result?.childUsage) captureWorkerUsage(done.result.childUsage, job.account && require('./ai-accounts').identity(job.account));
       const binding = done.central.policy.mode === 'bound';
       for (const raw of done.result?.changedFiles || []) {
         try {
@@ -152,6 +152,7 @@ function createRemoteTurn({
         },
       }, central && { job, details: {
         jobId: job.id, serverId: central.id, sessionId: job.sessionId, cwd: job.cwd, policy: job.studio ? { mode: 'studio' } : central.policy(job.cwd),
+        ...(job.account?.worker && { account: job.account }),
         session: central.native(job), directPrompt: prompt, fork: !!job.fork,
         command: !!job.command, worker: !!job.worker, branch: !!job.branchKey, studio: !!job.studio,
         settings: settingsToolOn(job), context: tcToolOn(job), ultracode: !!job.ultracode,

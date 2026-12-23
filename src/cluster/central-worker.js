@@ -158,7 +158,14 @@ function centralWorker({ api, home, workerId, opts, running, studio }) {
     const listener = { stop() { this.cancelled = true; } };
     const stopFollowing = follow(call, listener);
     const events = stream(task, call);
+    let lease;
     try {
+      const profiles = opts.profiles || require('../server/cli-profiles').createProfiles();
+      const selected = task.central.account;
+      if (selected && (selected.worker !== workerId || selected.agent !== task.requireAgent || selected.id === 'auto'))
+        throw Error('Invalid PC account');
+      const profile = selected || profiles.find(task.requireAgent, 'auto');
+      lease = profiles.use(task.requireAgent, profile.id, profile.generation);
       const check = await prepareCheckout({ task, transfer: part => call('transfer', part), home,
         bindings: opts.bindings, cacheBytes: opts.cacheBytes });
       if (task.central.policy.mode === 'studio') await studio.checkout(task, check.cwd);
@@ -166,11 +173,11 @@ function centralWorker({ api, home, workerId, opts, running, studio }) {
       const closeWatch = require('./worker-changes').watchChanges({ cwd: check.cwd, task, emitLine: events.emitLine });
       let changes;
       const { ok, error, ...result } = await runTurn({
-        task, check, workerId, call, ...events, executor: opts.agentExecutor, register: actions => Object.assign(listener, actions),
+        task, accountEnv: lease.env, check, workerId, call, ...events, executor: opts.agentExecutor, register: actions => Object.assign(listener, actions),
       }).finally(() => { changes = closeWatch(); });
       if (task.central.policy.mode === 'bound') result.changedFiles = changes;
       if (task.requireAgent === 'codex' && result.nativeSession && (!opts.agentExecutor || opts.codexSessions)) {
-        const sessions = opts.codexSessions || path.join(process.env.CODEX_HOME || path.join(require('node:os').homedir(), '.codex'), 'sessions');
+        const sessions = opts.codexSessions || path.join(lease.env.CODEX_HOME || process.env.CODEX_HOME || path.join(require('node:os').homedir(), '.codex'), 'sessions');
         try { result.childUsage = await require('./worker-usage').childMeasurements(sessions, result.nativeSession); }
         catch { /* A temporarily unavailable CLI store must not discard this turn. */ }
       }
@@ -181,7 +188,7 @@ function centralWorker({ api, home, workerId, opts, running, studio }) {
       state.keep = true;
       state.phase = 'report';
       state.outcome = { ok: false, error: e.message, result: { retained: true } };
-    } finally { stopFollowing(); }
+    } finally { lease?.release(); stopFollowing(); }
     events.flush();
     // The CLI has ended. Durably mark that boundary even if the NAS is down.
     save(file, state);

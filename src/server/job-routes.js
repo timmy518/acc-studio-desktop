@@ -169,7 +169,7 @@ function createJobRoutes({
   }
 
   const actions = new Map([
-    ['/api/lead-models', post(async res => json(res, 200, await command.menu()))],
+    ['/api/lead-models', post(async (res, b) => json(res, 200, await command.menu(b?.root ? rootOf(String(b.root)) : '')))],
     ['/api/upload/start', post((res, b) => {
       const result = b && startUpload(b);
       return result ? json(res, 200, result) : json(res, 400, { error: T('파일 크기가 올바르지 않습니다') });
@@ -316,7 +316,7 @@ function createJobRoutes({
       if (typeof model !== 'string' || typeof effort !== 'string') return json(res, 400, { error: T('지휘 모델을 하나만 선택하세요.') });
       try {
         await command.refreshModels(true);
-        job.command = command.plan(b.command, job);
+        job.command = command.plan(b.command, job, b.sessionId ? rootOf(String(b.sessionId)) : '');
       }
       catch (e) { return json(res, 400, { error: e.message }); }
     }

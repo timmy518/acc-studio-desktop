@@ -16,6 +16,8 @@ Since ACC Studio 1.10.0, one Docker container on a NAS can handle requests from 
 
 Use a native file system on a NAS volume for `data`. Never open the SQLite database over a mapped drive or let two containers write to the same directory. Devices open the same conversations and jobs on one server. The server ID is a public identifier for matching addresses. Each address still requires trusted HTTPS and an ACC sign-in.
 
+**Worker sign-ins** · Sign in through [AI accounts](settings.md#ai-accounts) on the worker PC, then choose the PC and account name on the paired coordinator. The worker advertises identifiers and account names. Login files stay on the PC. The named profile must be available on that PC. An account with the same name on another worker cannot take over. The default **Existing CLI login** follows the assigned PC’s CLI settings.
+
 ## Estimating space per project
 
 Open **Tools ▾ → Central NAS · Work settings** or `/cluster`, then select the project and worker. Before saving, click **Estimate space** to see the selected file count, total size, possible extra cache space and free space on the connected PC.

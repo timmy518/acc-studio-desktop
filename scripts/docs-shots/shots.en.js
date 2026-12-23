@@ -240,7 +240,11 @@ module.exports = {
   // ---------------- drawer panels ----------------
   'chat-panel-settings': {
     title: '⚙ Settings panel',
-    desc: '⚙ Settings: Language, per-model defaults, when the window first opens (receiving model, permission, working folder), behaviour (titles, concurrent runs set to “Unlimited”, new-session threshold), forwarding and delegation between models (limits), commit credit (author, "Credit the model as co-author", commit owner), side pane (allow terminal input and driving the browser from other devices), this device ("Notify with a sound and a notification when a turn finishes"). Only "This device" is kept in this browser; the rest is kept on the server. (The window has one theme, so there is nothing to pick for it.)'
+    desc: '⚙ Settings includes Language, AI accounts, per-model defaults, when the window first opens (receiving model, permission, working folder), behaviour (titles, concurrent runs set to “Unlimited”, new-session threshold), forwarding and delegation between models (limits), commit credit (author, "Credit the model as co-author", commit owner), side pane (allow terminal input and driving the browser from other devices), this device ("Notify with a sound and a notification when a turn finishes"). Only "This device" is kept in this browser; the rest is kept on the server. (The window has one theme, so there is nothing to pick for it.)'
+  },
+  'chat-panel-accounts': {
+    title: '⚙ Settings · AI accounts',
+    desc: 'Check CLI sign-ins and remaining limits on the execution PC. Choose default accounts and per-chat overrides. Antigravity uses one login at a time.'
   },
   'chat-panel-settings-lang': {
     title: '⚙ Settings · Language',

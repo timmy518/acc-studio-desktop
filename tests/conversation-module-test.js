@@ -57,6 +57,21 @@ test('head and tail readers obey byte bounds and handle empty files', t => {
   assert.throws(() => readHead(path.join(f.base, 'missing'), 5), /ENOENT/);
 });
 
+test('additional homes only import sessions belonging to this server and the matching profile', t => {
+  const f = fixture(t), owner = uuid(11), home = path.join(f.base, owner);
+  const api = createConversations({ ...f.deps, profileFolders: () => [home] });
+  f.state.sessions.cliOwners = { [uuid(1)]: owner, [uuid(2)]: owner + '/' + uuid(13), [uuid(3)]: uuid(12) };
+  for (const n of [1, 3, 4]) {
+    f.write(path.join(home, 'projects', 'sandbox', uuid(n) + '.jsonl'), [{ cwd: f.cwd }, user('Claude ' + n)]);
+  }
+  for (const n of [2, 5]) {
+    f.write(path.join(home, 'sessions', 'rollout-' + uuid(n) + '.jsonl'), [f.meta(uuid(n)), event('Codex ' + n)]);
+  }
+  assert.deepEqual(api.allSessions(true).map(r => r.session_id).sort(), [uuid(1), uuid(2)]);
+  f.state.sessions.cliOwners = {};
+  assert.deepEqual(api.allSessions(true), []);
+});
+
 test('context stripping keeps only the final request and recognizes both workflow notices', () => {
   assert.equal(stripContext('  literal\nrequest'), '  literal\nrequest');
   for (const line of ULTRA_LINES) {

@@ -78,6 +78,8 @@ The build includes Node.js 24, jj, Dolt and node-pty for Windows. The dedicated 
 
 Desktop 0.3.6 adds [attachments without size or count limits](features.md#27-attachments) in standalone mode. When using an existing or remote server, update the server on its host PC to 1.9.6 or later, then click **⟳ Refresh** in the desktop window. Files are stored on the connected server.
 
+**[AI accounts](settings.md#ai-accounts)** lets you add Claude and Codex logins and choose one for each conversation. Antigravity can switch the shared sign-in on the execution PC. Existing CLI logins still work. Standalone mode uses the bundled server. When connected to an existing server, the server version and execution PC determine which accounts are available. Update that server to 1.11.0 or later for account management.
+
 ### Usage dates and connection status
 
 Open **Tools ▾ → Usage** to see subscription limits, the comparison table and estimated API costs for the past week. Click **Date range ↓** to reach the calendar below, choose both dates and click **Apply**. The connected server calculates the [selected period](features.md#102-usage-panel). Standalone uses server 1.10.0 bundled with Desktop 0.4.0. For an existing local or remote server, update that server on its host PC. Server 1.9.5 also [keeps usage for Codex helper threads](operations.md#usage-retention). Switching servers leaves each history on its own server.

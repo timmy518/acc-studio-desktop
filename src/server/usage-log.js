@@ -62,8 +62,8 @@ function appender(file) {
 
 function* liveChildUsage({ getUsageLog, codexChildren, codexChildTotals }, checked) {
   if (!codexChildren.children.size) return;
-  const owners = new Set();
-  for (const r of getUsageLog()) if (r.agent === 'codex' && r.session_id) owners.add(r.session_id);
+  const owners = new Map();
+  for (const r of getUsageLog()) if (r.agent === 'codex' && r.session_id) owners.set(r.session_id, r.account);
   for (const child of codexChildren.children.values()) {
     // ChildSessions replaces the object on size or modification changes.
     if (checked?.has(child)) continue;
@@ -71,7 +71,7 @@ function* liveChildUsage({ getUsageLog, codexChildren, codexChildTotals }, check
     if (!line || !owners.has(line.ancestor)) continue;
     const t = codexChildTotals(child);
     if (!t) continue;
-    yield { thread: child.id, ts: t.at || child.last_ts, model: t.model || '',
+    yield { thread: child.id, ...(owners.get(line.ancestor) && { account: owners.get(line.ancestor) }), ts: t.at || child.last_ts, model: t.model || '',
       input: t.input, cached: t.cached, cache_write: t.cache_write ?? 0, output: t.output };
     checked?.add(child);
   }
@@ -97,7 +97,7 @@ function createChildUsageLog({ STATE_DIR, getUsageLog, codexChildren, codexChild
     const key = r.thread + '|' + kstDay(r.ts) + '|' + r.model;
     let sum = daily.get(key);
     if (!sum) {
-      sum = { thread: r.thread, ts: r.ts, model: r.model, input: 0, cached: 0, cache_write: 0, output: 0 };
+      sum = { thread: r.thread, ...(r.account && { account: r.account }), ts: r.ts, model: r.model, input: 0, cached: 0, cache_write: 0, output: 0 };
       daily.set(key, sum);
     }
     for (const k of fields) sum[k] += r[k] - (prev?.[k] || 0);
@@ -115,11 +115,11 @@ function createChildUsageLog({ STATE_DIR, getUsageLog, codexChildren, codexChild
     }
     append(pending);
   }
-  function captureWorker(rows) {
+  function captureWorker(rows, account) {
     const pending = [];
     for (const r of Array.isArray(rows) ? rows : []) {
       if (!r || typeof r.model !== 'string' || r.model.length > 160) continue;
-      const row = { thread: r.thread, ts: r.ts, model: r.model || latest.get(r.thread)?.model || '',
+      const row = { thread: r.thread, ...(account && { account }), ts: r.ts, model: r.model || latest.get(r.thread)?.model || '',
         input: r.input, cached: r.cached, cache_write: r.cache_write, output: r.output };
       if (accept(row)) pending.push(row);
     }
@@ -134,7 +134,7 @@ function createUsageLog({ STATE_DIR, USAGE_FILE, CODEX_SESSIONS, readHead, num, 
   const getUsageLog = () => { append(); return usageLog; };
 
   // Codex exec may omit the model. Read the start of the first matching session file.
-  function codexModelOf(sessionId) {
+  function codexModelOf(sessionId, home) {
     if (!sessionId) return '';
     function find(dir, depth) {
       let entries;
@@ -151,7 +151,7 @@ function createUsageLog({ STATE_DIR, USAGE_FILE, CODEX_SESSIONS, readHead, num, 
       }
       return null;
     }
-    const file = find(CODEX_SESSIONS, 0);
+    const file = find(home ? path.join(home, 'sessions') : CODEX_SESSIONS, 0);
     if (!file) return '';
     try {
       const m = readHead(file, 128 * 1024).match(/"model":"([^"]+)"/);
@@ -166,6 +166,7 @@ function createUsageLog({ STATE_DIR, USAGE_FILE, CODEX_SESSIONS, readHead, num, 
     if (job.restored && job.id && usageLog.some(r => r.jobId === job.id)) return;
     const rec = {
       ts: job.finishedAt || new Date().toISOString(), agent: job.agent,
+      ...(job.account && { account: require('./ai-accounts').identity(job.account) }),
       model: u.model || job.model || '', effort: job.effort || '',
       kind: job.kind || (job.debateId ? 'debate' : 'chat'),
       jobId: job.id || null, session_id: job.sessionId || null, root: job.root || null,

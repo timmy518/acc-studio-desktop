@@ -79,7 +79,7 @@ function createClaudeLimits({
 
   // Claude Code reports its subscription windows in rate_limit_event (utilization 0..1, resetsAt in epoch seconds), named as above.
   // null when the event names no window this code knows: it then changes nothing (nor does it make the stored figure look fresh).
-  function normalizeClaudeLimits(info) {
+  function normalizeClaudeLimits(info, account = 'auto') {
     const windows = {};
     for (const [k, w] of Object.entries(info.unifiedWindows || {})) windows[k] = {
       pct: Math.round((Number(w.utilization) || 0) * 1000) / 10,
@@ -91,7 +91,7 @@ function createClaudeLimits({
       resetsAt: epochIso(info.resetsAt),
       status: info.status || ''
     };
-    const named = claudeNamedWindows(windows, limits.claude && limits.claude.windows);
+    const named = claudeNamedWindows(windows, limits[account === 'auto' ? 'claude' : 'claude:' + account]?.windows);
     if (!Object.keys(named).length) return null;
     return {
       at: new Date().toISOString(),

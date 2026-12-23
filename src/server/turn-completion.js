@@ -13,7 +13,7 @@ function prune(map, stamp, keep = 500) {
 }
 
 function createTurnCompletion({
-  central,
+  central, accounts,
   command,
   sessions, skey, stripContext, markBranchSession, toolsHeadVer, linkSession, saveSessions,
   approvalsOf, approvalDecide, versions, AUTO_EXCLUDES, fileJournal, jobRoot,
@@ -183,6 +183,8 @@ function createTurnCompletion({
     job.ok = ok;
     job.error = error || null;
     job.finishedAt = new Date().toISOString();
+    try { accounts?.finish(job, finalText || job.text_out); }
+    catch { ok = job.ok = false; job.error = error = T('계정 대화 기록을 저장하지 못했습니다. 저장 공간과 연결을 확인하세요.'); }
     rememberSession(job, ok);
     for (const a of approvalsOf(job.id)) approvalDecide(a.id, false, false, T('작업이 끝났습니다'));
 
