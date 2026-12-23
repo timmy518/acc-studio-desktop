@@ -89,6 +89,63 @@ test('staging copies selected files, historical usage and the session mapping wi
   assert.deepEqual(await hashes(path.join(root, 'legacy')), before);
 });
 
+test('stage binds named choices, session owners, quotas and usage to the source PC without importing login files', async t => {
+  const { root, file, options, id } = setup(t);
+  const profile = randomUUID(), generation = randomUUID(), worker = 'source-pc';
+  const owner = profile + '/' + generation, target = worker + ':' + profile;
+  const state = path.join(options.handoff, 'state');
+  const put = (name, obj) => fs.writeFileSync(path.join(state, name), JSON.stringify(obj) + '\n');
+  const key = (root, agent) => JSON.stringify([root, agent]);
+  const choices = { [key('', 'claude')]: profile, [key(id, 'codex')]: profile, [key(id, 'claude')]: 'auto' };
+  put('ai-accounts.json', choices);
+  put('webchat-sessions.json', { cliOwners: { [id]: owner, original: 'auto/' + generation } });
+  put('usage-limits.json', { ['codex:' + profile]: { plan: 'mock' }, claude: null });
+  put('usage.jsonl', { agent: 'codex', account: owner, input: 123 });
+  put('usage-codex-children.jsonl', { thread: 'child', account: profile, input: 42 });
+  file('legacy/handoff/state/profiles.json', 'private');
+  const before = await hashes(path.join(root, 'legacy'));
+  const report = await stage({ ...options, worker, preview: true });
+  assert.equal(report.counts.accountChoices, 3);
+  assert.equal((await verify(options.out)).changed, false);
+  const dest = path.join(options.out, 'data/handoff/state');
+  const get = name => JSON.parse(fs.readFileSync(path.join(dest, name), 'utf8'));
+  assert.deepEqual(get('ai-accounts.json'), {
+    [key('', 'claude')]: target, [key(id, 'codex')]: target, [key(id, 'claude')]: 'auto',
+  });
+  assert.deepEqual(get('usage-limits.json'), { ['codex:' + target]: { plan: 'mock' }, claude: null });
+  assert.deepEqual(get('usage.jsonl'), { agent: 'codex', account: target + '/' + generation, input: 123 });
+  assert.deepEqual(get('usage-codex-children.jsonl'), { thread: 'child', account: target, input: 42 });
+  assert.equal(fs.existsSync(path.join(dest, 'profiles.json')), false);
+  const sessions = get('webchat-sessions.json');
+  assert.deepEqual(sessions.cliOwners, { [id]: target + '/' + generation, original: 'auto/' + generation });
+  const advertised = { agent: 'codex', id: profile, generation, alias: 'Work' };
+  const pc = workerId => ({ workerId, agents: ['codex'], profiles: [advertised] });
+  const workers = [pc('wrong-pc')];
+  const accounts = require('../src/server/ai-accounts').createAccounts({
+    central: true, STATE_DIR: dest, sessions, jobRoot: () => id, membersOf: () => [id],
+    cluster: { onlineWorkers: () => workers }, auth: {}, profiles: {},
+  });
+  const resume = () => ({ agent: 'codex', resumeId: id });
+  assert.throws(() => accounts.start(resume()));
+  workers.push(pc(worker));
+  const match = resume();
+  accounts.start(match);
+  assert.equal(match.account.worker, worker);
+  assert.equal(match.resumeId, id);
+  advertised.generation = randomUUID();
+  const switched = resume();
+  accounts.start(switched);
+  assert.equal(switched.resumeId, null);
+  assert.deepEqual(await hashes(path.join(root, 'legacy')), before);
+});
+
+test('invalid choices stop staging instead of silently falling back to an automatic login', async t => {
+  const { options, file } = setup(t);
+  file('legacy/handoff/state/ai-accounts.json', JSON.stringify({ [JSON.stringify(['', 'claude'])]: 'path/to/private' }));
+  await assert.rejects(stage(options), /Invalid AI account selection/);
+  assert.equal(fs.existsSync(path.join(options.out, 'manifest.json')), false);
+});
+
 test('rollback snapshots keep post-cutover changes, refuse a live writer and validate all files and the original key', async t => {
   const { root, file, options } = setup(t);
   const r = await stage(options);

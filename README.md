@@ -18,7 +18,7 @@
 
 **[AI accounts](docs/en/settings.md#ai-accounts)** lets you add Claude and Codex logins and choose one for each conversation. For Antigravity, choose **Save current account** to give a login a name, then **Sign in with another account** to switch. Each execution PC uses one active account at a time. Google sign-in is required when switching.
 
-**[Set up or roll back a central NAS](docs/en/nas-central.md)** · Since 1.10.0, a NAS can hold shared conversations, usage, work history and project originals while registered PCs run the models. LAN HTTPS, Tailscale and the existing reverse proxy can reach one server. Choose files per project and estimate PC space before running. The new installation starts read-only and leaves the existing PC server in place. You can look up completed jobs and answers by job ID after a restart. Windows Desktop 0.4.0 also supports [alternate NAS addresses and emergency standalone mode](docs/en/desktop.md).
+**[Set up or roll back a central NAS](docs/en/nas-central.md)** · Since 1.10.0, a NAS can hold shared conversations, usage, work history and project originals while registered PCs run the models. LAN HTTPS, Tailscale and the existing reverse proxy can reach one server. Choose files per project and estimate PC space before running. The new installation starts read-only and leaves the existing PC server in place. You can look up completed jobs and answers by job ID after a restart. Migration from a PC server retains default and per-chat account choices and usage by account. Sign-in files stay on the execution PC. Windows Desktop 0.4.0 also supports [alternate NAS addresses and emergency standalone mode](docs/en/desktop.md).
 
 ## Contents
 

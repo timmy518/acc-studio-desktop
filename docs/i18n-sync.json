@@ -13,8 +13,8 @@
     },
     "README.md": {
       "ko": "README.ko.md",
-      "enSha256": "20ffc68b0be8ce4f10010a8f8b4d26fa26565053ef14fbcbbddc18c25c7aa1ca",
-      "koSha256": "f5e75dfc004a70c703ac671d66d0ad39ca63c643fddfae0e22bd5f8261e58395"
+      "enSha256": "e70d5334cea195e1a049dfcad1183da3adda9827ab836d4b69392129b162f01b",
+      "koSha256": "aa89d1120537302407a927c87770dd3f1f3ce00b38a3e1725a7732d9af99669d"
     },
     "deploy/NAS-install-guide.md": {
       "ko": "deploy/NAS-install-guide.ko.md",
@@ -103,8 +103,8 @@
     },
     "docs/en/nas-central.md": {
       "ko": "docs/ko/nas-central.md",
-      "enSha256": "76d6fe841e4ae47e3a2bf49d9094b24cf2626b44338cd95205fa6ff54bceb8e3",
-      "koSha256": "c8208c42ac77191624316bd3b593d366579fc3739d8d051cd7e65bf492e6c99b"
+      "enSha256": "4b0ac3a4093bf1fa9c29d808324f785e557923ee4b66e2cc466bfa899a35888c",
+      "koSha256": "97ad41e66540dfb97f89ac12ca887d7a22fcd5c9ecdd4be156d01e0e31369573"
     },
     "docs/en/operations.md": {
       "ko": "docs/ko/operations.md",

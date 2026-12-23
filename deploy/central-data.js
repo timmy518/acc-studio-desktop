@@ -11,6 +11,7 @@ const login = require('../src/auth/login-auth');
 const { FileJournal } = require('../src/versions/file-journal');
 const { CentralStore } = require('../src/cluster/central-store');
 const { ClusterCoordinator } = require('../src/cluster/cluster-coordinator');
+const { agents, isId } = require('../src/server/cli-profiles');
 const { hashFile, inventory, safeFile, relative, selected, freeSpace } = require('../src/cluster/workspace-files');
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
 const mkdir = dir => fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -138,7 +139,38 @@ function profile(worker, source, dest) {
   return { source, folder, target: dest + '/projects/' + folder, worker, binding };
 }
 
-function rewriteSessions(s, mapped) {
+// A PC stores a named profile by UUID. The coordinator addresses the same
+// profile as worker:UUID. A generation suffix belongs to that particular
+// login, so never discard it or replace an unavailable profile with auto.
+function accountOnWorker(value, worker) {
+  if (typeof value === 'string' && isId(value.split('/')[0])) return worker + ':' + value;
+  return value;
+}
+
+function accountSettings(file, label) {
+  let data;
+  try { data = read(file); } catch { /* Do not print a fragment of a private settings file. */ }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error('Invalid ' + label);
+  return data;
+}
+
+function stageChoices(file, dest, worker) {
+  const choices = accountSettings(file, 'AI account selections');
+  const mapped = {};
+  for (const [key, id] of Object.entries(choices)) {
+    let pair;
+    try { pair = JSON.parse(key); } catch { /* Reject unknown keys without echoing their contents. */ }
+    if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== 'string' || pair[0].length > 256 ||
+        !agents.includes(pair[1]) || JSON.stringify(pair) !== key || (id !== 'auto' && !isId(id)))
+      throw Error('Invalid AI account selection');
+    mapped[key] = accountOnWorker(id, worker);
+  }
+  write(dest, mapped);
+  return Object.keys(mapped).length;
+}
+
+function rewriteSessions(s, mapped, worker) {
+  for (const [id, owner] of Object.entries(s.cliOwners || {})) s.cliOwners[id] = accountOnWorker(owner, worker);
   function fields(v) {
     if (!v || typeof v !== 'object') return;
     for (const [k, a] of Object.entries(v)) {
@@ -270,17 +302,19 @@ async function stage(options) {
   const log = path.join(source, 'handoff.jsonl');
   const current = path.join(source, 'state/webchat-sessions.json');
   if (!isFile(log) || !isFile(current)) throw Error('The source must contain handoff.jsonl and state/webchat-sessions.json');
+  const choicesFile = path.join(source, 'state/ai-accounts.json');
+  const monitored = [log, current, choicesFile, path.join(source, 'state/usage.jsonl'), path.join(source, 'state/usage-codex-children.jsonl')];
   const from = new DatabaseSync(original, { readOnly: true });
   from.exec('PRAGMA busy_timeout=10000');
-  const stamp = () => [log, current, path.join(source, 'state/usage.jsonl')].map(p => {
+  const stamp = () => monitored.map(p => {
     const st = fs.statSync(p, { throwIfNoEntry: false });
     return st ? [st.size, st.mtimeMs] : null;
-  }).concat(from.prepare('PRAGMA data_version').get().data_version);
-  const startStamp = stamp();
+  }).concat(from.prepare('PRAGMA data_version').get().data_version, isFile(choicesFile) ? hash(fs.readFileSync(choicesFile)) : null);
   const oldKey = process.env.AGENTCHAT_MASTER_KEY_FILE, oldVault = process.env.AGENTCHAT_VAULT_FILE;
   delete process.env.AGENTCHAT_VAULT_FILE;
   let db;
   try {
+    const startStamp = stamp();
     await backup(from, dbPath, { rate: 1024 });
     db = new DatabaseSync(dbPath);
     db.exec('PRAGMA journal_mode=DELETE;PRAGMA synchronous=FULL');
@@ -317,13 +351,29 @@ async function stage(options) {
     for (const name of ['uploads', 'digests', 'imported']) copyTree(path.join(source, name), path.join(out, name));
     const stateIn = path.join(source, 'state');
     copyTree(path.join(stateIn, 'steps'), path.join(state, 'steps'));
+    if (fs.lstatSync(choicesFile, { throwIfNoEntry: false })) {
+      if (!isFile(choicesFile)) throw Error('Expected a regular AI account selections file');
+      counts.accountChoices = stageChoices(choicesFile, path.join(state, 'ai-accounts.json'), worker);
+    }
     for (const e of entries(stateIn)) {
       if (!e.isFile()) continue;
       const src = path.join(stateIn, e.name), to = path.join(state, e.name);
-      if (/^usage(?:-[\w-]+)?\.jsonl$/.test(e.name)) counts[e.name] = copyLines(src, to, r => { if (r.cwd) r.cwd = mapped(r.cwd); });
-      else if (/^(?:usage-limits|context-windows|claude-models|(?:antigravity|claude|codex)-[\w-]+)\.json$/.test(e.name)) copyFile(src, to);
+      if (/^usage(?:-[\w-]+)?\.jsonl$/.test(e.name)) counts[e.name] = copyLines(src, to, r => {
+        if (r.cwd) r.cwd = mapped(r.cwd);
+        if (r.account) r.account = accountOnWorker(r.account, worker);
+      });
+      else if (e.name === 'usage-limits.json') {
+        const limits = accountSettings(src, 'usage limits');
+        write(to, Object.fromEntries(Object.entries(limits).map(([key, value]) => {
+          const parts = key.split(':');
+          if (parts.length === 2 && agents.includes(parts[0]) && isId(parts[1]))
+            return [parts[0] + ':' + worker + ':' + parts[1], value];
+          return [key, value];
+        })));
+      }
+      else if (/^(?:context-windows|claude-models|(?:antigravity|claude|codex)-[\w-]+)\.json$/.test(e.name)) copyFile(src, to);
     }
-    const sessions = rewriteSessions(read(current), mapped);
+    const sessions = rewriteSessions(read(current), mapped, worker);
     write(path.join(state, 'webchat-sessions.json'), sessions);
     counts.sessionIds = new Set(fs.readFileSync(path.join(out, 'handoff.jsonl'), 'utf8').split(/\r?\n/).filter(Boolean).map(l => JSON.parse(l).session_id).filter(Boolean)).size;
     const cluster = new ClusterCoordinator({ token, role: 'nas-coordinator' });
