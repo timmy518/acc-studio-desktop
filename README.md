@@ -6,7 +6,7 @@
 
 **English** | [한국어](README.ko.md)
 
-**Windows desktop 0.5.3** · Download the single `-Setup.exe` file from a successful [desktop build](https://github.com/timmy518/acc-studio-desktop/actions/workflows/ci.yml?query=branch%3Amain). It installs WebView2 if needed. [Choose a connection](docs/en/desktop.md). **Standalone** starts the bundled server. **Existing local server** continues your web session on this PC. **Remote server** signs in to another computer over HTTPS. Install model CLIs and sign in on the server PC or worker PC that runs the models. When reconnecting, the app verifies your session and restores the open chat and its saved draft. Choose **Quit** in the tray before updating.
+**Windows desktop 0.5.4** · Download the single `-Setup.exe` file from a successful [desktop build](https://github.com/timmy518/acc-studio-desktop/actions/workflows/ci.yml?query=branch%3Amain). It installs WebView2 if needed. [Choose a connection](docs/en/desktop.md). **Standalone** starts the bundled server. **Existing local server** continues your web session on this PC. **Remote server** signs in to another computer over HTTPS. Install model CLIs and sign in on the server PC or worker PC that runs the models. When reconnecting, the app verifies your session and restores the open chat and its saved draft. Choose **Quit** in the tray before updating.
 
 <p align="center">
   <img src="docs/images/en/dark/chat-overview.png" alt="The whole chat window: the accent-coloured top bar, conversation list on the left, conversation in the middle, the two-line composer at the bottom, usage panel on the right" width="100%">
@@ -57,6 +57,7 @@ A single Node server starts the CLIs installed on this PC (`claude`, `codex`, `a
 - **Automatic backups and access from other devices.** Without any setup it backs up to a folder on this PC, and you can add a NAS or external disk as an **Extra location**. Other devices log in with a password. If you are already signed in, opening `/login` takes you back to the chat. There is also a cluster mode that attaches other PCs as workers. → [Automatic backup and restore](docs/en/backup.md), [Login, remote access, secret vault](docs/en/security.md), [Multi-device cluster](docs/en/cluster.md)
 - **Follow the update banner.** Choose **Apply live** on the server PC for compatible changes. Running turns and approval cards stay active. If the banner calls for a restart, finish work first and choose **Restart server**. Once applied, choose **⟳ Refresh** in each window to keep your draft. Web and Desktop windows connected to the same server use the same rates. [Scope and verification](docs/en/operations.md#apply-live)
 - **Run conversations in parallel.** Choose 1–4 or **Unlimited** under **Settings → Concurrent runs** (default 3 per model). At capacity the window explains the wait and links to settings. It offers **Interrupt and run now** only for the same model in the same conversation or session. → [Concurrency settings](docs/en/settings.md)
+- **Run different agents together in one NAS chat.** While GPT works, you can start Antigravity or Claude in that chat from the same PC or another device if the worker has a free slot. [Sharing a PC folder](docs/en/nas-central.md)
 
 ## The author's setup
 

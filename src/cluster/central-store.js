@@ -122,7 +122,7 @@ class CentralStore {
     return true;
   }
 
-  busyBinding(job, running) {
+  busyBinding(job, running, sameConversation) {
     const p = this.policy(job.cwd);
     // Only this mode shares a mutable folder. Copies have independent
     // checkouts and compare their base hashes at publication instead.
@@ -133,6 +133,10 @@ class CentralStore {
       if (other.mode !== 'bound' || p.worker !== other.worker) continue;
       const overlaps = this.cluster.workers?.get(p.worker)?.overlapping;
       if (p.binding !== other.binding && !overlaps?.some(pair => pair.includes(p.binding) && pair.includes(other.binding))) continue;
+      // A shared chat can use multiple agents on the same binding, including
+      // a relay whose sender is waiting for the other agent's answer. Keep
+      // checking for unrelated writers and overlapping parent/child folders.
+      if (job.agent !== r.agent && job.cwd === r.cwd && p.binding === other.binding && sameConversation(job, r)) continue;
       if (job.worker?.leadJobId === r.id || job.delegateFrom === r.id || job.branchOf === r.id) continue;
       return true;
     }

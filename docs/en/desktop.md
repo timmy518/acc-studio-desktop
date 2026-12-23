@@ -88,7 +88,7 @@ The desktop app now recognizes local server versions with build metadata such as
 
 ### Use the Chrome extension
 
-Desktop 0.5.3 includes server 1.11.3 and **ACC Studio for Chrome 1.1.0**. Load `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension` for an installed copy or the `chrome-extension` folder beside `ACC Studio.exe` for a ZIP. Reload the extension at `chrome://extensions` after updating. Update any existing server you use as well. Enable **Allow driving the browser from other devices** on the server PC to generate a code from a remote Desktop window. Choose the tab and Safe permissions in Chrome on the server PC. [Connection steps](side-pane.md#connect-a-chrome-tab) For a NAS, select a [worker with Chrome pairing enabled](nas-central.md).
+Desktop 0.5.4 includes server 1.11.4 and **ACC Studio for Chrome 1.1.0**. Load `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension` for an installed copy or the `chrome-extension` folder beside `ACC Studio.exe` for a ZIP. Reload the extension at `chrome://extensions` after updating. Update any existing server you use as well. Enable **Allow driving the browser from other devices** on the server PC to generate a code from a remote Desktop window. Choose the tab and Safe permissions in Chrome on the server PC. [Connection steps](side-pane.md#connect-a-chrome-tab) For a NAS, select a [worker with Chrome pairing enabled](nas-central.md).
 
 Install the CLIs you want on the **server PC** and sign in using your subscriptions. Choose **＋ New conversation**, select a model and send your first message. See [setup](../../README.md) and [lead mode](lead-mode.md).
 

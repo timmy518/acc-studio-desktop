@@ -28,7 +28,7 @@ function createJobQueue({
     // exits. In that case stopping that turn would buy no capacity.
     if (limit !== 'unlimited' && active.size - same >= limit) return 'limit';
     if (same) return 'lane';
-    if (central?.busyBinding(job, running)) return 'project';
+    if (central?.busyBinding(job, running, sameConversation)) return 'project';
     if (central && !central.available(job)) return 'worker';
     return null;
   }

@@ -88,7 +88,7 @@ Node.js 24, jj, Dolt와 Windows용 node-pty를 포함합니다. 전용 서버는
 
 ### Chrome 확장 사용
 
-데스크톱 0.5.3에는 서버 1.11.3와 **ACC Studio for Chrome 1.1.0**이 포함됩니다. 설치형은 `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension`, ZIP판은 `ACC Studio.exe` 옆의 `chrome-extension` 폴더를 사용합니다. 업데이트 후 `chrome://extensions`에서 확장을 새로고침하세요. 기존 서버에 연결한다면 그 서버도 업데이트하세요. 서버 PC에서 **다른 기기에서 브라우저 조작 허용**을 켜면 원격 데스크톱 창에서도 코드를 받을 수 있습니다. 탭 선택과 안전 모드의 허용 범위 설정은 서버 PC의 Chrome에서 합니다. [연결 단계](side-pane.md#chrome-탭-연결) NAS 연결 시 [Chrome을 허용한 워커 PC](nas-central.md)를 선택하세요.
+데스크톱 0.5.4에는 서버 1.11.4와 **ACC Studio for Chrome 1.1.0**이 포함됩니다. 설치형은 `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension`, ZIP판은 `ACC Studio.exe` 옆의 `chrome-extension` 폴더를 사용합니다. 업데이트 후 `chrome://extensions`에서 확장을 새로고침하세요. 기존 서버에 연결한다면 그 서버도 업데이트하세요. 서버 PC에서 **다른 기기에서 브라우저 조작 허용**을 켜면 원격 데스크톱 창에서도 코드를 받을 수 있습니다. 탭 선택과 안전 모드의 허용 범위 설정은 서버 PC의 Chrome에서 합니다. [연결 단계](side-pane.md#chrome-탭-연결) NAS 연결 시 [Chrome을 허용한 워커 PC](nas-central.md)를 선택하세요.
 
 이용할 모델의 CLI는 **서버 PC**에 설치하고 구독 계정으로 로그인하세요. 「＋ 새 대화」를 누르고 모델을 고른 다음 첫 메시지를 보내세요. [설치 안내](../../README.ko.md)와 [지휘 모드](lead-mode.md)를 참고하세요.
 

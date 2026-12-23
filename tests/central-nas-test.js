@@ -430,7 +430,80 @@ test('a worker retains the unconfirmed stream tail, resends only missing records
   assert.equal(last, 3);
 });
 
-test('PC-bound projects serialize writes across models, protect the original folder and block unconnected projects', async t => {
+test('one PC runs different agents together in a shared chat and keeps follow-ups in order', async t => {
+  const h = await setup(t);
+  const local = path.join(h.tmp, 'shared-pc');
+  fs.mkdirSync(local);
+  await h.api('cluster/project', { cwd: h.cwd, mode: 'bound', worker: 'pc', binding: 'source' });
+  const running = new Set(), release = Promise.withResolvers();
+  let hold = false;
+  await h.worker('pc', async ({ agent, cwd }) => {
+    assert.equal(cwd, fs.realpathSync(local));
+    if (hold) {
+      assert(!running.has(agent));
+      running.add(agent);
+      try { await release.promise; } finally { running.delete(agent); }
+    }
+    fs.appendFileSync(path.join(cwd, agent + '.txt'), 'ok\n');
+    return { answer: agent };
+  }, { bindings: { source: local }, maxJobs: 2 });
+  const first = await h.done((await h.send('open chat')).jobId);
+  assert.ok(first.root);
+  const chat = { sessionId: first.root, resume: true, mode: 'bypass' };
+  hold = true;
+  let a, b, next, other;
+  try {
+    a = await h.send('GPT on the desktop', chat);
+    await until(() => running.has('codex'), 'Codex started');
+    b = await h.send('AGY on another device', { ...chat, agent: 'antigravity' });
+    assert.notEqual(b.status, 'queued', b.reason);
+    await until(() => running.has('antigravity'), 'Antigravity started alongside Codex');
+    assert.equal(running.size, 2);
+    next = await h.send('same model', chat);
+    assert.equal(next.reason, 'lane');
+    other = await h.send('independent chat', { agent: 'claude' });
+    assert.equal(other.reason, 'project');
+  } finally { hold = false; release.resolve(); }
+  for (const j of [a, b, next]) {
+    const result = await h.done(j.jobId);
+    assert.ok(result.ok, result.error);
+    assert.equal(result.root, first.root);
+  }
+  assert.ok((await h.done(other.jobId)).ok);
+  assert.equal(fs.readFileSync(path.join(local, 'codex.txt'), 'utf8'), 'ok\nok\nok\n');
+  assert.equal(fs.readFileSync(path.join(local, 'antigravity.txt'), 'utf8'), 'ok\n');
+});
+
+test('a PC-bound agent can wait for a relayed instruction to another agent in its own chat', async t => {
+  const h = await setup(t);
+  const local = path.join(h.tmp, 'relay-pc');
+  fs.mkdirSync(local);
+  await h.api('cluster/project', { cwd: h.cwd, mode: 'bound', worker: 'pc', binding: 'src' });
+  let root, forwarded;
+  await h.worker('pc', async ({ agent, port, job }) => {
+    if (agent === 'antigravity') {
+      const response = await fetch('http://127.0.0.1:' + port + '/api/agent/send', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Agent-Chat': '1', 'X-Agent-Key': job.key },
+        body: JSON.stringify({ conversation: root, agent: 'codex', as_user_instruction: true, message: 'answer while I wait' })
+      });
+      forwarded = await response.json();
+      assert.ok(forwarded.ok, forwarded.error);
+      assert.equal(forwarded.queued, false);
+      const reply = await h.done(forwarded.jobId);
+      assert.ok(reply.ok, reply.error);
+      assert.equal(reply.root, root);
+    }
+    return { answer: agent };
+  }, { bindings: { src: local }, maxJobs: 2 });
+  root = (await h.done((await h.send('open')).jobId)).root;
+  const ask = await h.send('ask GPT', { agent: 'antigravity', sessionId: root, resume: true });
+  const result = await h.done(ask.jobId);
+  assert.ok(result.ok, result.error);
+  assert.ok(forwarded?.jobId);
+  assert.equal(result.root, root);
+});
+
+test('separate chats serialize writes to a PC-bound folder and block unconnected projects', async t => {
   const h = await setup(t);
   await h.api('cluster/project', { cwd: h.cwd, mode: 'hold' });
   await assert.rejects(h.send('hold this'), { status: 409 });

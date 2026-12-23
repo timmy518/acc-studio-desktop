@@ -13,8 +13,8 @@
     },
     "README.md": {
       "ko": "README.ko.md",
-      "enSha256": "28f090e77ae6209eaa30a31780ac7aa119a4ebd9ba19bacc7e5e5fec05e86322",
-      "koSha256": "c2fcacd22606c8042ad6aefcc8ab05977842a6b5a04311d6f7c5bf7044c1a4f6"
+      "enSha256": "558d32266997b3e5b1eab6b309ba3fe78fe9e03cc1bbf1c56f52cc5628bfb82b",
+      "koSha256": "98ce2465be7c3ae706e044d59f01d4a91747a2bbe37026eb63f2760303dbcc72"
     },
     "deploy/NAS-install-guide.md": {
       "ko": "deploy/NAS-install-guide.ko.md",
@@ -63,8 +63,8 @@
     },
     "docs/en/desktop.md": {
       "ko": "docs/ko/desktop.md",
-      "enSha256": "74ceea18196ec940f9da490664e45586c0d93401d4ee2ee60883ace648d22d35",
-      "koSha256": "b655b2f5cf7a851702ca36f732424761bb266f2b3938057ab1525da4c1590212"
+      "enSha256": "9cbfb552284f2589fd0400a4d7af0e2c70a15ce90f560c125dfd133a836e425c",
+      "koSha256": "472e935af8eb6058b6fc650d31f3f4344388bc188887e0a8868c669a966f983d"
     },
     "docs/en/environment.md": {
       "ko": "docs/ko/environment.md",
@@ -103,8 +103,8 @@
     },
     "docs/en/nas-central.md": {
       "ko": "docs/ko/nas-central.md",
-      "enSha256": "3c64336a1dd520e388900d151c9231477d9f0c41b47772741ad31fda21854ce7",
-      "koSha256": "6589d0e7397e6281e065e6dbdd136bfcba0e560cd299bfae3bff5b08d9b62648"
+      "enSha256": "5e4e57ab06e76ea2c080a7d0a2dcd1486c7f00964a9cc43afc62fe1146c451c7",
+      "koSha256": "f1773beac2e1ddbb8c542521cd61a0cd4a6b330a1de7f522904009c8a0599a93"
     },
     "docs/en/operations.md": {
       "ko": "docs/ko/operations.md",
@@ -143,8 +143,8 @@
     },
     "docs/en/settings.md": {
       "ko": "docs/ko/settings.md",
-      "enSha256": "11ab3ccc06c27a3cbafdbf8a1e47e6584a358911a84517a102dd6af6e5a9e118",
-      "koSha256": "defa13f2ae4605b91b0eb3f9523500dfb35e060c1ae6c2ec815bf7a46a63d273"
+      "enSha256": "46e47881155a4278abce3fa43bb7f80ecf629883e7ecedcf04d53f57205f78c6",
+      "koSha256": "8f5e74c8d1f822adf6720fc909f19459b5d2243569854e6093773599d3102b63"
     },
     "docs/en/side-pane.md": {
       "ko": "docs/ko/side-pane.md",
