@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const net = require('node:net');
+const http = require('node:http');
 const { once } = require('node:events');
 const { execFileSync, spawn } = require('node:child_process');
 const { setTimeout: wait } = require('node:timers/promises');
@@ -14,6 +14,25 @@ const root = path.join(__dirname, '..');
 const vault = require('../src/auth/secret-vault');
 const { loadOrSaveConfig } = require('../bin/worker');
 const { createWorker } = require('../src/cluster/worker-agent');
+
+// A custom OS ephemeral range can include ports that fetch refuses. Exercise
+// only our own probe and retry that specific failure before starting the NAS.
+async function httpPort() {
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const probe = http.createServer((_, res) => res.writeHead(204, { Connection: 'close' }).end());
+    probe.listen(0, '127.0.0.1');
+    await once(probe, 'listening');
+    const port = probe.address().port;
+    try {
+      const result = await fetch('http://127.0.0.1:' + port, { signal: AbortSignal.timeout(3000) });
+      assert.equal(result.status, 204);
+      return port;
+    } catch (e) {
+      if (e.cause?.message !== 'bad port') throw e;
+    } finally { await new Promise(resolve => probe.close(resolve)); }
+  }
+  throw Error('No HTTP test port available');
+}
 
 test('1. NAS vault-cli + start-worker store cluster & login tokens encrypted only (zero plaintext on disk)', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nas-vault-'));
@@ -66,8 +85,7 @@ test('2. NAS coordinator with NO local CLIs auto-offloads chat turns to online P
   fs.writeFileSync(path.join(projDir, 'hello.js'), 'exports.x = 1;\n');
   fs.writeFileSync(path.join(projDir, 'work-context.json'), JSON.stringify({ project_id: 'nas-demo-proj' }));
 
-  const probe = net.createServer(); probe.listen(0, '127.0.0.1'); await once(probe, 'listening');
-  const port = probe.address().port; await new Promise(r => probe.close(r));
+  const port = await httpPort();
   const base = 'http://127.0.0.1:' + port;
 
   const env = {
@@ -276,8 +294,7 @@ test('3. NAS scrypt one-way login auth: zero plaintext, hot-reload set-password,
   process.env.AGENTCHAT_MASTER_KEY_FILE = keyFile;
   vault.setSecret(stateDir, 'live_view.token', legacyPw);
 
-  const probe = net.createServer(); probe.listen(0, '127.0.0.1'); await once(probe, 'listening');
-  const port = probe.address().port; await new Promise(r => probe.close(r));
+  const port = await httpPort();
   const base = 'http://127.0.0.1:' + port;
 
   const env = {
@@ -402,7 +419,6 @@ test('3. NAS scrypt one-way login auth: zero plaintext, hot-reload set-password,
 });
 
 test('4. PC worker auto-reconnects after NAS restart (unlimited maxJobs=0) and falls back to local encrypted vault if NAS SMB is offline', async () => {
-  const http = require('node:http');
   const { ClusterCoordinator } = require('../src/cluster/cluster-coordinator');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nas-reconn-'));
   const nasState = path.join(tmp, 'nas-state');
@@ -412,8 +428,7 @@ test('4. PC worker auto-reconnects after NAS restart (unlimited maxJobs=0) and f
   const prevHome = process.env.AGENTCHAT_WORKER_HOME;
   process.env.AGENTCHAT_WORKER_HOME = workerHome;
 
-  const probe = net.createServer(); probe.listen(0, '127.0.0.1'); await once(probe, 'listening');
-  const port = probe.address().port; await new Promise(r => probe.close(r));
+  const port = await httpPort();
   const base = 'http://127.0.0.1:' + port;
 
   const makeMockNas = (token) => {
@@ -513,8 +528,7 @@ test('5. Remote browser approval cards work end-to-end for Claude, Codex, and An
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nas-appr-'));
   const dataRoot = path.join(tmp, 'nas-data');
   const keyFile = path.join(tmp, 'agentchat-secrets', 'master.key');
-  const probe = net.createServer(); probe.listen(0, '127.0.0.1'); await once(probe, 'listening');
-  const port = probe.address().port; await new Promise(r => probe.close(r));
+  const port = await httpPort();
   const base = 'http://127.0.0.1:' + port;
 
   const env = {

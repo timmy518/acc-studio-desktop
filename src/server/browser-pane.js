@@ -554,7 +554,7 @@ function createBrowserPane(o) {
     });
   }
   function list(req, stats) {
-    return { chrome: available && o.isLocal(req), available, name: found ? found.name : '', control: available && canControl(req), remote: !!o.allowRemote(), max: MAX_TABS, tabs: [...tabs.values()].map(t => view(t, stats)) };
+    return { chrome: available && canControl(req), available, name: found ? found.name : '', control: available && canControl(req), remote: !!o.allowRemote(), max: MAX_TABS, tabs: [...tabs.values()].map(t => view(t, stats)) };
   }
   async function handle(req, res, url) {
     if (url.pathname !== '/api/browser' && !url.pathname.startsWith('/api/browser/')) return false;
@@ -580,8 +580,9 @@ function createBrowserPane(o) {
     if (!b) { json(res, 400, { ok: false, error: 'bad json' }); return true; }
     try {
       const extension = op.startsWith('chrome-');
-      if (extension && !o.isLocal(req)) { json(res, 403, { ok: false, error: T('이 PC의 창에서만 할 수 있습니다') }); return true; }
-      const r = extension ? await chrome.route(op, b) : await route(op, b);
+      // The local owner can revoke access while a request body is arriving.
+      if (!canControl(req)) { json(res, 403, { ok: false, code: 'view-only', error: T('이 PC의 창에서만 할 수 있습니다') }); return true; }
+      const r = extension ? await chrome.route(op, b, !o.isLocal(req)) : await route(op, b);
       json(res, r.status || (r.ok === false ? 400 : 200), r);
     } catch (e) { json(res, 500, { ok: false, error: e.message }); }
     return true;
@@ -753,7 +754,10 @@ function createBrowserPane(o) {
     handle,
     tool,
     meta: req => ({ available, name: found ? found.name : '', control: available && canControl(req), remote: !!o.allowRemote() }),
-    settingChanged: () => broadcast('browser.tabs', { tabs: [...tabs.values()].map(t => view(t)) }),
+    settingChanged() {
+      if (!o.allowRemote()) chrome.closeRemote();
+      broadcast('browser.tabs', { tabs: [...tabs.values()].map(t => view(t)) });
+    },
     running: () => !!proc,
     close() { // the server is ending: the pipe would end the browser anyway; this makes it at once
       chrome.close();

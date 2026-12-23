@@ -367,7 +367,10 @@ module.exports = {
     title: 'Chrome extension · pairing', desc: 'The selected site and the pairing code field.', how: 'Real extension window with a sample site'
   },
   'chrome-review': {
-    title: 'Chrome extension · review', desc: 'Check the conversation and request, then allow once or deny.', how: 'Real extension window with a simulated request'
+    title: 'Chrome extension · review', desc: 'In Safe, deny or allow once, for this turn, for this site or for all connected sites.', how: 'Real extension window with a simulated request'
+  },
+  'chrome-permissions': {
+    title: 'Chrome extension · saved permissions', desc: 'Revoke access for the connected site or clear saved permissions.', how: 'Real extension window with a sample site'
   },
   'side-pane-chrome-menu': {
     title: 'Side pane · new tab menu',

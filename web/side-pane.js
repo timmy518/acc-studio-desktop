@@ -208,6 +208,7 @@
     opts = opts || {};
     const kind = kinds.get(type);
     if (!kind) throw Error('SidePane.open: unknown tab kind ' + type);
+    if (kind.enabled && !kind.enabled()) return null;
     if (!build()) return null;
     ensureView();
     args = args || {};
@@ -477,9 +478,10 @@
       for (const f of files.slice(0, 40)) { const b = button('mi', null, f.path); const tx = el('span', 'tx', baseName(f.path)); tx.append(el('small', null, dirName(f.path))); b.append(tx); b.onclick = () => openDiscussed(f, conv); frag.append(b); }
       wait.replaceWith(frag);
     }).catch(() => { wait.textContent = T('목록을 불러오지 못했습니다.'); });
-    const news = [...kinds.values()].filter(k => k.newTab);
+    const enabled = k => !k?.enabled || k.enabled();
+    const news = [...kinds.values()].filter(k => k.newTab && enabled(k));
     if (news.length) { menu.append(el('div', 'sep'), el('div', 'mh', T('새 탭'))); for (const k of news) item(k.newTab.label, k.newTab.hint || '', () => open(k.type, k.newTab.args ? k.newTab.args() : {})); }
-    const mine = closed.filter(c => c.conv === conv); // the menu speaks for the tabs on screen: this conversation's
+    const mine = closed.filter(c => c.conv === conv && enabled(kinds.get(c.type))); // the menu speaks for the tabs on screen: this conversation's
     if (mine.length) { menu.append(el('div', 'sep'), el('div', 'mh', T('닫은 탭 다시 열기'))); for (const c of mine.slice(0, 5)) item(c.title || c.type, '', () => reopenClosed(c)); }
     if (tabs.some(inView)) { menu.append(el('div', 'sep')); item(T('탭 모두 닫기'), '', () => { for (const t of tabs.filter(inView)) closeTab(t); }); }
   }
@@ -772,6 +774,10 @@
   }
   const SidePane = window.SidePane = {
     register, open, show, hide, find, parseRef, isLocal, persist, settingsHead, waiting,
+    refreshMenu() {
+      const menu = document.getElementById('sidePaneMenu');
+      if (menu?.offsetWidth) fillMenu(menu);
+    },
     toggle() { if (isShown()) hide(); else show(); },
     isShown,
     tabs: () => tabs.map(t => t.api),

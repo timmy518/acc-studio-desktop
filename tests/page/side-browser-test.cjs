@@ -46,8 +46,10 @@ window.fetch=async(url,opts)=>{
  if(url==='/api/sessions')data={sessions:testConvs};
  else if(url==='/api/meta')data={folders:[],defaultCwd:'C:/work',settings:testSettings,sessions:{},local:${local},agy:true,models:{claude:[{slug:'',name:'기본'}],claudeEfforts:[],codex:[],codexLevels:[],antigravity:[]},browser:{available:${avail},name:'Chrome',control:${local},remote:false}};
  else if(url.startsWith('/api/entries'))data={entries:testEntries};
- else if(url.startsWith('/api/browser/tabs'))data={available:${avail},name:'Chrome',control:${local},remote:!!(testSettings.sidePane&&testSettings.sidePane.remoteBrowser),max:6,tabs:fakeTabs};
+ else if(url.startsWith('/api/browser/tabs'))data={available:${avail},name:'Chrome',chrome:${local}||!!testSettings.sidePane?.remoteBrowser,control:${local}||!!testSettings.sidePane?.remoteBrowser,remote:!!(testSettings.sidePane&&testSettings.sidePane.remoteBrowser),max:6,tabs:fakeTabs};
  else if(url==='/api/browser/open'){if(!${local}){status=403;data={ok:false,code:'view-only',error:'보기 전용'}}else{const t={id:'b'+(fakeTabs.length+1),url:'https://example.com/',title:'',loading:true,canBack:false,canForward:false,w:800,h:600,req:body.req||'',conv:body.conv||'',sleeping:false};fakeTabs.push(t);data={ok:true,url:t.url,tab:t}}}
+ else if(url==='/api/browser/chrome-pair')data={ok:true,id:'test',code:'fake-code',state:'waiting'};
+ else if(url==='/api/browser/chrome-status')data={ok:true,state:'idle'};
  else if(url==='/api/browser/close'){window.fakeTabs=fakeTabs.filter(t=>t.id!==body.tab);data={ok:true}}
  else if(url.startsWith('/api/browser/'))data={ok:true};
  else if(url==='/api/setting'){if(body.sidePane)testSettings.sidePane=body.sidePane;data={ok:true,settings:testSettings}}
@@ -103,8 +105,27 @@ try{
  }
  if(MODE==='ro')check('another device cannot change the switch',box.disabled&&/이 PC에서 연 창에서만|Only a window opened on this PC/.test(box.title),box.title);
  document.getElementById('settingsClose').click();
- // a new tab from the pane's menu
+ // Remote pairing follows server state even in an already open menu.
  SidePane.show();await tick();
+ const chromeItem=()=>[...document.querySelectorAll('#sidePaneMenu .mi')].find(b=>b.textContent.startsWith(ko?'Chrome 탭 연결':'Connect a Chrome tab'));
+ if(MODE==='ro'){
+   document.getElementById('sidePaneMenuBtn').click();await tick(80);
+   check('no remote Chrome entry before local opt-in',!chromeItem());
+   testSettings.sidePane={remoteBrowser:true};await SideBrowser.refresh();await tick();
+   check('a live opt-in adds the Chrome menu item',!!chromeItem());
+   chromeItem().click();await tick();
+   const create=document.querySelector('.sb-chrome-actions .sb-go');
+   check('the remote Chrome tab has no PC-only warning',!!create&&activeTab().querySelector('.sp-lo').hidden);
+   create.click();await tick();
+   const field=document.querySelector('.sb-chrome input');
+   check('remote window can generate a code',field.value==='fake-code');
+   testSettings.sidePane={remoteBrowser:false};await SideBrowser.refresh();await tick();
+   check('revocation removes the code and panel',!field.value&&!field.isConnected&&!SidePane.open('chrome',{}));
+   document.getElementById('sidePaneMenuBtn').click();await tick(80);
+   check('no Chrome tab appears in new or recently closed entries after revocation',!chromeItem());
+   document.getElementById('sidePaneMenuBtn').click();await tick(80);
+ }
+ // a new tab from the pane's menu
  document.getElementById('sidePaneMenuBtn').click();await tick(80);
  const item=[...document.querySelectorAll('#sidePaneMenu .mi')].find(b=>b.textContent.startsWith(ko?'새 브라우저 탭':'New browser tab'));
  check('the pane\\'s menu offers a new browser tab',!!item,[...document.querySelectorAll('#sidePaneMenu .mi')].map(b=>b.textContent));

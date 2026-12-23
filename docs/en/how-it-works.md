@@ -439,7 +439,7 @@ The default locations in the table below are for starting with `npm start` (`bin
 | Backup settings | `<state folder>/backup-settings.json` | Server |
 | Context window per model (what context usage divides by) | `<state folder>/context-windows.json` | Server |
 | The side pane browser's own profile (sign-ins, cookies) | `<state folder>/browser-profile-chrome` | The Chrome or Chromium the server starts |
-| Paired Chrome tab | The connection lives in server memory and the extension window. Approved page content may appear in the work record | Server and Chrome extension |
+| Paired Chrome tab | The connection and turn grants are temporary. The extension page keeps site and global grants in local storage. Shared text may appear in the work record | Server and Chrome extension |
 | Screenshots taken by the models' `browser` tool | `acc-studio-browser\` in the temp folder (deleted after an hour) | Server |
 | Side pane terminal output | Server memory only (the last 256K characters per terminal, up to 30 finished ones). Gone after a server restart | Server |
 | Other state | `snapshots.json`, `claude-models.json`, `worker-models-cache.json`, `merge-log.jsonl`, `records-migration-report.md` | Server |
@@ -489,7 +489,7 @@ API groups (not a complete list).
 | Settings | `/api/setting`, `/api/instructions`, `/api/projects`, `/api/project-folder` | Settings, fixed instructions, project registry |
 | Side pane terminal | `GET /api/terms[?conv=]`, `GET /api/term?id=`, `POST /api/term/open`, `input`, `resize`, `kill`, `done`, `close` | The terminal list and feature state, the kept output, opening, typing, resizing, ending, **Input done**, closing. POST only from a window on this PC (or a device ⚙ allows) |
 | Side pane browser | `GET /api/browser/tabs`, `GET /api/browser/stream?tab=`, `frame?tab=`, `POST /api/browser/open`, `nav`, `input`, `resize`, `close`, `dialog`, `continue`, `copy` | Tab list, the picture (JPEG stream or one frame), opening an address, back, forward and reload, clicks and keys, size, closing, answering the page's questions, **Continue**, copying the selected text. POST only from a window on this PC (or a device ⚙ allows) |
-| [Connect a Chrome tab](side-pane.md#connect-a-chrome-tab) | `POST /api/browser/chrome-pair`, `chrome-status`, `chrome-close` | Only windows on the server computer can pair, check or disconnect a tab for a conversation. Only the first response includes a code. The extension window uses it to connect to `/tab` on a temporary loopback port |
+| [Connect a Chrome tab](side-pane.md#connect-a-chrome-tab) | `POST /api/browser/chrome-pair`, `chrome-status`, `chrome-close` | Local windows and signed-in windows with remote browser control can manage pairing. Only the issuing response contains the code. The extension connects to `/tab` on a temporary loopback port and uses the turn permissions sent by the server |
 | Models only | `/api/agent/*` | Window tools called by the MCP servers (the side pane's `terminal` and `browser` included) |
 | Work record | `/api/work-versions/*` | Work record, project registration, backup, auto-push status, vault status |
 | Cluster | `/api/cluster/status`, `/api/cluster/dispatch`, `/api/cluster/fanout`, `/api/cluster/dispatch-agent`, and for workers `register`, `heartbeat`, `poll`, `stream`, `approval`, `complete`, `unregister` | [cluster.md](cluster.md) |
@@ -687,7 +687,7 @@ flowchart TB
 - `src/server/file-view.js` — `createFileView`, `secretName`, `decodeText`
 - `src/server/terminals.js` — `createTerminals`, `pickProvider`, `shellEnv`
 - `src/server/browser-pane.js` — `createBrowserPane`, `findBrowser`, `checkUrl`
-- `src/server/chrome-tab.js`, `chrome-extension/` — Chrome pairing and per-request approval for each conversation
+- `src/server/chrome-tab.js`, `chrome-extension/` — pairing per conversation, turn permissions and revoking saved grants
 
 ### Related files
 

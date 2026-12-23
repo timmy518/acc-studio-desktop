@@ -23,7 +23,7 @@ function createChromeTabs({ ttl = 300000, lifetime = 3600000, max = 6, conversat
   function status(root) {
     const e = entries.get(root);
     if (!e) return { state: 'idle' };
-    return { state: e.origin ? 'connected' : 'waiting', id: e.id, origin: e.origin, expires: e.expires, pending: !!e.task };
+    return { state: e.origin ? 'connected' : 'waiting', id: e.id, origin: e.origin, expires: e.expires, pending: !!e.task, managed: !!e.managed };
   }
   function disconnect(e) {
     if (!e || entries.get(e.root) !== e) return;
@@ -53,10 +53,10 @@ function createChromeTabs({ ttl = 300000, lifetime = 3600000, max = 6, conversat
     task.done({ ok: true, origin: e.origin, text: msg.text, truncated: msg.truncated === true, controls });
   }
 
-  async function invite(root, title) {
+  async function invite(root, title, remote) {
     if (entries.has(root) || entries.size >= max) throw Error(T('기존 Chrome 연결을 먼저 끊어 주세요.'));
     const { WebSocketServer } = require('ws');
-    const e = { root, id: crypto.randomUUID(), origin: '', expires: Date.now() + ttl, refs: new Map() };
+    const e = { root, remote, turns: new WeakMap(), id: crypto.randomUUID(), origin: '', expires: Date.now() + ttl, refs: new Map() };
     let token = crypto.randomBytes(32).toString('base64url');
     const server = e.server = new WebSocketServer({
       host: '127.0.0.1', port: 0, path: '/tab', perMessageDeflate: false, maxPayload: 192 * 1024,
@@ -82,6 +82,8 @@ function createChromeTabs({ ttl = 300000, lifetime = 3600000, max = 6, conversat
           token = null;
           e.socket = ws;
           e.origin = msg.origin;
+          // Both sides must opt in. A 1.0 extension still shows its own review.
+          e.managed = msg.permissions === 'acc-v1';
           clearTimeout(hello);
           clearTimeout(e.timeout);
           e.expires = Date.now() + lifetime;
@@ -93,7 +95,7 @@ function createChromeTabs({ ttl = 300000, lifetime = 3600000, max = 6, conversat
             alive = false;
             ws.ping();
           }, 20000);
-          ws.send(JSON.stringify({ type: 'paired', title: String(title).slice(0, 100), expires: e.expires }));
+          ws.send(JSON.stringify({ type: 'paired', title: String(title).slice(0, 100), expires: e.expires, permissions: e.managed ? 'acc-v1' : undefined }));
         } catch { ws.terminate(); }
       });
     });
@@ -106,7 +108,7 @@ function createChromeTabs({ ttl = 300000, lifetime = 3600000, max = 6, conversat
     return { ...status(root), code: 'ACC1:' + server.address().port + ':' + token };
   }
 
-  async function route(op, b) {
+  async function route(op, b, remote = false) {
     const root = b?.conv;
     if (!isText(root, 200) || !root.trim() || root === '*') return { ok: false, error: T('먼저 대화를 선택하세요.') };
     const e = entries.get(root);
@@ -118,7 +120,7 @@ function createChromeTabs({ ttl = 300000, lifetime = 3600000, max = 6, conversat
     if (op === 'chrome-pair') {
       const title = conversation(root);
       if (!title) return { ok: false, error: T('먼저 대화를 선택하세요.') };
-      return { ok: true, ...await invite(root, title) };
+      return { ok: true, ...await invite(root, title, remote) };
     }
     return { ok: false, error: T('지원하지 않는 요청') };
   }
@@ -126,13 +128,14 @@ function createChromeTabs({ ttl = 300000, lifetime = 3600000, max = 6, conversat
   async function tool(me, b, ctx) {
     const e = entries.get(ctx.root);
     if (!e || !e.origin || e.socket.readyState !== 1 || Date.now() >= e.expires)
-      return { error: '이 대화에 연결한 Chrome 탭이 없다. 사용자가 이 PC의 옆 패널에서 「Chrome 탭 연결」을 열고 확장으로 연결해야 한다.' };
-    if (e.task) return { error: '이미 Chrome 창에서 사용자 확인을 기다리는 요청이 있다.' };
+      return { error: '이 대화에 연결한 Chrome 탭이 없다. 사용자가 옆 패널에서 「Chrome 탭 연결」을 열고 확장으로 연결해야 한다.' };
+    if (e.task) return { error: '이 탭에서 다른 요청을 처리하고 있다.' };
     const op = b.op;
     if (!['chrome_read', 'chrome_click', 'chrome_fill'].includes(op)) return { error: '지원하지 않는 Chrome 작업이다.' };
+    const readOnly = ctx.readOnly || ctx.mode === 'readonly' || ctx.mode === 'plan';
     const request = { type: op, id: crypto.randomUUID(), agent: me.agent };
     if (op !== 'chrome_read') {
-      if (ctx.readOnly) return { error: '읽기 전용 턴에서는 Chrome 탭을 조작할 수 없다.' };
+      if (readOnly) return { error: '읽기 전용 턴에서는 Chrome 탭을 조작할 수 없다.' };
       if (e.reader !== me || !isId(b.ref) || e.refs.get(b.ref) !== op.slice(7))
         return { error: '같은 턴의 최근 chrome_read가 반환한 해당 동작의 ref가 필요하다.' };
       request.ref = b.ref;
@@ -142,6 +145,13 @@ function createChromeTabs({ ttl = 300000, lifetime = 3600000, max = 6, conversat
       }
     }
     if (!ctx.running()) return { error: '턴이 끝났다.' };
+    // Derive access only from the running job. Never trust a model's mode,
+    // grant or turn ID. The random handle has no meaning outside this pairing.
+    if (e.managed) {
+      request.access = readOnly ? 'read' : ['auto', 'bypass'].includes(ctx.mode) ? 'control' : 'ask';
+      if (!e.turns.has(me)) e.turns.set(me, crypto.randomUUID());
+      request.turn = e.turns.get(me);
+    }
     e.refs.clear();
     e.reader = null;
     const until = Date.now() + Math.min(90000, ctx.maxWait > 0 ? Math.max(5, ctx.maxWait - 8) * 1000 : 90000);
@@ -160,6 +170,10 @@ function createChromeTabs({ ttl = 300000, lifetime = 3600000, max = 6, conversat
       e.socket.send(JSON.stringify({ ...request, until }));
     });
   }
-  return { route, tool, close() { for (const e of entries.values()) disconnect(e); } };
+  return {
+    route, tool,
+    closeRemote() { for (const e of entries.values()) if (e.remote) disconnect(e); },
+    close() { for (const e of entries.values()) disconnect(e); }
+  };
 }
 module.exports = { createChromeTabs };

@@ -24,9 +24,10 @@ async function run() {
     '<input type="password" value="secret"><div contenteditable="true">draft</div><div hidden>invisible</div>' +
     '<form><input placeholder="Login"><input type="password"></form><input autocomplete="one-time-code" placeholder="OTP">' +
     '<button disabled>Inactive</button><input type="file"><a href="http://example.com/">HTTP</a>';
+  let remote = false;
   const pane = createBrowserPane({
     stateDir: process.cwd(), bin: { name: 'Chrome' }, conversation: root => root === 'demo' && 'Demo conversation',
-    allowRemote: () => true, isLocal: req => !req.headers['x-fake-remote']
+    allowRemote: () => remote, isLocal: req => !req.headers['x-fake-remote']
   });
   const server = http.createServer((req, res) => pane.handle(req, res, new URL(req.url, 'http://localhost')));
   const agent = { agent: 'codex' };
@@ -48,7 +49,7 @@ async function run() {
     assert.equal((await call('pair', { conv: 'unknown' })).ok, false);
     await context.route('**/*', route => {
       const url = route.request().url();
-      if (url === sample) return route.fulfill({ contentType: 'text/html', body: html });
+      if (url === sample || url === 'https://other.example.com/mock') return route.fulfill({ contentType: 'text/html', body: html });
       if (url.startsWith('chrome-extension://')) return route.continue();
       return route.abort();
     });
@@ -88,7 +89,8 @@ async function run() {
     const panel = await openPanel();
     assert.doesNotMatch(await panel.locator('body').innerText(), /[\uac00-\ud7af]/);
     assert(!panel.url().includes('private'));
-    const invite = await call('pair');
+    remote = true;
+    const invite = await call('pair', {}, { 'x-fake-remote': '1' });
     assert.match(invite.code, /^ACC1:\d+:[\w-]{43}$/);
     assert.equal((await call('status')).code, undefined);
     for (const code of [invite.code.replace('ACC1:', 'AC1:').replace(/:(\d+):/, ':$1:duet:'),
@@ -113,6 +115,13 @@ async function run() {
       return answer;
     }
     const read = () => approve('chrome_read');
+    assert((await call('status')).managed);
+    for (const mode of ['auto', 'bypass', 'readonly', 'plan']) {
+      const direct = await tool('chrome_read', {}, { mode });
+      assert(direct.ok && await panel.locator('#review').isHidden(), mode);
+      if (mode === 'readonly' || mode === 'plan')
+        assert((await tool('chrome_click', { ref: direct.controls[1].ref }, { mode })).error);
+    }
     const result = await read();
     assert.equal(result.origin, 'https://example.com');
     assert.match(result.text, /Mock order/);
@@ -145,6 +154,60 @@ async function run() {
     await panel.getByText('연결 종료', { exact: true }).waitFor();
     await disconnected();
     await panel.close();
+
+    // Remember only the requested scope, including across disconnects. A
+    // different host is not covered by an exact-site grant.
+    const connect = async (url, fromRemote = false) => {
+      await target.goto(url);
+      const p = await openPanel();
+      await pair(p, await call('pair', {}, fromRemote ? { 'x-fake-remote': '1' } : {}));
+      return p;
+    };
+    const decide = async (p, button, who = agent) => {
+      const reply = tool('chrome_read', {}, { mode: 'safe' }, who);
+      await p.locator(button).click();
+      return reply;
+    };
+    const close = async p => { await p.locator('#stop').click(); await disconnected(); await p.close(); };
+    let p = await connect(sample);
+    assert((await decide(p, '#turn')).ok);
+    assert((await tool('chrome_read', {}, { mode: 'safe' })).ok);
+    assert((await decide(p, '#reject', { agent: agent.agent })).error);
+    await close(p);
+    p = await connect(sample);
+    assert((await decide(p, '#allowSite')).ok);
+    await close(p);
+    p = await connect(sample);
+    const stored = await tool('chrome_read', {}, { mode: 'safe' });
+    assert(stored.ok && await p.locator('#forgetSite').isVisible());
+    assert((await tool('chrome_click', { ref: stored.controls[1].ref }, { mode: 'plan' })).error);
+    await close(p);
+    const other = 'https://other.example.com/mock';
+    p = await connect(other);
+    assert((await decide(p, '#reject')).error);
+    await close(p);
+    p = await connect(sample);
+    await p.locator('#forgetSite').click();
+    assert((await decide(p, '#always')).ok);
+    await close(p);
+    p = await connect(other, true);
+    const anytime = await tool('chrome_read', {}, { mode: 'safe' });
+    assert(anytime.ok);
+    assert((await tool('chrome_fill', { ref: anytime.controls[0].ref, text: 'Hello' }, { mode: 'auto' })).ok);
+    assert.equal(await target.locator('#search').inputValue(), 'Hello');
+    await p.locator('#forgetAll').click();
+    assert((await decide(p, '#reject')).error);
+    const direct = await tool('chrome_read', {}, { mode: 'auto' });
+    assert((await tool('chrome_click', { ref: direct.controls.find(c => c.action === 'click').ref }, { mode: 'bypass' })).ok);
+    assert.equal(await target.locator('#go').innerText(), 'Done');
+    const revoke = tool('chrome_read', {}, { mode: 'safe' });
+    await p.locator('#review').waitFor();
+    remote = false;
+    pane.settingChanged();
+    await disconnected();
+    assert((await revoke).error);
+    await p.getByText('Disconnected', { exact: true }).waitFor();
+    await p.close();
     // Pending clicks must never outlive the document or its review window.
     for (const end of ['reload', 'close panel', 'disconnect', 'close tab']) {
       await target.goto(sample);
@@ -168,7 +231,7 @@ async function run() {
       }
     }
     assert.deepEqual(errors, []);
-    console.log('PASS Chrome MV3, local pairing, per-conversation approval, read, fill, click, denial, stale control, cancellation, navigation, reload and close');
+    console.log('PASS Chrome MV3, remote pairing, turn/site/global grants, revocation, auto/bypass, read-only, read, fill, click, denial, stale control, cancellation, navigation, reload and close');
   } finally {
     pane.close();
     server.close();

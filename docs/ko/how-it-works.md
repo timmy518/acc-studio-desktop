@@ -439,7 +439,7 @@ CLI가 결과를 보내거나 프로세스가 종료되면 서버는 `src/server
 | 백업 설정 | `<상태 폴더>/backup-settings.json` | 서버 |
 | 모델별 컨텍스트 창 크기(컨텍스트 사용률의 분모) | `<상태 폴더>/context-windows.json` | 서버 |
 | 옆 패널 브라우저의 전용 프로필(로그인·쿠키) | `<상태 폴더>/browser-profile-chrome` | 서버가 띄운 Chrome·Chromium |
-| 개인 Chrome 탭 연결 | 서버 메모리와 확장 창에만 유지합니다. 승인한 페이지 내용은 모델의 작업 기록에 남을 수 있습니다 | 서버와 Chrome 확장 |
+| 개인 Chrome 탭 연결 | 연결과 턴별 허용은 일시적입니다. 사이트별 허용과 전체 허용은 확장 페이지의 로컬 저장소에 남습니다. 읽은 글은 작업 기록에 포함될 수 있습니다 | 서버와 Chrome 확장 |
 | 모델의 `browser` 도구가 찍은 화면 | 임시 폴더의 `acc-studio-browser\` (1시간 뒤 지움) | 서버 |
 | 옆 패널 터미널의 출력 | 서버 메모리만(터미널마다 최근 256K자, 끝난 것은 30개까지). 서버를 다시 시작하면 사라짐 | 서버 |
 | 그 밖의 상태 | `snapshots.json`, `claude-models.json`, `worker-models-cache.json`, `merge-log.jsonl`, `records-migration-report.md` | 서버 |
@@ -489,7 +489,7 @@ API 묶음입니다(전부 나열하지 않았습니다).
 | 설정 | `/api/setting`, `/api/instructions`, `/api/projects`, `/api/project-folder` | 설정, 고정 지시문, 프로젝트 등록부 |
 | 옆 패널 터미널 | `GET /api/terms[?conv=]`, `GET /api/term?id=`, `POST /api/term/open`·`input`·`resize`·`kill`·`done`·`close` | 터미널 목록과 기능 상태, 기억한 출력, 열기·입력·크기·끝내기·「입력 끝」·닫기. POST는 이 PC의 창(또는 ⚙에서 허용한 기기)만 |
 | 옆 패널 브라우저 | `GET /api/browser/tabs`, `GET /api/browser/stream?tab=`·`frame?tab=`, `POST /api/browser/open`·`nav`·`input`·`resize`·`close`·`dialog`·`continue`·`copy` | 탭 목록, 화면 그림(JPEG 스트림·한 장), 주소 열기, 뒤로·앞으로·새로 고침, 클릭·키, 크기, 닫기, 페이지 질문에 답하기, 「계속」, 고른 글 복사. POST는 이 PC의 창(또는 ⚙에서 허용한 기기)만 |
-| [Chrome 탭 연결](side-pane.md#chrome-탭-연결) | `POST /api/browser/chrome-pair`, `chrome-status`, `chrome-close` | 서버 PC에서만 대화별로 발급, 조회, 해제합니다. 코드는 발급 응답에만 포함됩니다. 확장 창은 일회용 코드로 임시 루프백 포트의 `/tab`에 연결합니다 |
+| [Chrome 탭 연결](side-pane.md#chrome-탭-연결) | `POST /api/browser/chrome-pair`, `chrome-status`, `chrome-close` | 로컬 창과 원격 조작이 허용된 로그인 창에서 발급·조회·해제합니다. 코드는 발급 응답에만 포함됩니다. 확장은 임시 루프백 포트의 `/tab`에서 일회용 코드로 연결하고 서버가 보낸 턴 권한을 적용합니다 |
 | 모델 전용 | `/api/agent/*` | MCP 서버가 부르는 창 도구(옆 패널의 `terminal`·`browser` 포함) |
 | 작업 기록 | `/api/work-versions/*` | 작업 기록, 프로젝트 등록, 백업, 자동 푸시 상태, 금고 상태 |
 | 클러스터 | `/api/cluster/status`, `/api/cluster/dispatch`, `/api/cluster/fanout`, `/api/cluster/dispatch-agent`, 워커용 `register`·`heartbeat`·`poll`·`stream`·`approval`·`complete`·`unregister` | [cluster.md](cluster.md) |
@@ -687,7 +687,7 @@ flowchart TB
 - `src/server/file-view.js` — `createFileView`, `secretName`, `decodeText`
 - `src/server/terminals.js` — `createTerminals`, `pickProvider`, `shellEnv`
 - `src/server/browser-pane.js` — `createBrowserPane`, `findBrowser`, `checkUrl`
-- `src/server/chrome-tab.js`, `chrome-extension/` — 대화별 Chrome 탭 연결과 사용자 승인
+- `src/server/chrome-tab.js`, `chrome-extension/` — 대화별 Chrome 탭 연결, 턴 권한 적용과 저장한 허용 취소
 
 ### 함께 쓰는 파일
 

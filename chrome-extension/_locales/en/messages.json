@@ -1,4 +1,4 @@
 {
-  "description": {"message": "Connect the Chrome tab you choose to one ACC Studio conversation. Review every action before it runs."},
+  "description": {"message": "Connect the Chrome tab you choose to one ACC Studio conversation. Actions follow the permissions for each turn."},
   "action": {"message": "Connect this tab to ACC Studio"}
 }

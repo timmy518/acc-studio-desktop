@@ -194,10 +194,10 @@ Whether other devices (a phone, for example) may control the [side pane](side-pa
 | Name (on screen) | What it does | Default | Values | Takes effect | Saved in | Agent |
 |---|---|---|---|---|---|---|
 | Allow terminal input from other devices | On: any signed-in device can open side pane terminals, type, resize and end them. Off: other devices only watch | Off | On, off | Right away | Server | `sidePane.remoteTerminal` (approval) |
-| Allow driving the browser from other devices | On: every signed-in device can go to addresses, click, type, and open and close tabs in the side pane browser. Off: other devices only see the screen | Off | On, off | Right away | Server | `sidePane.remoteBrowser` (approval) |
+| Allow driving the browser from other devices | Signed-in devices can control the side pane browser and [manage Chrome pairing](side-pane.md#connect-a-chrome-tab). Turning this off ends remote codes and connections and restores view-only access | Off | On, off | Right away | Server | `sidePane.remoteBrowser` (approval) |
 
 - Both can be changed only in a window opened on this PC. On another device the checkbox is dimmed, and the server refuses a change sent from another device as well.
-- Turning one on asks once. Terminal: **Let other devices (a phone, for example) type into this PC's terminals too? Any signed-in device could then run commands on this PC.** Browser: **Let other devices click and type in the side pane browser too? That browser uses this PC's sign-ins as they are.** It turns on only after **Allow**.
+- Select **Allow** to enable each switch. Signed-in devices can run commands with terminal input enabled. Browser control lets them use existing sign-ins and manage Chrome pairing. Select the tab yourself in the extension on the server PC.
 - Typing into a terminal is running commands on this PC, and the side pane browser uses the sign-ins kept in its own profile. That is why both are off by default ([security.md](security.md)).
 - On the server they are saved as `settings.sidePane.remoteTerminal` and `settings.sidePane.remoteBrowser` in `webchat-sessions.json` (absent when off).
 

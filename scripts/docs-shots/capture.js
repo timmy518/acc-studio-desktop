@@ -663,16 +663,23 @@ async function shoot(page, st, shot) {
     if (shot.chromePanel) {
       // Use the shipping extension page with a fictional site and no connection.
       await page.go(require('node:url').pathToFileURL(path.resolve(__dirname, '../../chrome-extension/panel.html')).href);
-      const sample = { type: 'chrome_read', agent: 'Codex' };
+      const sample = { type: 'chrome_read', agent: 'Codex', access: 'ask' };
       await page.evaluate(`(() => {
         lang.value = ${JSON.stringify(LANG)};
         closed = false;
         document.querySelector('#site').textContent = 'https://example.com';
-        if (${shot.chromePanel === 'review'}) {
+        if (${shot.chromePanel !== 'connect'}) {
+          managed = true;
           ws = {};
-          pending = ${JSON.stringify(sample)};
           document.querySelector('#conversation').textContent = lang.value === 'ko' ? '장바구니 검토' : 'Review the cart';
-          render('review');
+          if (${shot.chromePanel === 'review'}) {
+            pending = ${JSON.stringify(sample)};
+            render('review');
+          } else {
+            localStorage.setItem(siteKey(), '1');
+            render('paired');
+            localStorage.removeItem(siteKey());
+          }
         } else render('enter');
       })()`);
     } else await page.go(resolveUrl(shot.url || '/'));

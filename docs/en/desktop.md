@@ -88,7 +88,7 @@ The desktop app now recognizes local server versions with build metadata such as
 
 ### Use the Chrome extension
 
-Starting with 0.3.0, the setup EXE, MSI and ZIP include **ACC Studio for Chrome**. Load `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension` in Chrome once, or use the folder beside `ACC Studio.exe` in the ZIP. If you already use the web edition’s extension, keep that copy. Standalone in Desktop 0.3.6 includes server 1.9.6 with [GPT-6.3 Astra cost estimates](operations.md#cost-estimates-in-the-usage-tab). Update existing servers to 1.9.0 or later. For remote connections, pair in a local window on the server PC and approve in Chrome there. [Connection steps](side-pane.md#connect-a-chrome-tab)
+Desktop 0.5.2 includes server 1.11.2 and **ACC Studio for Chrome 1.1.0**. Load `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension` for an installed copy or the `chrome-extension` folder beside `ACC Studio.exe` for a ZIP. Reload the extension at `chrome://extensions` after updating. Update any existing server you use as well. Enable **Allow driving the browser from other devices** on the server PC to generate a code from a remote Desktop window. Choose the tab and Safe permissions in Chrome on the server PC. [Connection steps](side-pane.md#connect-a-chrome-tab)
 
 Install the CLIs you want on the **server PC** and sign in using your subscriptions. Choose **＋ New conversation**, select a model and send your first message. See [setup](../../README.md) and [lead mode](lead-mode.md).
 

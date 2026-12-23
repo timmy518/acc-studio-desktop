@@ -16,7 +16,7 @@ const user = { agent: 'codex' };
 async function setup(t, opts) {
   const service = createChromeTabs({ conversation: id => id === conv && 'Demo', ...opts });
   t.after(() => service.close());
-  const open = () => service.route('chrome-pair', { conv });
+  const open = () => service.route('chrome-pair', { conv }, opts?.remote);
   const status = () => service.route('chrome-status', { conv });
   const invite = await open();
   const [, port, token] = invite.code.split(':');
@@ -52,7 +52,9 @@ test('single-use invites reject ordinary web pages, invalid codes and private or
     assert.equal((await status()).state, 'waiting');
   }
   const ws = await pair();
-  assert.equal((await receive(ws)).type, 'paired');
+  const legacy = await receive(ws);
+  assert.equal(legacy.type, 'paired');
+  assert.equal(legacy.permissions, undefined);
   await once(connect(), 'error');
   const state = await status();
   assert.equal(state.state, 'connected');
@@ -103,5 +105,46 @@ test('a connected tab expires even if the extension window stays open', async t 
   const ws = await pair();
   await receive(ws);
   await once(ws, 'close', { signal: AbortSignal.timeout(3000) });
+  assert.equal((await status()).state, 'idle');
+});
+
+test('remote revocation invalidates outstanding invitations but leaves local connections alone', async t => {
+  const local = await setup(t);
+  const ws = await local.pair();
+  await receive(ws);
+  local.service.closeRemote();
+  assert.equal((await local.status()).state, 'connected');
+  const remote = await setup(t, { remote: true });
+  remote.service.closeRemote();
+  assert.equal((await remote.status()).state, 'idle');
+  await once(remote.connect(), 'error');
+});
+test('permission mode comes from the live turn and changes immediately on the same connection', async t => {
+  const { service, pair, status } = await setup(t, { remote: true });
+  const ws = await pair({ permissions: 'acc-v1' });
+  assert.equal((await receive(ws)).permissions, 'acc-v1');
+  assert.equal((await status()).managed, true);
+  let handle;
+  async function run(mode, expected, me = user, readOnly = false) {
+    const pending = service.tool(me, { op: 'chrome_read', turn: 'fake', access: 'control', mode: 'bypass' }, { ...ctx, mode, readOnly });
+    const msg = await receive(ws);
+    assert.equal(msg.access, expected);
+    assert.notEqual(msg.turn, 'fake');
+    handle ||= msg.turn;
+    assert.equal(msg.turn === handle, me === user);
+    ws.send(JSON.stringify({ type: 'result', id: msg.id, text: 'OK', controls: [] }));
+    assert((await pending).ok);
+  }
+  await run('safe', 'ask');
+  await run('auto', 'control');
+  await run('bypass', 'control');
+  await run('bypass', 'read', user, true);
+  await run('plan', 'read');
+  await run('readonly', 'read');
+  await run('unknown', 'ask', { agent: 'codex' });
+  const pending = service.tool(user, { op: 'chrome_read' }, { ...ctx, mode: 'safe' });
+  await receive(ws);
+  service.closeRemote();
+  assert((await pending).error);
   assert.equal((await status()).state, 'idle');
 });

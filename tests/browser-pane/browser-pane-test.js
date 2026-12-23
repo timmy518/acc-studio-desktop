@@ -208,6 +208,10 @@ SITE['/frame-self'] = `<!doctype html><title>Frame</title><iframe src="http://lo
     const remote = { ...ip, Cookie: cookie };
     L = await tabs(remote);
     check('another device sees the tabs, marked as not driving them', L.available && L.control === false && (L.tabs || []).some(t => t.id === id), JSON.stringify(L).slice(0, 200));
+    check('view-only devices cannot manage a paired Chrome tab', !L.chrome &&
+      (await post('chrome-pair', { conv: 'demo' }, remote)).status === 403 &&
+      (await post('chrome-status', { conv: 'demo' }, remote)).status === 403 &&
+      (await post('chrome-close', { conv: 'demo' }, remote)).status === 403);
     const wr = watch(id, remote); await until(() => wr.frames > 0, 6000); wr.close();
     check('and sees the picture', wr.status === 200 && wr.frames > 0, `${wr.status} ${wr.frames}`);
     for (const [op, body] of [['open', { url: BASE + '/two' }], ['open', { tab: id, url: BASE + '/two' }], ['input', { tab: id, events: [{ t: 'x', text: 'x' }] }], ['nav', { tab: id, op: 'back' }], ['resize', { tab: id, w: 400, h: 400 }], ['close', { tab: id }], ['continue', { tab: id }], ['copy', { tab: id }]]) {
@@ -220,7 +224,7 @@ SITE['/frame-self'] = `<!doctype html><title>Frame</title><iframe src="http://lo
     check('this PC switches it on', r.status === 200 && r.json.settings.sidePane && r.json.settings.sidePane.remoteBrowser === true, r.text.slice(0, 200));
     L = await tabs(remote);
     r = await post('resize', { tab: id, w: 800, h: 600 }, remote);
-    check('a remote device never gets personal Chrome pairing, even with browser control enabled', !L.chrome && (await post('chrome-pair', { conv: 'demo' }, remote)).status === 403);
+    check('signed-in devices see Chrome pairing only while remote control is enabled', L.chrome === true && (await post('chrome-status', { conv: 'demo' }, remote)).json?.ok);
     check('then another device may drive the tabs', L.control === true && L.remote === true && r.status === 200 && r.json.ok, `${JSON.stringify(L).slice(0, 120)} ${r.status}`);
     await call('POST', '/api/setting', { body: { sidePane: { remoteBrowser: false } } });
     r = await post('resize', { tab: id, w: 800, h: 600 }, remote);
@@ -245,20 +249,23 @@ SITE['/frame-self'] = `<!doctype html><title>Frame</title><iframe src="http://lo
     const s = await turn('safe');
     // Use a fake extension with a real, authenticated model turn on the test server.
     const conv = await until(async () => (await call('POST', '/api/agent/conversations', { body: { jobId: s } })).json?.me?.id, 5000);
-    const invite = (await post('chrome-pair', { conv })).json;
-    check('this conversation can pair a Chrome tab on the server PC', !!conv && invite?.ok && !!invite.code, invite?.error);
+    await call('POST', '/api/setting', { body: { sidePane: { remoteBrowser: true } } });
+    const invite = (await post('chrome-pair', { conv }, remote)).json;
+    check('a signed-in remote window pairs a Chrome tab on the server PC', !!conv && invite?.ok && !!invite.code, invite?.error);
     if (invite?.code) {
       const [, port, token] = invite.code.split(':');
       const client = new (require('ws').WebSocket)('ws://127.0.0.1:' + port + '/tab', { origin: 'chrome-extension://' + 'c'.repeat(32) });
       const next = async () => JSON.parse((await require('node:events').once(client, 'message', { signal: AbortSignal.timeout(5000) }))[0]);
       await require('node:events').once(client, 'open');
-      client.send(JSON.stringify({ type: 'hello', token, origin: 'https://example.com' }));
+      client.send(JSON.stringify({ type: 'hello', token, origin: 'https://example.com', permissions: 'acc-v1' }));
       check('the Chrome tab receives the pairing acknowledgement', (await next()).type === 'paired');
-      const askChrome = tool(s, { op: 'chrome_read' });
+      const askChrome = tool(s, { op: 'chrome_read', access: 'control', mode: 'bypass' });
       const req = await next();
+      check('only the running turn determines Chrome permissions', req.access === 'ask' && !!req.turn);
       client.send(JSON.stringify({ type: 'result', id: req.id, text: 'Chrome fixture', controls: [] }));
       check('approved Chrome text reaches the active turn', (await askChrome).text === 'Chrome fixture');
-      await post('chrome-close', { conv, id: invite.id });
+      await call('POST', '/api/setting', { body: { sidePane: { remoteBrowser: false } } });
+      check('revoking remote control closes its Chrome connection', (await post('chrome-status', { conv })).json.state === 'idle');
       check('no model access after disconnect', !!(await tool(s, { op: 'chrome_read' })).error);
     }
     check('a turn the user sent gets the browser tool', /"AGENT_CHAT_BROWSER":"1"/.test(argsOf(s) || ''), (argsOf(s) || '').slice(0, 300));

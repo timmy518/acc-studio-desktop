@@ -22,6 +22,10 @@ button:disabled{opacity:.46;cursor:default}
 button:enabled:hover{filter:brightness(1.12)}
 :focus-visible{outline:2px solid #9bd35a;outline-offset:2px}
 .actions{display:flex;gap:10px}
+#remember button,#grants button{margin-top:7px;padding:7px 10px;font-size:13px}
+#grants{margin:14px 0 0}
+#grantInfo{color:#9bd35a;font-size:13px}
+#always{background:transparent}
 #review{border-left:2px solid #9bd35a;padding:12px;background:#171b21}
 #target{margin-top:4px;white-space:pre-wrap}
 pre{max-height:160px;overflow:auto;background:#0b0d10;padding:10px;white-space:pre-wrap}

@@ -110,7 +110,7 @@ function createAgentSettings(d) {
     note: '끄면(기본) 다른 기기는 옆 패널의 터미널을 보기만 한다. 켜면 로그인한 어느 기기에서나 이 PC의 터미널에 입력(명령 실행)할 수 있다',
     get: () => !!(S().sidePane && S().sidePane.remoteTerminal === true), set: v => d.applySetting({ sidePane: { remoteTerminal: v } }) });
   add({ key: 'sidePane.remoteBrowser', label: '다른 기기에서 브라우저 조작 허용', type: 'bool', ask: true, applies: '바로',
-    note: '끄면(기본) 다른 기기는 옆 패널의 브라우저를 보기만 한다. 켜면 로그인한 어느 기기에서나 이 PC의 전용 브라우저(Chrome, 그 로그인 그대로)를 누르고 입력할 수 있다',
+    note: '끄면(기본) 다른 기기는 옆 패널의 브라우저를 보기만 한다. 켜면 로그인한 기기에서 이 PC의 전용 브라우저를 조작하고 Chrome 탭 연결 코드를 발급하거나 연결을 끊을 수 있다. 끄면 원격 창에서 발급한 코드와 연결은 종료된다',
     get: () => !!(S().sidePane && S().sidePane.remoteBrowser === true), set: v => d.applySetting({ sidePane: { remoteBrowser: v } }) });
   const globalIns = () => ins().global || null;
   add({ key: 'instructions.global', label: '모든 대화 고정 지시', type: 'text', max: 4000, ask: true, applies: '다음 턴부터', note: '모든 대화의 모든 턴 앞에 붙는다. 비우면 지운다',
