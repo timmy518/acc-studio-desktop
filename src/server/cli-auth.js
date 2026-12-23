@@ -97,4 +97,12 @@ function createCliAuth({ profiles, bins, spawnModel, cleanChildEnv, timeout = 12
   }
   return { run };
 }
-module.exports = { createCliAuth };
+
+// Check the OS login again just before dispatch. A terminal or another
+// Antigravity app can change it without touching ACC's catalogue or locks.
+async function verifyAgyLogin(profiles, auth, generation) {
+  const info = await auth.run('antigravity', 'auto', 'status').catch(() => null);
+  if (!info?.signedIn || !profiles.matchesAgy(info.email, generation))
+    throw require('./cli-profiles').unavailable();
+}
+module.exports = { createCliAuth, verifyAgyLogin };

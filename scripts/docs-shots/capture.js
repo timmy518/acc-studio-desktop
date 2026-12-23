@@ -172,6 +172,10 @@ function writeDemoFiles(st, project) {
     path.join(demoEnv(st, project).LOCALAPPDATA, '.acc-studio', 'cli-accounts'));
   const extra = profiles.add('claude', LANG === 'ko' ? '업무용' : 'Work');
   profiles.mark('claude', extra.id, true);
+  profiles.identify('antigravity', 'auto', 'second@example.com');
+  profiles.saveAgy(LANG === 'ko' ? '개인용' : 'Personal');
+  profiles.identify('antigravity', 'auto', 'demo@example.com');
+  profiles.saveAgy(LANG === 'ko' ? '업무용' : 'Work');
   const S = W.D.schedule;
   const schedules = [
     { id: 'scdemo1', kind: 'prompt', name: S.name, time: '09:00', days: [1, 2, 3, 4, 5], enabled: true, missed: 'run', agent: 'claude', model: '', effort: '', mode: 'readonly', conv: 'new', cwd: project, text: S.text, lastRun: at },

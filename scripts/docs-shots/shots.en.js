@@ -244,7 +244,7 @@ module.exports = {
   },
   'chat-panel-accounts': {
     title: '⚙ Settings · AI accounts',
-    desc: 'Check CLI sign-ins and remaining limits on the execution PC. Choose default accounts and per-chat overrides. Antigravity uses one login at a time.'
+    desc: 'Check CLI sign-ins and limits and choose accounts for each chat. For Antigravity, select a saved name and sign in again with Google.'
   },
   'chat-panel-settings-lang': {
     title: '⚙ Settings · Language',

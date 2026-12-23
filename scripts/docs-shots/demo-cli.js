@@ -49,7 +49,7 @@ if (who === 'claude' && args[0] === 'auth' && args[1] === 'status') {
   out({ loggedIn: true, subscriptionType: process.env.CLAUDE_CONFIG_DIR ? 'Team' : 'Max' });
   return;
 }
-if (who === 'antigravity' && args.includes('--status')) { process.stdout.write('Signed in'); return; }
+if (who === 'antigravity' && args.includes('--status')) { process.stdout.write('Signed in as demo@example.com (Google OAuth).'); return; }
 if (args[0] === '--version') { process.stdout.write(who === 'claude' ? '9.9.9 (Claude Code)\n' : who === 'codex' ? 'codex-cli 9.9.9\n' : 'agy 9.9.9\n'); process.exit(0); }
 if (who === 'claude' && args.includes('--input-format') && args.includes('--strict-mcp-config') && args.includes('--no-session-persistence')) {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));

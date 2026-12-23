@@ -554,7 +554,7 @@ function setupAccounts() {
       if (last) draw(last);
     } finally { if (serial === seq) content.inert = false; }
   }
-  function aliasForm(parent, agent, r) {
+  function aliasForm(parent, agent, r, shared) {
     const form = element('form', 'acct-actions');
     const input = element('input');
     input.type = 'text'; input.required = true; input.maxLength = 48;
@@ -564,7 +564,10 @@ function setupAccounts() {
     form.append(input, save, button(T('취소'), () => form.remove()));
     form.onsubmit = e => {
       e.preventDefault();
-      if (input.value.trim()) request(r ? 'rename' : 'add', { agent, id: r?.id, alias: input.value.trim() });
+      const alias = input.value.trim();
+      if (!alias) return;
+      if (shared) request(r ? 'rename' : 'remember', { agent, id: 'auto', target: r?.id, generation: shared.generation, alias });
+      else request(r ? 'rename' : 'add', { agent, id: r?.id, alias });
     };
     content.querySelector('form')?.remove(); parent.append(form); input.focus();
   }
@@ -591,15 +594,82 @@ function setupAccounts() {
     };
     label.append(select); parent.append(label);
   }
+  function addUsage(row, usage) {
+    if (!usage) return;
+    const amount = usage.priced ? '$' + usage.cost.toFixed(2) + (usage.priced < usage.rows ? T(' (일부)') : '') : T('환산 불가');
+    row.append(element('div', 'acct-info', T('누적 {0} 토큰 · API 환산 {1}', usage.tokens.toLocaleString(I18N.locale), amount)));
+  }
+  function agyControls(row, r, active) {
+    const { agent, id, shared } = r;
+    const busy = !!(r.running || r.checking || r.pending);
+    const send = (op, target) => request(op, { agent, id, target: target?.id, generation: shared.generation, confirm: true });
+    const switchTo = target => {
+      const how = target ? T('Google 로그인 화면에서 「{0}」 계정을 선택하세요.', target.alias) :
+        T('Google 로그인 화면에서 다른 계정을 선택하세요.');
+      const warning = r.signedIn ? T('현재 Antigravity 계정에서 로그아웃합니다. 같은 로그인을 쓰는 앱에도 영향을 주며 취소하면 로그아웃 상태로 남을 수 있습니다.') : '';
+      if (confirm([warning, how, T('이 PC의 모든 대화에 적용됩니다. 다음 요청부터 이전 대화의 맥락을 새 계정에 전달해도 될까요?')].filter(Boolean).join('\n\n')))
+        send('change', target);
+    };
+    function edit(actions, parent, item) {
+      actions.append(button(T('별칭 변경'), () => aliasForm(parent, agent, item, shared), busy));
+      actions.append(button(T('목록에서 삭제'), () => {
+        if (confirm(T('「{0}」 별칭을 삭제할까요? 로그인과 대화 기록, 사용량은 유지됩니다. 이 별칭을 선택한 NAS 대화는 계정을 다시 지정해야 합니다.', item.alias)))
+          send('forget', item);
+      }, busy || shared.blocked));
+    }
+    const actions = element('div', 'acct-actions');
+    if (r.pending === 'login') {
+      if (shared.expected) row.append(element('div', 'acct-info', T('Google 로그인 화면에서 「{0}」 계정을 선택하세요.', shared.expected)));
+      actions.append(button(T('로그인 취소'), () => send('cancel')));
+    } else if (!r.pending) {
+      if (shared.blocked && r.signedIn) {
+        row.append(element('div', 'acct-error', T('「{0}」과 다른 계정으로 로그인해 요청을 중지했습니다. 다시 전환하거나 현재 계정 사용을 확인하세요.', shared.expected)));
+        actions.append(button(T('현재 계정 사용'), () => {
+          if (confirm(T('이 PC의 모든 대화에 적용됩니다. 다음 요청부터 이전 대화의 맥락을 새 계정에 전달해도 될까요?'))) send('accept');
+        }, busy || !r.email));
+      }
+      if (r.signedIn) {
+        actions.append(button(T('다른 계정으로 로그인'), () => switchTo(), busy));
+        if (!active && !shared.blocked && r.email)
+          actions.append(button(T('현재 계정 저장'), () => aliasForm(row, agent, null, shared), busy));
+        actions.append(button(T('로그아웃'), () => {
+          if (confirm(T('이 PC의 기존 CLI에서 로그아웃합니다. 같은 로그인을 쓰는 다른 앱에도 영향을 줄 수 있습니다. 계속할까요?'))) send('logout');
+        }, busy));
+        if (active) edit(actions, row, active);
+      } else if (r.signedIn === false) {
+        actions.append(button(T('로그인'), () => {
+          if (confirm(T('이 PC의 모든 대화에 적용됩니다. 다음 요청부터 이전 대화의 맥락을 새 계정에 전달해도 될까요?'))) send('login');
+        }, busy));
+      } else actions.append(button(T('상태 다시 확인'), () => request('status', { agent, id }), busy));
+    }
+    if (actions.childElementCount) row.append(actions);
+    if (r.running) row.append(element('div', 'hint', T('실행 중이거나 대기 중인 Antigravity 작업이 끝나면 전환할 수 있습니다.')));
+    const group = element('div', 'acct-saved');
+    for (const item of shared.saved) {
+      if (active === item) continue;
+      const card = element('div', 'acct-row');
+      const header = element('div', 'acct-head');
+      header.append(element('b', '', item.alias), button(T('이 계정으로 전환'), () => switchTo(item), busy || r.signedIn == null));
+      card.append(header);
+      addUsage(card, item.usage);
+      const tools = element('div', 'acct-actions');
+      edit(tools, card, item);
+      card.append(tools); group.append(card);
+    }
+    if (group.childElementCount) {
+      group.prepend(element('div', 'hint', T('저장한 계정')));
+      return group;
+    }
+  }
   function accountRow(r, choice, data) {
-    const selected = r.id === choice.selected;
+    const selected = r.id === choice.selected && (!r.shared || (r.signedIn && !r.shared.blocked && !r.pending));
     const row = element('div', 'acct-row' + (selected ? ' chosen' : ''));
     const head = element('div', 'acct-head');
-    head.append(element('b', '', name(r)));
+    const active = r.shared?.saved.find(x => x.id === r.shared.active);
+    head.append(element('b', '', active?.alias || name(r)));
     if (selected) head.append(element('span', 'acct-selected', T('선택됨')));
     if (r.running) head.append(element('span', '', T('작업 {0}개', r.running)));
     row.append(head);
-    const shared = r.agent === 'antigravity';
     const signed = r.pending === 'login' ? T('실행 PC의 브라우저에서 로그인을 마치세요.') :
       r.pending ? T('로그아웃 중…') : r.failed ? T('CLI 상태 확인 실패') :
       data.central && r.id === 'auto' ? T('배정된 PC의 로그인 사용') :
@@ -621,16 +691,19 @@ function setupAccounts() {
       fill.style.width = remaining + '%'; bar.append(fill); metric.append(bar); stats.append(metric);
     }
     if (stats.childElementCount) row.append(stats);
-    if (r.usage) {
-      const amount = r.usage.priced ? '$' + r.usage.cost.toFixed(2) + (r.usage.priced < r.usage.rows ? T(' (일부)') : '') : T('환산 불가');
-      row.append(element('div', 'acct-info', T('누적 {0} 토큰 · API 환산 {1}', r.usage.tokens.toLocaleString(I18N.locale), amount)));
-    }
+    addUsage(row, r.usage);
     if (r.error) row.append(element('div', 'acct-error', r.error));
-    if (data.local) {
+    if (r.shared) {
+      const saved = agyControls(row, r, active);
+      if (saved) {
+        const fragment = document.createDocumentFragment();
+        fragment.append(row, saved);
+        return fragment;
+      }
+    } else if (data.local) {
       const actions = element('div', 'acct-actions');
       const send = op => {
-        const ask = op === 'change' ? T('현재 Antigravity 계정에서 로그아웃합니다. 다른 앱에도 영향을 줄 수 있고, 다음 요청부터 새 계정에 이전 대화의 맥락이 전달됩니다. 계속할까요?') :
-          op === 'login' ? T('실행 PC의 브라우저에서 로그인합니다. 이 계정을 사용하는 대화의 다음 요청부터 이전 대화의 맥락이 전달될 수 있습니다. 계속할까요?') :
+        const ask = op === 'login' ? T('실행 PC의 브라우저에서 로그인합니다. 이 계정을 사용하는 대화의 다음 요청부터 이전 대화의 맥락이 전달될 수 있습니다. 계속할까요?') :
           op === 'logout' ? (r.id === 'auto' ? T('이 PC의 기존 CLI에서 로그아웃합니다. 같은 로그인을 쓰는 다른 앱에도 영향을 줄 수 있습니다. 계속할까요?') :
             T('이 계정에서 로그아웃할까요? 기존 기록은 유지됩니다.')) : '';
         if (!ask || confirm(ask)) request(op, { agent: r.agent, id: r.id, confirm: true });
@@ -638,7 +711,6 @@ function setupAccounts() {
       if (r.pending === 'login') actions.append(button(T('로그인 취소'), () => send('cancel')));
       else if (!r.pending) {
         if (!r.signedIn) actions.append(button(T('로그인'), () => send('login'), !!r.running));
-        if (r.signedIn && shared) actions.append(button(T('계정 변경'), () => send('change'), !!r.running));
         if (r.signedIn) actions.append(button(T('로그아웃'), () => send('logout'), !!r.running));
         if (r.id !== 'auto') actions.append(button(T('별칭 변경'), () => aliasForm(row, r.agent, r)));
       }
@@ -664,12 +736,13 @@ function setupAccounts() {
       head.append(title);
       if (agent !== 'antigravity' && data.local) head.append(button(T('＋ 계정 추가'), () => aliasForm(head, agent), pending));
       section.append(head);
-      if (agent !== 'antigravity') {
+      if (agent !== 'antigravity' || data.central) {
         const picks = element('div', 'row');
         if (data.local || data.central) selector(picks, choice, items, false);
         if (root) selector(picks, choice, items, true);
         if (picks.childElementCount) section.append(picks);
-      } else section.append(element('div', 'hint', T('이 PC의 로그인 하나를 공유합니다. 작업 도중에는 변경할 수 없습니다.')));
+      } else if (data.local) section.append(element('div', 'hint', T('계정을 별칭으로 저장해 두고 전환할 때 Google에서 다시 로그인하세요. 이 PC에서는 한 번에 한 계정만 사용합니다.')));
+      else section.append(element('div', 'hint', T('Antigravity 계정은 실행 PC의 AI 계정 관리에서 전환하세요.')));
       if (!items.some(r => r.id === choice.selected)) section.append(element('div', 'acct-error', T('선택한 계정이 연결되지 않았습니다. 다른 계정으로 자동 전환하지 않습니다.')));
       for (const r of items) section.append(accountRow(r, choice, data));
       content.append(section);

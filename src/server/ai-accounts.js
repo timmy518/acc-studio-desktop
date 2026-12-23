@@ -5,7 +5,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { T } = require('./i18n');
 const { agents, createProfiles, unavailable, inUse, save } = require('./cli-profiles');
-const { createCliAuth } = require('./cli-auth');
+const { createCliAuth, verifyAgyLogin } = require('./cli-auth');
 
 const slot = r => r.worker ? r.worker + ':' + r.id : r.id;
 const identity = r => slot(r) + (r.generation ? '/' + r.generation : '');
@@ -15,7 +15,7 @@ const active = j => j.status === 'running' || j.status === 'queued';
 const brief = r => ({ id: r.id, agent: r.agent, generation: r.generation || '', ...(r.worker && { worker: r.worker }) });
 
 function createAccounts({ broadcast, STATE_DIR, LOG, jobs, sessions, jobRoot, membersOf, rootOf, saveSessions, refresh, cluster, central,
-  limits, noteLimits, limitView, holdWork, profiles = createProfiles(), auth, ...runtime }) {
+  limits, noteLimits, limitView, holdWork, profiles = createProfiles(), auth, resetAgy, ...runtime }) {
   const localAuth = auth || createCliAuth({ profiles, ...runtime });
   const settingsFile = path.join(STATE_DIR, 'ai-accounts.json');
   let settings = {};
@@ -91,6 +91,9 @@ function createAccounts({ broadcast, STATE_DIR, LOG, jobs, sessions, jobRoot, me
     const lease = profiles.use(agent, id, generation);
     Object.defineProperty(job, 'accountEnv', { value: { ...lease.env, ...(id !== 'auto' && { AGENTS_HANDOFF_SKIP: '1' }) } });
     Object.defineProperty(job, 'releaseAccount', { value: lease.release });
+    if (lease.verify) Object.defineProperty(job, 'verifyAccount', {
+      value: () => verifyAgyLogin(profiles, localAuth, generation),
+    });
   }
   function remember(job) {
     if (!job.sessionId || !job.account) return;
@@ -121,7 +124,8 @@ function createAccounts({ broadcast, STATE_DIR, LOG, jobs, sessions, jobRoot, me
     // A session created before account management belongs to the original
     // CLI login. Do not open it under a replacement login in a terminal.
     const r = rows().find(item => item.agent === agent && identity(item) === key);
-    if (!r || central || (r.id !== 'auto' && (target === 'app' || !r.signedIn))) throw unavailable();
+    if (!r || central || (r.id !== 'auto' && (target === 'app' || !r.signedIn)) ||
+        (agent === 'antigravity' && (r.signedIn === false || profiles.agyAccounts().blocked))) throw unavailable();
     return r.id === 'auto' ? null : profiles.env(agent, r.id);
   }
   function limitFor(agent, root) {
@@ -146,10 +150,19 @@ function createAccounts({ broadcast, STATE_DIR, LOG, jobs, sessions, jobRoot, me
         const info = await localAuth.run(r.agent, r.id, 'status');
         const current = profiles.find(r.agent, r.id);
         if (s.pending || identity(current) !== identity(r)) return;
-        if (r.id !== 'auto' && current.signedIn !== info.signedIn) profiles.mark(r.agent, r.id, info.signedIn);
-        const identified = info.signedIn && info.email ? profiles.identify(r.agent, r.id, info.email) : current;
-        if (identity(identified) !== identity(current)) noteLimits(r.agent, { at: new Date().toISOString(), windows: {} }, true, r.id);
+        const agy = r.agent === 'antigravity';
+        if (agy && info.signedIn && !info.email && current.fingerprint) throw unavailable();
+        const identifiedLogin = info.signedIn && info.email;
+        if ((r.id !== 'auto' || agy) && current.signedIn !== info.signedIn && !(agy && identifiedLogin))
+          profiles.mark(r.agent, r.id, info.signedIn);
+        const identified = identifiedLogin ? profiles.identify(r.agent, r.id, info.email) : current;
+        if (identity(identified) !== identity(current) ||
+            (agy && current.signedIn !== undefined && current.signedIn !== info.signedIn)) {
+          noteLimits(r.agent, { at: new Date().toISOString(), windows: {} }, true, r.id);
+          if (agy) resetAgy?.(info.signedIn);
+        }
         s.info = { signedIn: info.signedIn, email: info.email || '', plan: info.plan || '', generation: identity(identified) };
+        if (!ownLock) s.error = '';
         if (info.limits) noteLimits(r.agent, info.limits, true, r.id);
         s.failed = false;
       } catch { s.failed = true; s.info = null; }
@@ -166,30 +179,57 @@ function createAccounts({ broadcast, STATE_DIR, LOG, jobs, sessions, jobRoot, me
       while (list.length) await check(list.shift());
     }));
   }
-  function change(agent, id, action) {
+  async function editAgy({ op, alias, target, confirm, generation }) {
+    const row = profiles.find('antigravity', 'auto'), s = state(row);
+    if (s.pending || s.checking) throw inUse();
+    const unlock = profiles.lock('antigravity', 'auto', true);
+    try {
+      if (op === 'forget' && confirm === true) return profiles.forgetAgy(target);
+      if (op === 'rename' && target) return profiles.saveAgy(alias, target);
+      if (generation !== (row.generation || '') || !row.signedIn) throw unavailable();
+      await verifyAgyLogin(profiles, localAuth, generation);
+      if (op === 'remember') return profiles.saveAgy(alias);
+      if (op === 'accept' && confirm === true && profiles.agyAccounts().blocked) {
+        profiles.expectAgy(null);
+        s.error = '';
+        return;
+      }
+      throw unavailable();
+    } finally { unlock(); }
+  }
+  function change(agent, id, action, target, generation) {
     if (central || !['login', 'logout', 'change', 'cancel'].includes(action)) throw unavailable();
     const r = profiles.find(agent, id), s = state(r);
     if (action === 'cancel') {
       if (s.pending !== 'login' || !s.cancel) throw unavailable();
       s.cancel(); return;
     }
-    if (action === 'change' && agent !== 'antigravity') throw unavailable();
+    const agy = agent === 'antigravity';
+    if (action === 'change' && !agy) throw unavailable();
+    if (target && (!agy || action !== 'change' || !profiles.agyAccounts().saved.some(a => a.id === target))) throw unavailable();
+    if (agy && generation !== undefined && generation !== (r.generation || '')) throw unavailable();
     if (s.pending || s.checking || working(r)) throw inUse();
     const unlock = profiles.lock(agent, id, true);
     const release = holdWork(T('CLI 계정 변경 중입니다.'));
     s.pending = action; s.error = ''; s.cancelled = false;
     s.done = (async () => {
       try {
-        if (action !== 'login') {
+        if (agy && action !== 'login' && r.signedIn && r.fingerprint)
+          await verifyAgyLogin(profiles, localAuth, r.generation);
+        if (action !== 'login' && !(action === 'change' && r.signedIn === false)) {
           await localAuth.run(agent, id, 'logout', s);
           profiles.mark(agent, id, false, true);
           noteLimits(agent, { at: new Date().toISOString(), windows: {} }, true, id);
+          if (agy) resetAgy?.(false);
           s.info = null;
         }
+        if (agy) profiles.expectAgy(target);
         if (action !== 'logout') {
           s.pending = 'login';
           await localAuth.run(agent, id, 'login', s);
-          profiles.mark(agent, id, true, true);
+          // Never assume login succeeded from the exit code alone. An
+          // interrupted check must not expose an unverified replacement.
+          profiles.mark(agent, id, !agy, true);
           noteLimits(agent, { at: new Date().toISOString(), windows: {} }, true, id);
         }
       } catch {
@@ -198,7 +238,14 @@ function createAccounts({ broadcast, STATE_DIR, LOG, jobs, sessions, jobRoot, me
         s.pending = null;
         // Keep the writer lease through identity reconciliation. An earlier
         // login may be restored by the status check, changing the generation.
-        try { await check(profiles.find(agent, id), true); } catch { s.failed = true; }
+        try {
+          await check(profiles.find(agent, id), true);
+          if (agy && !s.error && !s.failed) {
+            if (s.info?.signedIn !== (action !== 'logout')) s.error = T('계정 변경을 마치지 못했습니다. 로그인 상태를 확인하세요.');
+            else if (action === 'change' && !target && r.fingerprint && s.info.generation === identity(r))
+              s.error = T('이전과 같은 계정입니다. 다른 계정을 쓰려면 Google 로그인 화면에서 다른 계정을 선택하세요.');
+          }
+        } catch { s.failed = true; }
         finally { unlock(); release(); }
       }
     })();
@@ -211,7 +258,15 @@ function createAccounts({ broadcast, STATE_DIR, LOG, jobs, sessions, jobRoot, me
       const s = state(r), info = s.info?.generation === identity(r) && s.info;
       const lim = limitView(limits[r.id === 'auto' ? r.agent : r.agent + ':' + slot(r)]);
       const used = usage[r.agent + ':' + identity(r)];
+      let shared;
+      if (!central && local && r.agent === 'antigravity') {
+        const { saved, current, target, blocked } = profiles.agyAccounts();
+        shared = { generation: r.generation || '', active: current?.id || '', expected: target?.alias || '', blocked,
+          saved: saved.map(({ alias, id, generation }) => ({ alias, id,
+            usage: usage['antigravity:' + identity({ id: 'auto', generation })] || null })) };
+      }
       return { agent: r.agent, id: slot(r), alias: r.alias || '', host: r.host || '', running: working(r),
+        ...(shared && { shared }),
         signedIn: s.failed ? null : (info ? info.signedIn : r.signedIn ?? null),
         pending: s.pending || '', checking: !!s.checking, failed: !!s.failed,
         ...(local && { email: info?.email || '', error: s.error || '' }),
@@ -234,11 +289,13 @@ function createAccounts({ broadcast, STATE_DIR, LOG, jobs, sessions, jobRoot, me
         select(agent, target, id);
       } else if (op !== 'list') {
         if (!local) return json(res, 403, { error: T('이 PC의 창에서만 할 수 있습니다') });
-        if (op === 'add' || op === 'rename') {
+        if (agent === 'antigravity' && id === 'auto' && ['remember', 'forget', 'rename', 'accept'].includes(op)) {
+          await editAgy(b);
+        } else if (op === 'add' || op === 'rename') {
           if (op === 'rename' && !id) throw unavailable();
           profiles.add(agent, b.alias, op === 'rename' ? id : null);
         } else if (op === 'status') await inspect(agent, id);
-        else if (b.confirm === true) change(agent, id, op);
+        else if (b.confirm === true) change(agent, id, op, b.target, b.generation);
         else throw unavailable();
       }
       return json(res, 200, view(root, local, usage()));

@@ -596,6 +596,8 @@ mark{background:color-mix(in srgb,var(--warn) 35%,transparent);color:var(--brigh
 .acct-actions input{flex:1 1 100px;min-width:0}
 .acct-row{padding:9px 10px;margin-top:6px;border:1px solid var(--line);border-left:2px solid var(--line2);background:var(--panel2)}
 .acct-row.chosen{border-left-color:var(--accent)}
+.acct-saved{margin-top:10px}
+.acct-saved .acct-head button{color:var(--accent)}
 .acct-row .acct-head{color:var(--muted);font-size:12px}
 .acct-row .acct-head b{color:var(--bright);font-size:13px}
 .acct-selected{color:var(--accent);font-weight:600}

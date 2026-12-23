@@ -18,6 +18,8 @@ Use a native file system on a NAS volume for `data`. Never open the SQLite datab
 
 **Worker sign-ins** · Sign in through [AI accounts](settings.md#ai-accounts) on the worker PC, then choose the PC and account name on the paired coordinator. The worker advertises identifiers and account names. Login files stay on the PC. The named profile must be available on that PC. An account with the same name on another worker cannot take over. The default **Existing CLI login** follows the assigned PC’s CLI settings.
 
+**Multiple Antigravity accounts** · Sign in with Google on each execution PC and choose **Save current account** to name the login. On the coordinator, open a chat and select a name and PC under **AI accounts → Antigravity → This chat**. Each PC advertises only the name matching its active login. Chats on different PCs can use different accounts at once. If an account becomes unavailable, sign back in on its PC or choose a different PC for that chat.
+
 ## Estimating space per project
 
 Open **Tools ▾ → Central NAS · Work settings** or `/cluster`, then select the project and worker. Before saving, click **Estimate space** to see the selected file count, total size, possible extra cache space and free space on the connected PC.

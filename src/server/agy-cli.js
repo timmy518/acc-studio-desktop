@@ -30,7 +30,18 @@ function parseAgyUsage(text) {
 
 function createAgyCli({ AGY_BIN, spawnModel, cleanChildEnv, helperDir, broadcast, noteLimits }) {
   const models = { at: 0, list: [], busy: false };
-  let limitBusy = false, limitAt = 0;
+  let limitBusy = false, limitAt = 0, revision = 0;
+
+  // A quota or catalogue probe may still be running during a sign-in.
+  // Discard its late response even if the next login finishes first.
+  function resetAgy(signedIn) {
+    revision++;
+    models.list = [];
+    models.busy = limitBusy = false;
+    models.at = limitAt = signedIn ? 0 : Date.now();
+    broadcast('meta.changed', {});
+    if (signedIn) { agyModels(true); agyLimitsRefresh(true); }
+  }
 
   // Opening or resuming an ACP session can refresh the same list without a CLI call.
   function noteAgySessionModels(s) {
@@ -49,6 +60,7 @@ function createAgyCli({ AGY_BIN, spawnModel, cleanChildEnv, helperDir, broadcast
   function agyModels(force = false) {
     if (models.busy || (!force && Date.now() - models.at < MODEL_TTL)) return models.list;
     models.busy = true;
+    const started = revision;
     models.at = Date.now();
     let resolve;
     models.pending = new Promise(done => { resolve = done; });
@@ -57,6 +69,7 @@ function createAgyCli({ AGY_BIN, spawnModel, cleanChildEnv, helperDir, broadcast
       if (done) return;
       done = true;
       clearTimeout(timer);
+      if (started !== revision) return resolve(models.list);
       models.busy = false;
       const list = out.split(/\r?\n/).map(l => l.split('\t'))
         .filter(p => p.length >= 2 && MODEL_TOKEN.test(p[0].trim()))
@@ -90,6 +103,7 @@ function createAgyCli({ AGY_BIN, spawnModel, cleanChildEnv, helperDir, broadcast
   function agyLimitsRefresh(force) {
     if (!fs.existsSync(AGY_BIN) || limitBusy || (!force && Date.now() - limitAt < USAGE_TTL)) return;
     limitBusy = true;
+    const started = revision;
     limitAt = Date.now();
     let out = '', c;
     try {
@@ -104,16 +118,17 @@ function createAgyCli({ AGY_BIN, spawnModel, cleanChildEnv, helperDir, broadcast
     c.stdout.on('data', d => out += d);
     c.stderr.on('data', () => {});
     const timer = setTimeout(() => { try { c.kill(); } catch { /* already exited */ } }, 70000);
-    c.on('error', () => { clearTimeout(timer); limitBusy = false; });
+    c.on('error', () => { clearTimeout(timer); if (started === revision) limitBusy = false; });
     c.on('close', () => {
       clearTimeout(timer);
+      if (started !== revision) return;
       limitBusy = false;
       const lim = parseAgyUsage(out);
       if (lim) noteLimits('antigravity', lim);
     });
   }
 
-  return { agyModels, refreshAgyModels, noteAgySessionModels, agyLimitsRefresh };
+  return { agyModels, refreshAgyModels, noteAgySessionModels, agyLimitsRefresh, resetAgy };
 }
 
 module.exports = { createAgyCli };

@@ -169,6 +169,14 @@ function centralWorker({ api, home, workerId, opts, running, studio }) {
       const check = await prepareCheckout({ task, transfer: part => call('transfer', part), home,
         bindings: opts.bindings, cacheBytes: opts.cacheBytes });
       if (task.central.policy.mode === 'studio') await studio.checkout(task, check.cwd);
+      if (lease.verify) {
+        const { createCliAuth, verifyAgyLogin } = require('../server/cli-auth');
+        const cli = require('../server/cli-runtime').createCliRuntime({
+          HOME: require('node:os').homedir(), APP_ROOT: path.resolve(__dirname, '../..'), LOG: path.join(check.dir, 'log'),
+        });
+        const auth = opts.accountAuth || createCliAuth({ ...cli, bins: { antigravity: cli.AGY_BIN }, profiles });
+        await verifyAgyLogin(profiles, auth, profile.generation);
+      }
       if (listener.cancelled || !running()) throw Error(T('사용자가 중단'));
       const closeWatch = require('./worker-changes').watchChanges({ cwd: check.cwd, task, emitLine: events.emitLine });
       let changes;

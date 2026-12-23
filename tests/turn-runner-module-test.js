@@ -210,6 +210,22 @@ test('Codex uses exec when explicitly selected or when the app-server is absent'
   }
 });
 
+test('Antigravity never dispatches a verified PC login to an unbound worker, a different login or after a stop', async () => {
+  for (const agyPrint of [false, true]) {
+    for (const state of ['wrong', 'worker', 'stop', 'ready']) {
+      const f = fixture({ agent: 'antigravity', agyPrint, account: { id: 'auto' } });
+      f.deps.shouldUseWorker = () => state === 'worker';
+      f.job.verifyAccount = async () => {
+        if (state === 'wrong') throw Error('Changed sign-in');
+        if (state === 'stop') f.job.stopped = true;
+      };
+      await f.run();
+      assert.deepEqual(f.launches.map(a => a[0]), state === 'ready' ? [agyPrint ? 'cli' : 'acp'] : []);
+      if (state !== 'ready') assert.equal(f.results[0].ok, false);
+    }
+  }
+});
+
 test('Antigravity checks credits before either local mode and notes the automatic print fallback', async t => {
   const saved = process.env.AGY_ALLOW_CREDITS;
   t.after(() => {

@@ -444,7 +444,7 @@ Codex가 앱 서버 방식으로 물을 때는 질문마다 고를 답이 따로
 | 역할 | 「대화 메뉴 ▾」 → 「역할」 | 대화의 역할 이름과 역할 지시문 | [features.md](features.md) |
 | 보조 세션 작업 로그 | 대화 줄 아래 보조 세션의 이름 | Codex 하위 스레드나 Claude 하위 에이전트의 작업 단계와 쓴 토큰, 5초마다 다시 읽음 | [features.md](features.md#31-대화-목록) |
 
-**[AI 계정 관리](settings.md#ai-계정-관리)**에서 Claude와 Codex 계정을 추가하고 대화마다 다른 계정을 쓸 수 있습니다. Antigravity는 실행 PC의 공유 계정을 변경합니다. 기존 CLI 로그인은 그대로 사용할 수 있습니다.
+**[AI 계정 관리](settings.md#ai-계정-관리)**에서 Claude와 Codex 계정을 추가하고 대화마다 다른 계정을 쓸 수 있습니다. Antigravity에서는 **현재 계정 저장**으로 별칭을 등록하고 **다른 계정으로 로그인**으로 전환합니다. 실행 PC마다 한 계정이 활성화되며 전환할 때 Google에서 다시 로그인합니다.
 
 <p align="center">
   <img src="../images/ko/dark/chat-panel-settings.png" alt="⚙ 설정에서 동시 실행을 무제한으로 선택한 예" width="464">

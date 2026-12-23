@@ -31,6 +31,23 @@ function fixture(t, bin = __filename) {
   return { ...api, state, children: state.children };
 }
 
+test('old model and quota callbacks cannot overwrite a new Antigravity login', async t => {
+  const { refreshAgyModels, agyLimitsRefresh, resetAgy, agyModels, state, children } = fixture(t);
+  const previous = refreshAgyModels();
+  agyLimitsRefresh();
+  resetAgy(false);
+  assert.equal(children.length, 2);
+  resetAgy(true);
+  children[2].finish('new\tNew');
+  children[3].finish('Gemini Models\tWeekly\t80');
+  children[0].finish('old\tOld');
+  children[1].finish('Gemini Models\tWeekly\t0');
+  assert.deepEqual(await previous, [{ slug: 'new', name: 'New' }]);
+  assert.equal(agyModels()[0].slug, 'new');
+  assert.equal(state.notes.length, 1);
+  assert.equal(state.notes[0][1].windows.seven_day.pct, 20);
+});
+
 test('models refresh in the background once an hour and announce changed choices', t => {
   const { agyModels, state, children } = fixture(t);
   assert.deepEqual(agyModels(), []);

@@ -4,6 +4,11 @@
 
 서버 버전은 `package.json`에, Windows 프로그램 버전은 `desktop/release.json`에 기록합니다. 아래는 최신 변경 순입니다.
 
+## 데스크톱 0.5.1 / ACC Studio 1.11.1 — 2026-12-23
+
+- **[AI 계정 관리](docs/ko/settings.md#ai-계정-관리)**에서 여러 Antigravity 계정에 별칭을 붙이고 Google 로그인으로 전환할 수 있습니다. 저장한 계정과 실제 로그인이 다르면 확인할 때까지 요청을 차단합니다.
+- 다른 계정으로 전환해도 계정별 사용량이 유지됩니다. NAS 중앙 서버에서는 각 PC의 활성 계정을 대화별로 선택할 수 있습니다.
+
 ## 데스크톱 0.5.0 / ACC Studio 1.11.0 — 2026-12-23
 
 - **[AI 계정 관리](docs/ko/settings.md#ai-계정-관리)**에서 Claude와 Codex 계정을 추가하고 대화마다 다른 계정을 쓸 수 있습니다. Antigravity는 실행 PC의 공유 계정을 변경합니다. 기존 CLI 로그인은 그대로 사용할 수 있습니다.

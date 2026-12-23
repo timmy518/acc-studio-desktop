@@ -128,6 +128,34 @@ test('an account choice pins the named PC and cannot resume another profile or e
   assert.deepEqual(calls[2].slice(1), [undefined, null]);
 });
 
+test('two Antigravity worker accounts can run side by side and a changed OS login fails closed', async t => {
+  const h = await setup(t), agent = 'antigravity', calls = [], users = ['one', 'two'];
+  for (let i = 0; i < users.length; i++) {
+    const pc = 'pc-' + i;
+    const profiles = require('../src/server/cli-profiles').createProfiles(path.join(h.tmp, pc, 'private'));
+    profiles.identify(agent, 'auto', users[i]);
+    profiles.saveAgy('Alias ' + i);
+    await h.worker(pc, async ({ workerId, task }) => {
+      calls.push([workerId, task.central.account.id]);
+      return { ok: true, answer: 'done', nativeSession: randomUUID() };
+    }, { profiles, accountAuth: { run: async () => ({ signedIn: true, email: users[i] }) } });
+  }
+  const info = await h.api('ai-accounts', { op: 'list' });
+  const choices = users.map((_, i) => info.accounts.find(r => r.agent === agent && r.alias === 'Alias ' + i));
+  for (const r of choices) assert.ok(r.signedIn && !r.shared && !r.email);
+  const select = r => h.api('ai-accounts', { op: 'select', agent, id: r.id, confirm: true });
+  await select(choices[0]);
+  const a = await h.send('first', { agent });
+  await select(choices[1]);
+  const b = await h.send('second', { agent });
+  for (const j of await Promise.all([h.done(a.jobId), h.done(b.jobId)])) assert.ok(j.ok, j.error);
+  assert.deepEqual(calls.map(c => c.join(':')).sort(), choices.map(r => r.id));
+  users[1] = 'unexpected';
+  const rejected = await h.done((await h.send('wrong account', { agent })).jobId);
+  assert.equal(rejected.ok, false);
+  assert.equal(calls.length, 2);
+});
+
 test('NAS persists queued work, prevents cross-device duplicates and resumes the owning PC session', async t => {
   const h = await setup(t);
   const id = await h.api('central/identity');

@@ -24,13 +24,21 @@ const accountHome = who === 'codex' ? process.env.CODEX_HOME : who === 'claude' 
 const mockLogin = path.join(accountHome || path.dirname(LOG), 'fake-login-' + who);
 function signedIn() { return fs.existsSync(mockLogin) ? fs.readFileSync(mockLogin, 'utf8') === 'yes' : !accountHome; }
 if (cfg.accounts && ['auth', 'login', 'logout'].includes(args[0])) {
+  const identityFile = mockLogin + '-identity';
   if (args.includes('status') || args.includes('--status')) {
     if (who === 'claude') console.log(JSON.stringify({ loggedIn: signedIn(), subscriptionType: 'Max', privateData: 'NEVER-EMIT' }));
+    else if (who === 'antigravity' && signedIn()) {
+      const name = fs.existsSync(identityFile) ? fs.readFileSync(identityFile, 'utf8') : 'first';
+      console.log('Signed in as ' + name + '@local.test (Google OAuth).');
+    }
     else console.log(signedIn() ? 'Signed in' : 'Signed out');
     process.exitCode = signedIn() ? 0 : 1;
   } else {
     console.log('NEVER-EMIT');
-    setTimeout(() => fs.writeFileSync(mockLogin, args.includes('logout') ? 'no' : 'yes'), cfg.signInDelay || 5);
+    setTimeout(() => {
+      if (who === 'antigravity' && args[0] === 'login') fs.writeFileSync(identityFile, cfg.agyLogin || 'second');
+      fs.writeFileSync(mockLogin, args.includes('logout') ? 'no' : 'yes');
+    }, cfg.signInDelay || 5);
   }
   return;
 }

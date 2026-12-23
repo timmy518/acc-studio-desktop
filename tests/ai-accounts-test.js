@@ -74,6 +74,52 @@ test('local-only identity checks separate shared logins, including a return to t
   assert.ok(!JSON.stringify(profiles.read()).includes('first-person'));
 });
 
+test('Antigravity names stay on the PC, use one lock and follow the verified OS login', async t => {
+  const { profiles, opts, accounts } = setup(t);
+  const agent = 'antigravity', id = 'auto';
+  let person = 'first';
+  opts.auth.run = async () => ({ signedIn: true, email: person });
+  assert.throws(() => profiles.saveAgy('unknown'));
+  await accounts.inspect(agent, id);
+  const one = profiles.saveAgy('Work');
+  assert.throws(() => profiles.saveAgy('Duplicate login'));
+  const advertised = () => workerProfiles(profiles.advertise()).filter(a => a.agent === agent);
+  assert.deepEqual(advertised(), [{ agent, ...one }]);
+  const lease = profiles.use(agent, one.id, one.generation);
+  assert.throws(() => createProfiles(profiles.dir).lock(agent, id, true));
+  lease.release();
+  const job = { agent, root: 'x', resumeId: 'x' };
+  accounts.start(job);
+  assert.equal(job.resumeId, 'x');
+  await job.verifyAccount();
+  person = 'second';
+  await assert.rejects(job.verifyAccount());
+  job.releaseAccount();
+  await accounts.inspect(agent, id);
+  assert.deepEqual(advertised(), []);
+  assert.throws(() => profiles.use(agent, one.id, one.generation));
+  assert.throws(() => profiles.saveAgy(' work '));
+  const two = profiles.saveAgy('Home');
+  assert.notEqual(two.generation, one.generation);
+  assert.deepEqual(advertised(), [{ agent, ...two }]);
+  const remote = accounts.view('', false, {}).accounts.find(x => x.agent === agent);
+  assert.ok(!('email' in remote) && !('shared' in remote));
+  profiles.expectAgy(one.id);
+  assert.throws(() => accounts.start({ agent }));
+  assert.throws(() => profiles.forgetAgy(one.id));
+  assert.deepEqual(advertised(), []);
+  assert.ok(createProfiles(profiles.dir).agyAccounts().blocked);
+  person = 'FIRST';
+  await accounts.inspect(agent, id);
+  assert.deepEqual(advertised(), [{ agent, ...one }]);
+  assert.equal(profiles.agyAccounts().target, undefined);
+  const raw = JSON.stringify(profiles.read());
+  assert.ok(!raw.includes('first') && !raw.includes('second'));
+  profiles.forgetAgy(one.id);
+  assert.deepEqual(advertised(), []);
+  assert.ok(profiles.matchesAgy(person, ''));
+});
+
 test('external terminal resume stays on the session owner after swapping the default login', t => {
   const { profiles, accounts, id, opts } = setup(t);
   assert.equal(accounts.externalEnv('codex', 'before', 'terminal'), null);

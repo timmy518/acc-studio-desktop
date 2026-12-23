@@ -56,6 +56,25 @@ namespace AccStudio
             await Ui(workspace, "document.querySelector('.acct-group[data-agent=codex] .acct-row:last-child .acct-meter i')?.style.width==='76%' && " +
                 "document.querySelector('.acct-group[data-agent=codex] select').value==='auto'",
                 "isolated fake login has its own allowance and leaves the existing choice intact");
+            await workspace.ExecuteScriptAsync(@"(() => {
+                const g = document.querySelector('.acct-group[data-agent=antigravity]');
+                const actions = g.querySelectorAll('.acct-actions button');
+                actions[1].click();
+                g.querySelector('form input').value='Desktop Google';
+                g.querySelector('form .go').click();
+            })()");
+            await Ui(workspace, "document.querySelector('.acct-group[data-agent=antigravity] .acct-row.chosen b')?.textContent==='Desktop Google'",
+                "saved verified Antigravity login in the standalone WebView");
+            await workspace.ExecuteScriptAsync(@"(() => {
+                const ask=window.confirm;
+                try {
+                    window.confirm=()=>true;
+                    document.querySelector('.acct-group[data-agent=antigravity] .acct-row.chosen .acct-actions button').click();
+                } finally {window.confirm=ask}
+            })()");
+            await Ui(workspace, "document.querySelector('.acct-group[data-agent=antigravity] .acct-row.chosen .acct-info')?.textContent.includes('second@') && " +
+                "document.querySelector('.acct-group[data-agent=antigravity] .acct-saved .acct-row b')?.textContent==='Desktop Google'",
+                "switched fake Antigravity account and retained the original alias");
             await workspace.ExecuteScriptAsync("document.querySelector('#accountsBack').click()");
             await Ui(workspace, "document.querySelector('#accountsBtn').offsetWidth>0 && document.querySelector('#accountsPanel').offsetWidth===0",
                 "back to settings");

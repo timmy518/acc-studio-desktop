@@ -139,7 +139,7 @@ const access = createWindowAccess({
 const { TOKEN_DIR, TOKEN_FILE, LOGIN_GLOBAL_LIMIT, authed } = access;
 
 // ---------- model choices ----------
-const { agyModels, refreshAgyModels, noteAgySessionModels, agyLimitsRefresh } = require('./agy-cli').createAgyCli({
+const { agyModels, refreshAgyModels, noteAgySessionModels, agyLimitsRefresh, resetAgy } = require('./agy-cli').createAgyCli({
   AGY_BIN, spawnModel, cleanChildEnv, helperDir, broadcast, noteLimits: (...args) => noteLimits(...args),
 });
 const { localCodex, refreshCodexModels, syncWorkerModelsCache, effectiveCodexModels, effectiveAgyModels, hasAgentAvailable, codexLevelUnion } = require('./model-catalog').createModelCatalog({
@@ -337,7 +337,7 @@ const { limits, noteLimits, epochIso, limitView, limitLine, availability, models
 });
 const accounts = require('./ai-accounts').createAccounts({
   broadcast, profiles, STATE_DIR, LOG, jobs, sessions, jobRoot, membersOf, rootOf, saveSessions, refresh, cluster, central,
-  limits, noteLimits, limitView, holdWork, spawnModel, cleanChildEnv,
+  limits, noteLimits, limitView, holdWork, spawnModel, cleanChildEnv, resetAgy,
   bins: { claude: CLAUDE_BIN, codex: CODEX_BIN, antigravity: AGY_BIN },
 });
 const { noteCodexLive, codexLimitsFromRollouts } = require('./codex-limits').createCodexLimits({

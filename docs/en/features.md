@@ -742,7 +742,7 @@ These features work only on Windows. The server uses `cmd.exe`, `start`, Windows
 
 ## 14. The ⚙ settings panel
 
-**[AI accounts](settings.md#ai-accounts)** lets you add Claude and Codex logins and choose one for each conversation. Antigravity can switch the shared sign-in on the execution PC. Existing CLI logins still work.
+**[AI accounts](settings.md#ai-accounts)** lets you add Claude and Codex logins and choose one for each conversation. For Antigravity, choose **Save current account** to give a login a name, then **Sign in with another account** to switch. Each execution PC uses one active account at a time. Google sign-in is required when switching.
 
 - **Where**: **⚙** at the far right of the header.
 - **What happens**: changes are saved immediately. Only the **This device** items are saved in this browser; the rest are saved on the server and used the same on PC and phone.
