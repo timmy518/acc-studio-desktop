@@ -18,10 +18,12 @@ function createAgentCommand({
     else if (shouldVersion(job.cwd)) env.WORK_CONTEXT_INDEX = '1';
     if (job.branchKey) env.WORK_BRANCH_KEY = job.branchKey;
     if (tcToolOn(job)) env.AGENT_CHAT_TURN_CONTEXT = '1';
-    if (settingsToolOn(job)) env.AGENT_CHAT_SETTINGS = '1';
+    if (settingsToolOn(job)) {
+      env.AGENT_CHAT_SETTINGS = '1';
+      if (job.root && !job.worker && !['plan','readonly'].includes(job.mode)) env.AGENT_CHAT_GEMINI = '1';
+    }
     if (termToolOn(job)) env.AGENT_CHAT_TERMINAL = '1';
-    const browser = browserToolOn(job);
-    if (browser) env.AGENT_CHAT_BROWSER = browser === 'chrome' ? 'chrome' : '1';
+    if (browserToolOn(job)) env.AGENT_CHAT_BROWSER = '1';
     return env;
   }
 
@@ -63,9 +65,10 @@ function createAgentCommand({
     // bypass (권한 무시): bypassPermissions, nothing is asked, and whatever is asked anyway is allowed here without a card (/api/approval/ask);
     // readonly: no edits or shell at all; plan: planning only. The window's own tools (mcp__agentchat) decide for themselves by mode.
     // The shell is two tools: on Windows Claude Code runs commands with PowerShell, not Bash, so both are named in each list.
-    if (mode === 'plan') args.push('--permission-mode', 'plan');
-    else if (mode === 'readonly') args.push('--permission-mode', 'manual', '--disallowedTools', 'Edit', 'Write', 'NotebookEdit', 'Bash', 'PowerShell');
-    else if (mode === 'auto') args.push('--permission-mode', 'auto', '--allowedTools', 'mcp__agentchat');
+    if (mode === 'plan' || mode === 'readonly') {
+      args.push('--permission-mode', mode === 'plan' ? 'plan' : 'manual',
+        '--disallowedTools', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell');
+    } else if (mode === 'auto') args.push('--permission-mode', 'auto', '--allowedTools', 'mcp__agentchat');
     else if (mode === 'bypass') args.push('--permission-mode', 'bypassPermissions');
     else args.push('--permission-mode', 'manual');
     if (model) args.push('--model', model);
@@ -86,7 +89,7 @@ function createAgentCommand({
 
   function agyCommand(job) {
     const { mode, model, effort, resumeId } = job;
-    job.agyPrint = agyPrintFor(job);
+    job.agyPrint = agyPrintFor(job, job.cwd);
     if (!job.agyPrint) { if (fs.existsSync(AGENTCHAT_MCP)) job.agentTools = true; return { bin: AGY_BIN, args: ['acp'] }; } // the turn runs over ACP: see startAgyAcp
     // Print-mode fallback (AGY_PRINT=1). One turn per process: the prompt goes in as a stream-json user event on stdin; events come back as NDJSON.
     // Print mode cannot ask: a command or an out-of-folder file access is refused and the turn ends there. `--mode plan` does nothing while
@@ -94,7 +97,10 @@ function createAgentCommand({
     const args = ['--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands', '--mode', 'accept-edits'];
     const only = {}; // settings for this run only (never saved)
     if (process.env.AGY_ALLOW_CREDITS !== '1') only.useG1Credits = false; // subscription quota only
-    if (mode === 'plan' || mode === 'readonly') only.permissions = { deny: ['write_file(*)', 'command(*)'] };
+    if (mode === 'plan' || mode === 'readonly') only.permissions = { deny: [
+      'write_file(*)', 'command(*)', 'edit_file(*)', 'write_to_file(*)', 'replace_file_content(*)',
+      'multi_replace_file_content(*)', 'run_command(*)', 'delete_file(*)', 'move_file(*)',
+    ] };
     if (Object.keys(only).length) args.push('--settings', JSON.stringify(only));
     if (model) args.push('--model', model);
     if (effort && !/-(low|medium|high|max)$/.test(model || '')) args.push('--effort', effort);
@@ -108,7 +114,7 @@ function createAgentCommand({
     // codex exec cannot ask: safe stays in the workspace-write sandbox and Codex turns down what would leave it; auto is Codex's own
     // automatic review (--approve-for-me); bypass (권한 무시) runs with no sandbox and no approvals at all
     if (mode === 'safe') args.push('--sandbox', 'workspace-write');
-    else if (mode === 'auto') args.push('--approve-for-me');
+    else if (mode === 'auto') args.push('--approve-for-me', '--sandbox', 'workspace-write');
     else if (mode === 'bypass') args.push('--dangerously-bypass-approvals-and-sandbox');
     else args.push('--sandbox', 'read-only');
     if (model) args.push('-m', model);

@@ -8,8 +8,11 @@ const { T } = require('./i18n');
 const { byLang, CONTEXT_END, ultraLine } = require('./prompts');
 
 // The model approval routes use the same file check as a send from the page.
-// One request carries at most one piece. The upload itself has no byte quota.
+// One request carries at most one piece. Both upload types share the active transfer limit.
 // Keep unfinished files beside uploads, outside both attachment access and backups.
+const MAX_UPLOAD_BYTES = 512 * 1024 * 1024;
+const MAX_TRANSFERS = 32;
+const MAX_LIST_ITEMS = 10000;
 const CHUNK_BYTES = 1024 * 1024;
 function createUploads(UPLOAD_DIR, { transfers = new Map(), holdWork, idleMs = 10 * 60 * 1000 } = {}) {
   const staging = path.resolve(UPLOAD_DIR) + '.pending';
@@ -49,7 +52,7 @@ function createUploads(UPLOAD_DIR, { transfers = new Map(), holdWork, idleMs = 1
   }
 
   function startUpload({ name, type, size }) {
-    if (!Number.isSafeInteger(size) || size < 0) return null;
+    if (!Number.isSafeInteger(size) || size < 0 || size > MAX_UPLOAD_BYTES || transfers.size >= MAX_TRANSFERS) return null;
     const id = randomUUID();
     const part = {
       id, temp: path.join(staging, id + '.part'), result: { ...destination(name, type), size },
@@ -71,8 +74,10 @@ function createUploads(UPLOAD_DIR, { transfers = new Map(), holdWork, idleMs = 1
   // Keep it in the same short-lived registry and consume it on exactly one send.
   function appendList({ listId, offset, files }) {
     if (!Array.isArray(files) || !files.length || !files.every(a => typeof a?.path === 'string')) return null;
-    const part = listId === undefined && offset === 0 ? { id: randomUUID(), items: [] } : transfers.get(listId);
-    if (!part?.items || part.items.length !== offset) return null;
+    const starting = listId === undefined && offset === 0;
+    if (starting && transfers.size >= MAX_TRANSFERS) return null;
+    const part = starting ? { id: randomUUID(), items: [] } : transfers.get(listId);
+    if (!part?.items || part.items.length !== offset || offset + files.length > MAX_LIST_ITEMS) return null;
     clearTimeout(part.timer);
     for (const { path, name, type } of files) part.items.push({ path, name, type });
     transfers.set(part.id, part);
@@ -150,8 +155,7 @@ function createUploads(UPLOAD_DIR, { transfers = new Map(), holdWork, idleMs = 1
 }
 
 function createJobRoutes({
-  central, finishedJob,
-  command,
+  command, isLoopback,
   json, readBody, broadcast, uploads: { saveUpload, validAttachment, startUpload, writeUpload, cancelUpload, appendList, takeList },
   jobs, queues, nextJobId, enqueue, preemptJob, finishJob,
   conversations: { sessions, skey, cache, refresh, rootOf, membersOf, findConversation, sendBatch, sharedConversationOf },
@@ -164,7 +168,7 @@ function createJobRoutes({
       let body;
       try { body = JSON.parse(await readBody(req) || '{}'); }
       catch { return json(res, 400, { error: 'bad json' }); }
-      return action(res, body);
+      return action(res, body, req);
     };
   }
 
@@ -183,7 +187,7 @@ function createJobRoutes({
       await cancelUpload(b?.uploadId);
       return json(res, 200, { ok: true });
     })],
-    ['/api/upload', upload], ['/api/send', post(receive)], ['/api/preempt', post(preempt)],
+    ['/api/upload', upload], ['/api/send', post(send)], ['/api/preempt', post(preempt)],
     ['/api/stop', post(stop)], ['/api/relay', post(relay)], ['/api/fork', post(fork)],
   ]);
 
@@ -241,17 +245,10 @@ function createJobRoutes({
     return '';
   }
 
-  function receive(res, b) {
+  async function send(res, b, req) {
+    const agent = asAgent(b.agent);
     const files = b.fileList ? takeList(b.fileList) : (Array.isArray(b.attachments) ? b.attachments : []);
     if (!files) return listError(res);
-    if (!central) return send(res, b, files);
-    const { fileList, ...body } = b;
-    const attachments = files.map(a => ({ path: a?.path, name: a?.name, type: a?.type }));
-    return central.send({ ...body, attachments }, (id, hash) => send(res, b, files, id, hash), json, res);
-  }
-
-  async function send(res, b, files, requestId, requestDigest) {
-    const agent = asAgent(b.agent);
     const attachments = [];
     for (let i = 0; i < files.length; i++) {
       const file = validAttachment(files[i]);
@@ -279,10 +276,6 @@ function createJobRoutes({
       if (!alt) return json(res, 400, { error: T`폴더가 없습니다: ${cwd}` });
       movedFrom = cwd; cwd = alt;
     }
-    if (central) {
-      try { central.workspaces.project(cwd); } catch (e) { return json(res, 400, { error: e.message }); }
-    }
-    if (central?.policy(cwd).mode === 'hold') return json(res, 409, { error: T('프로젝트 원본이 연결되지 않았습니다. 도구에서 NAS 작업 설정을 열어 폴더를 연결하세요.') });
     // Lead choices must reach per-model validation intact. Never turn a stale
     // or newly introduced option into a request for the default.
     const verify = b.command == null && needsCatalog(b.effort);
@@ -297,6 +290,7 @@ function createJobRoutes({
     if (ultracode && !/\bultracode\b/i.test(text)) text = ultraLine() + '\n' + text;
     const job = {
       id: nextJobId(),
+      fromLocal: isLoopback ? !!isLoopback(req) : undefined,
       agent,
       text,
       cwd,
@@ -308,7 +302,6 @@ function createJobRoutes({
       fork: false,
       status: 'new',
       createdAt: new Date().toISOString(),
-      ...(requestId && { requestId, requestDigest }),
       ultracode
     };
     if (b.command != null) {
@@ -321,10 +314,7 @@ function createJobRoutes({
       catch (e) { return json(res, 400, { error: e.message }); }
     }
     const batch = /^[\w-]{6,40}$/.test(String(b.group || '')) ? sendBatch(String(b.group)) : null; // one message sent to several models at once
-    if (batch) {
-      job.sendGroup = batch.id;
-      central?.loadGroup(batch);
-    }
+    if (batch) job.sendGroup = batch.id;
     if (b.sessionId) attachToConversation(job, rootOf(String(b.sessionId)), b.direct === true);
     else if (batch) {
       if (batch.conv === undefined) batch.conv = b.resume !== false ? sharedConversationOf(b.groupAgents, cwd) : null; // settled by the batch's first request
@@ -392,8 +382,7 @@ function createJobRoutes({
 
   // The model job tool has its own conversation check in agent-routes.js.
   function status(req, res, url) {
-    const id = String(url.searchParams.get('id') || '');
-    const j = jobs.get(id) || finishedJob?.(id);
+    const j = jobs.get(String(url.searchParams.get('id') || ''));
     if (!j) return json(res, 404, { error: 'no such job' });
     return json(res, 200, {
       id: j.id,

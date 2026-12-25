@@ -28,6 +28,19 @@
     .then(r => r.json().catch(() => ({ ok: false, error: T('서버에서 답을 받지 못했습니다. (HTTP {0})', r.status) }))).catch(() => ({ ok: false, error: T('서버에 연결하지 못했습니다.') }));
   const hostOf = u => { try { return new URL(u).host; } catch { return ''; } };
 
+  // Only a signed-in page with control enabled advertises its selection.
+  // This is a UI hint. The server authorizes every request independently.
+  function shareSelection() {
+    const d = document.documentElement.dataset;
+    const c = typeof state === 'object' && state && state.sel;
+    d.accChrome = 'v1';
+    d.accConversation = st.info?.chrome && c?.root && c.root !== '*' ? c.root : '';
+    d.accGemini = st.info?.control && c?.root && c.root !== '*' ? c.root : '';
+    d.accTitle = d.accConversation || d.accGemini ? String(c.name || c.title || '').slice(0, 100) : '';
+  }
+  window.addEventListener('agentchat:select', shareSelection);
+  shareSelection();
+
   // ---- the server's tabs, mirrored ----
   let refreshId = 0;
   async function refresh() {
@@ -37,12 +50,13 @@
     if (!j || refreshId !== requestId) return;
     const changed = !!j.chrome !== !!st.info?.chrome;
     st.info = j;
+    shareSelection();
     settingRow();
     if (j.available) register();
     if (j.chrome && !st.chromeRegistered) registerChrome();
     for (const tab of SidePane.tabs()) if (tab.type === 'chrome') {
       if (!j.chrome) tab.close();
-      else { tab.setLocalOnly(!remoteOk()); tab.data.updateWorkers?.(); }
+      else tab.setLocalOnly(!remoteOk());
     }
     if (changed) SidePane.refreshMenu();
     if (!j.available) return;
@@ -103,63 +117,65 @@
       box.append(el('p', '', T('먼저 대화를 선택하세요.')));
       return;
     }
-    const intro = el('p', '', T('자동·권한 무시는 바로 실행합니다. 안전 모드에서는 확장 창에서 허용 범위를 고릅니다. 읽기만·계획만은 글만 읽습니다.'));
-    const nas = Array.isArray(st.info?.chromeWorkers);
-    const worker = el('select', 'sb-url');
-    const choice = el('label', '', T('Chrome을 사용할 PC'));
-    choice.append(worker);
+    const intro = el('p', '', T('자동·권한 무시는 바로 실행합니다. 안전 모드에서는 숫자가 뜬 확장 아이콘을 눌러 요청을 확인하세요. 읽기만·계획만은 글만 읽습니다.'));
+    const download = el('a', 'sb-extension', T('Chrome 확장 다운로드 (.zip)'));
+    download.href = '/api/browser/chrome-extension.zip';
+    download.download = 'ACC-Studio-for-Chrome.zip';
     const steps = el('ol');
-    steps.append(el('li', '', T('chrome://extensions에서 개발자 모드를 켜고 압축해제된 확장 프로그램 로드로 chrome-extension 폴더를 선택하세요.')),
-      el('li', '', nas ? T('아래에서 선택한 PC의 Chrome에서 HTTPS 탭을 열고 ACC Studio for Chrome 아이콘을 누르세요.') : T('서버 PC의 Chrome에서 연결할 HTTPS 탭을 열고 ACC Studio for Chrome 아이콘을 누르세요.')),
-      el('li', '', T('아래에서 코드를 발급하고 확장 창에만 붙여 넣은 뒤 연결하세요.')));
+    steps.append(el('li', '', T('확장 파일을 풀고 chrome://extensions에서 개발자 모드 → 압축해제된 확장 프로그램 로드로 폴더를 선택하세요.')),
+      el('li', '', T('처음 한 번, 로그인한 이 ACC 탭에서 확장 아이콘을 눌러 자동 연결을 켜고 주소를 허용하세요.')),
+      el('li', '', T('공유할 HTTPS 탭에서 아이콘을 누르세요. 다른 연결이 보이면 ‘현재 탭 연결’을 고르고 대화를 선택하세요.')));
     const status = el('strong'), origin = el('div', 'sb-chrome-site');
     status.setAttribute('role', 'status');
     const field = el('input', 'sb-url');
     field.readOnly = true; field.autocomplete = 'off'; field.spellcheck = false;
     field.setAttribute('aria-label', T('일회용 연결 코드'));
     field.onclick = () => field.select();
-    const create = button('sm sb-go', T('연결 코드 발급'));
+    const create = button('sm sb-go', T('서버 PC용 코드 발급'));
     const copy = button('sm sb-go', T('코드 복사'));
     const stop = button('sm', T('연결 끊기'));
     const actions = el('div', 'sb-chrome-actions');
     actions.append(create, copy, stop);
     const info = el('p', 'sb-chrome-info');
-    box.append(el('small', '', 'ACC STUDIO  /  CHROME'), el('h2', '', T('Chrome 탭 연결')), intro, steps, ...(nas ? [choice] : []), status, origin, field, actions, info);
+    box.append(el('small', '', 'ACC STUDIO  /  CHROME'), el('h2', '', T('Chrome 탭 연결')), intro, download, steps, status, origin, info, field, actions);
     let current = '', disposed = false, busy = false, timer, queued;
-    if (nas) {
-      tab.data.updateWorkers = () => {
-        const previous = worker.value, initial = !worker.options.length;
-        const list = st.info.chromeWorkers || [];
-        worker.replaceChildren(new Option(T('실행 PC 선택'), ''));
-        for (const w of list) {
-          const name = list.some(x => x !== w && x.name === w.name) ? w.name + ' (' + w.id + ')' : w.name;
-          worker.add(new Option(name, w.id));
-        }
-        worker.value = initial && list.length === 1 ? list[0].id : list.some(w => w.id === previous) ? previous : '';
-        create.disabled = busy || !worker.value;
-      };
-      worker.onchange = () => { create.disabled = busy || !worker.value; };
-      tab.data.updateWorkers();
-    }
-    function paint(data) {
-      if (nas) {
-        if (data.worker) worker.value = data.worker;
-        worker.disabled = !!data.id;
-        create.disabled = !worker.value;
+    function readiness() {
+      const d = document.documentElement.dataset;
+      const ready = !current && !!st.info?.chrome && d.accReady === 'v1' && d.accConversation === tab.conv;
+      if (ready !== box.classList.contains('is-ready')) {
+        box.classList.toggle('is-ready', ready);
+        create.classList.toggle('sb-go', !ready);
+        if (ready) info.after(download);
+        else steps.before(download);
       }
+      if (!current) {
+        status.textContent = ready ? T('자동 연결 준비됨') : T('연결 전');
+        info.textContent = ready ? T('공유할 HTTPS 탭에서 확장 아이콘을 누르세요. 다른 연결이 보이면 목록에서 ‘현재 탭 연결’을 고르세요.') :
+          T('서버 PC의 Chrome에는 일회용 코드로도 연결할 수 있습니다.');
+      }
+      steps.hidden = ready || !!current;
+    }
+    const readinessObserver = new MutationObserver(readiness);
+    readinessObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-acc-ready', 'data-acc-conversation'] });
+    function paint(data) {
       const waiting = data.state === 'waiting', paired = data.state === 'connected';
       if (data.id !== current || !waiting) field.value = '';
       if (data.code) field.value = data.code;
       current = data.id || '';
+      box.classList.toggle('is-linked', paired);
+      download.hidden = paired;
       create.hidden = !!current;
       copy.hidden = field.hidden = !field.value;
       stop.hidden = !current;
       origin.textContent = data.origin || '';
-      status.textContent = paired ? (data.pending ? T('Chrome 요청 처리 중') : T('연결됨')) : waiting ? T('코드 입력 대기 중') : T('연결 전');
+      status.textContent = paired ? (data.pending ? T('Chrome 요청 처리 중') : data.account ? T('ACC 로그인으로 연결됨') : T('연결됨')) : waiting ? T('코드 입력 대기 중') : T('연결 전');
       info.textContent = paired && !data.managed ? T('현재 버전은 요청마다 확인합니다. 서버와 확장을 업데이트하고 새 코드로 연결하세요.') :
-        paired ? T('확장 창과 탭을 열어 두세요. 주소가 바뀌거나 1시간이 지나면 연결이 끝납니다.') :
+        paired && data.account ? T('ACC와 공유 탭을 열어 두세요. 팝업을 닫아도 연결됩니다. 대화를 바꾸거나 로그아웃하면 연결이 끝납니다.') :
+        paired ? T('공유 탭을 열어 두세요. 팝업을 닫아도 연결됩니다. 주소가 바뀌거나 1시간이 지나면 연결이 끝납니다.') :
         waiting && !field.value ? T('이전에 발급한 코드가 없으면 연결을 끊고 다시 발급하세요.') :
-        T('코드는 5분 동안 한 번만 쓸 수 있습니다. 대화에 보내지 마세요.');
+        waiting ? T('코드는 5분 동안 한 번만 쓸 수 있습니다. 대화에 보내지 마세요.') :
+        '';
+      readiness();
     }
     async function update(op = 'chrome-status') {
       if (disposed) return;
@@ -170,16 +186,13 @@
       clearTimeout(timer);
       busy = true;
       if (op !== 'chrome-status') create.disabled = stop.disabled = true;
-      if (nas && op === 'chrome-pair') worker.disabled = true;
-      const r = await post(op, { conv: tab.conv, id: current, ...(nas && op === 'chrome-pair' && { worker: worker.value }) });
+      const r = await post(op, { conv: tab.conv, id: current });
       busy = false;
       if (disposed) {
         if (r.code && r.id && op === 'chrome-pair') post('chrome-close', { conv: tab.conv, id: r.id });
         return;
       }
-      create.disabled = nas && !worker.value;
-      worker.disabled = !!current;
-      stop.disabled = false;
+      create.disabled = stop.disabled = false;
       if (r.ok) paint(r);
       else if (r.code === 'view-only') { field.value = ''; tab.close(); refresh(); return; }
       else status.textContent = r.error || T('서버에 연결하지 못했습니다.');
@@ -197,6 +210,7 @@
     tab.data.refresh = () => update();
     tab.data.dispose = () => {
       disposed = true;
+      readinessObserver.disconnect();
       clearTimeout(timer);
       field.value = '';
       if (current && st.info?.chrome) post('chrome-close', { conv: tab.conv, id: current });
@@ -516,7 +530,7 @@
       box.dataset.wired = '1';
       box.addEventListener('change', async () => {
         const on = box.checked;
-        if (on && typeof askYes === 'function' && !await askYes(T('로그인한 다른 기기에서도 이 PC의 브라우저를 조작하고 Chrome 탭 연결을 관리할 수 있게 할까요? 브라우저의 로그인을 그대로 사용합니다. 연결할 탭은 이 PC의 확장에서 직접 선택합니다.'), { ok: T('허용') })) { box.checked = false; return; }
+        if (on && typeof askYes === 'function' && !await askYes(T('로그인한 다른 기기에서 이 PC의 브라우저를 조작하고 각 기기의 Chrome 탭을 연결할 수 있게 할까요? 브라우저의 로그인을 그대로 사용합니다. 공유할 탭은 확장에서 직접 선택합니다.'), { ok: T('허용') })) { box.checked = false; return; }
         const r = await fetch('/api/setting', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Agent-Chat': '1' }, body: JSON.stringify({ sidePane: { remoteBrowser: on } }) }).then(x => x.json()).catch(() => ({ error: T('저장하지 못했습니다') }));
         if (r.error) { say(r.error, 'err'); box.checked = !on; return; }
         const s = byId('setSaved'); if (s) { s.textContent = T('저장됨'); setTimeout(() => { if (s.textContent === T('저장됨')) s.textContent = ''; }, 1800); }

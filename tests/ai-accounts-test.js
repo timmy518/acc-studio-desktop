@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { createProfiles, workerProfiles } = require('../src/server/cli-profiles');
+const { createProfiles } = require('../src/server/cli-profiles');
 const { createAccounts } = require('../src/server/ai-accounts');
 const { createSubscriptionLimits } = require('../src/server/subscription-limits');
 const { createUsage } = require('../src/server/usage');
@@ -44,7 +44,7 @@ test('the catalogue owns paths, holds no credentials and protects running PC job
   release();
   profiles.mark('codex', id, false, true);
   assert.throws(() => profiles.use('codex', id));
-  assert.deepEqual(profiles.advertise(), []);
+  assert.equal(other.find('codex', id).signedIn, false);
 });
 
 test('login holds its lease until the provider identity is confirmed', async t => {
@@ -83,8 +83,8 @@ test('Antigravity names stay on the PC, use one lock and follow the verified OS 
   await accounts.inspect(agent, id);
   const one = profiles.saveAgy('Work');
   assert.throws(() => profiles.saveAgy('Duplicate login'));
-  const advertised = () => workerProfiles(profiles.advertise()).filter(a => a.agent === agent);
-  assert.deepEqual(advertised(), [{ agent, ...one }]);
+  const active = () => accounts.view('', true, {}).accounts.find(r => r.agent === agent).shared.active;
+  assert.equal(active(), one.id);
   const lease = profiles.use(agent, one.id, one.generation);
   assert.throws(() => createProfiles(profiles.dir).lock(agent, id, true));
   lease.release();
@@ -96,27 +96,27 @@ test('Antigravity names stay on the PC, use one lock and follow the verified OS 
   await assert.rejects(job.verifyAccount());
   job.releaseAccount();
   await accounts.inspect(agent, id);
-  assert.deepEqual(advertised(), []);
+  assert.equal(active(), '');
   assert.throws(() => profiles.use(agent, one.id, one.generation));
   assert.throws(() => profiles.saveAgy(' work '));
   const two = profiles.saveAgy('Home');
   assert.notEqual(two.generation, one.generation);
-  assert.deepEqual(advertised(), [{ agent, ...two }]);
+  assert.equal(active(), two.id);
   const remote = accounts.view('', false, {}).accounts.find(x => x.agent === agent);
   assert.ok(!('email' in remote) && !('shared' in remote));
   profiles.expectAgy(one.id);
   assert.throws(() => accounts.start({ agent }));
   assert.throws(() => profiles.forgetAgy(one.id));
-  assert.deepEqual(advertised(), []);
+  assert.equal(accounts.view('', true, {}).accounts.find(r => r.agent === agent).shared.blocked, true);
   assert.ok(createProfiles(profiles.dir).agyAccounts().blocked);
   person = 'FIRST';
   await accounts.inspect(agent, id);
-  assert.deepEqual(advertised(), [{ agent, ...one }]);
+  assert.equal(active(), one.id);
   assert.equal(profiles.agyAccounts().target, undefined);
   const raw = JSON.stringify(profiles.read());
   assert.ok(!raw.includes('first') && !raw.includes('second'));
   profiles.forgetAgy(one.id);
-  assert.deepEqual(advertised(), []);
+  assert.equal(active(), '');
   assert.ok(profiles.matchesAgy(person, ''));
 });
 
@@ -167,8 +167,10 @@ test('a remote window can select a profile for this chat but cannot inspect logi
   assert.equal(result.value.choices.find(x => x.agent === 'codex').override, id);
   assert.ok(!JSON.stringify(result).includes('local-only'));
   assert.ok(!JSON.stringify(result).includes('fingerprint'));
-  assert.deepEqual(workerProfiles([{ agent: 'codex', id, alias: 'work', secret: 'private' }]),
-    [{ agent: 'codex', id, alias: 'work', generation: '' }]);
+  assert.equal((await invoke({ ...b, root: 'chat', agent: 'antigravity', id: 'auto' })).status, 409);
+  for (const op of ['remember', 'change', 'forget', 'accept', 'login', 'logout']) {
+    assert.equal((await invoke({ op, agent: 'antigravity', id: 'auto', confirm: true })).status, 403);
+  }
 });
 
 test('delegation checks the target chat’s own quota and never merges windows between profiles', t => {

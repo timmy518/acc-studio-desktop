@@ -174,11 +174,18 @@ async function stop(run, ST) {
   const jobE = sentE.json && sentE.json.jobId;
   await until(async () => ((await call('GET', '/api/job?id=' + encodeURIComponent(jobE))).json || {}).status === 'done', 15000);
   await sleep(300);
-  // the models summary is the list tool's, asked here with that turn's key (its unknown-type event changes nothing, as checked below)
-  const mc = (((await call('POST', '/api/agent/conversations', { jobId: jobE })).json || {}).models || []).find(x => x.agent === 'claude') || {};
+  // Check the summary after the unknown-type event, from a turn whose key is still live.
+  const expired = await call('POST', '/api/agent/conversations', { jobId: jobE });
+  check('E: the completed turn cannot query limits', expired.status === 403, String(expired.status));
+  fs.writeFileSync(path.join(ST, 'fake.json'), JSON.stringify({ usage: USAGE, delay: { claude: 1500 } }));
+  const reader = await call('POST', '/api/send', { agent: 'claude', text: 'limits', cwd: path.join(ST, 'work'), mode: 'readonly', resume: false });
+  const jobId = reader.json?.jobId;
+  if (!jobId || !await AK.agentKeyWait(ST, jobId)) throw Error('missing live helper key');
+  const mc = (((await call('POST', '/api/agent/conversations', { jobId })).json || {}).models || []).find(x => x.agent === 'claude') || {};
   check('E: list_conversations shows the Fable week once, by its name, for a Fable default', JSON.stringify(mc.left) === JSON.stringify({ seven_day: '39%', 'Fable · 주간': '89%' }), JSON.stringify(mc));
   const uw = ((await lim()).claude || {}).windows || {};
   check('E: an event with only an unknown type adds no window and leaves the figures as they were', JSON.stringify(Object.keys(uw).sort()) === JSON.stringify(['Fable · 주간', 'seven_day']) && (uw.seven_day || {}).at === newer, JSON.stringify([sentE.status, uw]).slice(0, 400));
+  await until(async () => ((await call('GET', '/api/job?id=' + encodeURIComponent(jobId))).json || {}).status === 'done', 15000);
   await stop(run, ST);
 
   console.log(out.join('\n'));

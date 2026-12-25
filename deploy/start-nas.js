@@ -17,11 +17,6 @@ const state = path.join(history, 'state');
 const library = path.join(dataRoot, 'materials');
 const catalog = path.join(dataRoot, 'nas-catalog');
 const accessDir = path.join(dataRoot, 'access');
-const central = process.env.ACC_NAS_CENTRAL === '1';
-if (central) {
-  Object.assign(process.env, { WORK_ALLOW_ANY_FOLDER: '0', WORK_ENABLE_FILE_JOURNAL: '1', WORK_ISOLATE_IMPORTS: '1',
-    WORK_VERSION_STATE_DIR: state, AGENTCHAT_DISABLE_AUTO_PUSH: '1' });
-}
 
 for (const dir of [area, history, state, library, catalog, path.join(dataRoot, 'pending'), accessDir]) {
   fs.mkdirSync(dir, { recursive: true });
@@ -36,7 +31,7 @@ try {
   const existing = fs.readdirSync(area, { withFileTypes: true })
     .filter(d => d.isDirectory() && !d.name.startsWith('.'))
     .map(d => path.join(area, d.name));
-  if (existing.length > 0 && !central) {
+  if (existing.length > 0) {
     defaultProjectDir = existing.includes(defaultProjectDir) ? defaultProjectDir : existing[0];
   } else {
     fs.mkdirSync(defaultProjectDir, { recursive: true });
@@ -52,10 +47,6 @@ if (!process.env.AGENTCHAT_MASTER_KEY_FILE) {
   process.env.AGENTCHAT_MASTER_KEY_FILE = fs.existsSync(containerKey)
     ? containerKey
     : path.join(path.dirname(dataRoot), 'agentchat-secrets', 'master.key');
-}
-
-if (central && process.env.ACC_CENTRAL_GATE === '1' && !fs.existsSync(process.env.AGENTCHAT_MASTER_KEY_FILE)) {
-  throw Error('Missing central master key. Restore the original keys mount, or prepare a new empty instance before starting.');
 }
 
 // Load or mint cluster.token inside AES-256-GCM encrypted vault (ZERO plaintext token files!)
@@ -126,5 +117,5 @@ Object.assign(process.env, {
 const vSt = vault.vaultStatus(state);
 const aSt = loginAuth.authStatus(state);
 console.log(`[NAS Coordinator] data=${dataRoot} port=${port} vaultKeyId=${vSt.keyId} keys=${vSt.keys.join(',')} auth=scrypt(hasRecovery=${aSt.hasRecovery})`);
-process.argv = [process.execPath, path.join(appRoot, 'src', 'server', 'live-view.js'), port, ...(central && process.env.LIVE_VIEW_HOST === '127.0.0.1' ? [] : ['--lan'])];
+process.argv = [process.execPath, path.join(appRoot, 'src', 'server', 'live-view.js'), port, '--lan'];
 require(path.join(appRoot, 'src', 'server', 'live-view.js'));

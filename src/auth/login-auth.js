@@ -44,12 +44,12 @@ function verifySecret(plain, record) {
   try {
     const salt = Buffer.from(record.salt, 'base64');
     const expected = Buffer.from(record.hash, 'base64');
-    const p = record.params || SCRYPT_PARAMS;
-    const keylen = Number(p.keylen) || expected.length || 32;
+    const { N, r, p, keylen = expected.length } = record.params ?? SCRYPT_PARAMS;
+    if (!Number.isInteger(N) || N < 1024 || N > 1048576 || (N & (N - 1)) !== 0 ||
+        !Number.isInteger(r) || r < 1 || r > 32 || !Number.isInteger(p) || p < 1 || p > 16 ||
+        keylen !== expected.length || keylen !== SCRYPT_PARAMS.keylen) return false;
     const derived = crypto.scryptSync(Buffer.from(String(plain), 'utf8'), salt, keylen, {
-      N: Number(p.N) || SCRYPT_PARAMS.N,
-      r: Number(p.r) || SCRYPT_PARAMS.r,
-      p: Number(p.p) || SCRYPT_PARAMS.p
+      N, r, p, maxmem: 256 * 1024 * 1024
     });
     return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
   } catch {
@@ -159,6 +159,7 @@ function verifyPassword(stateDir, candidate) {
 }
 
 function recoverWithCode(stateDir, recoveryCode, newPassword) {
+  const cleanPw = normalizePassword(newPassword);
   const doc = loadDoc(stateDir);
   if (!doc || !doc.recovery || !doc.recovery.hash) {
     throw Error(T('등록된 복구 코드가 없습니다. DSM 터미널 또는 PC에서 비밀번호를 재설정하세요.'));
@@ -170,7 +171,6 @@ function recoverWithCode(stateDir, recoveryCode, newPassword) {
   if (!verifySecret(normCode, doc.recovery)) {
     return { ok: false, error: T('복구 코드가 일치하지 않습니다.') };
   }
-  const cleanPw = normalizePassword(newPassword);
   const now = new Date().toISOString();
   const nextRecovery = generateRecoveryCode();
   doc.password = { ...hashSecret(cleanPw), updatedAt: now };

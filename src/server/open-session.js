@@ -1,12 +1,22 @@
 'use strict';
 
 const fs = require('fs');
+const crypto = require('node:crypto');
 const path = require('path');
 
 function createOpenSession({
   importHome, HOME, CLAUDE_PROJECTS, CODEX_SESSIONS, CLAUDE_BIN, CODEX_BIN, AGY_BIN,
   NAME, T, rootOf, busyOf, spawn, spawnSync, tmpdir, externalEnv,
 }) {
+  // A batch file doubles percent signs. For cmd /c, pass such paths through
+  // the environment so embedded %names% are not expanded a second time.
+  const batchPath = value => value.replace(/%/g, '%%');
+  function commandPath(value, key, env) {
+    if (!value.includes('%')) return value;
+    env[key] = value;
+    return '%' + key + '%';
+  }
+
   const CLAUDE_DATA = path.join(importHome, 'AppData', 'Local', 'Claude-Data');
   let appLinkCache = { at: 0, map: {} };
   function claudeAppLinks() {
@@ -26,7 +36,7 @@ function createOpenSession({
             } else if (/^local_.*\.json$/.test(entry.name)) {
               try {
                 const item = JSON.parse(fs.readFileSync(file, 'utf8'));
-                if (item.cliSessionId && item.sessionId) {
+                if (item.cliSessionId && typeof item.sessionId === 'string' && /^[0-9a-zA-Z_-]{1,128}$/.test(item.sessionId)) {
                   map[item.cliSessionId] = {
                     link: `claude://claude.ai/epitaxy/${item.sessionId}`,
                     title: item.title || '', archived: !!item.isArchived,
@@ -58,7 +68,7 @@ function createOpenSession({
       if (!/^(CLAUDE|ANTHROPIC)/i.test(key)) env[key] = value;
     }
     try {
-      const line = `start "" /min /d "${dir}" "${CLAUDE_BIN}" --desktop --resume ${sessionId}`;
+      const line = `start "" /min /d "${commandPath(dir, 'ACC_OPEN_DIR', env)}" "${commandPath(CLAUDE_BIN, 'ACC_OPEN_CLI', env)}" --desktop --resume ${sessionId}`;
       spawn('cmd.exe', ['/c', line], { windowsVerbatimArguments: true, detached: true, stdio: 'ignore', windowsHide: true, env }).unref();
     } catch (e) { return { ok: false, error: T('Claude CLI를 실행하지 못했습니다: {0}', e.message) }; }
     const pending = new Promise(resolve => {
@@ -132,11 +142,16 @@ function createOpenSession({
     // A small batch file avoids quoting problems; `start` gives it its own visible console (Windows Terminal when available).
     const bin = agent === 'claude' ? CLAUDE_BIN : agent === 'antigravity' ? AGY_BIN : CODEX_BIN;
     const verb = agent === 'claude' ? '--resume' : agent === 'antigravity' ? '--conversation' : 'resume';
-    const tmp = path.join(tmpdir(), `agentchat-open-${Date.now().toString(36)}.cmd`);
+    const tmp = path.join(tmpdir(), `agentchat-open-${crypto.randomUUID()}.cmd`);
     try {
-      fs.writeFileSync(tmp, `@echo off\r\ntitle ${NAME[agent]} ${sessionId.slice(0, 8)}\r\ncd /d "${dir}"\r\n"${bin}" ${verb} ${sessionId}\r\n`);
+      fs.writeFileSync(tmp, `@echo off\r\nsetlocal DisableDelayedExpansion\r\ntitle ${NAME[agent]} ${sessionId.slice(0, 8)}\r\ncd /d "${batchPath(dir)}"\r\n"${batchPath(bin)}" ${verb} ${sessionId}\r\n`, { flag: 'wx', mode: 0o600 });
+      setTimeout(() => fs.unlink(tmp, () => {}), 15000).unref();
       const wt = findWt();
-      const line = wt ? `start "" "${wt}" -d "${dir}" cmd /k "${tmp}"` : `start "" cmd /k "${tmp}"`;
+      // A trailing backslash would escape the closing quote in wt's argv.
+      const wtDir = dir.endsWith('\\') ? dir + '.' : dir;
+      if ([wt, wtDir, tmp].some(p => p?.includes('%'))) env ??= { ...process.env };
+      const script = commandPath(tmp, 'ACC_OPEN_SCRIPT', env);
+      const line = wt ? `start "" "${commandPath(wt, 'ACC_OPEN_WT', env)}" -d "${commandPath(wtDir, 'ACC_OPEN_DIR', env)}" cmd /k "${script}"` : `start "" cmd /k "${script}"`;
       spawn('cmd.exe', ['/c', line], { ...(env && { env }), windowsVerbatimArguments: true, detached: true, stdio: 'ignore', windowsHide: true }).unref();
       return { ok: true, how: wt ? 'Windows Terminal' : T('명령 프롬프트'), cmd: `${path.basename(bin)} ${verb} ${sessionId}` };
     } catch (e) { return { ok: false, error: T('터미널을 열지 못했습니다: {0}', e.message) }; }

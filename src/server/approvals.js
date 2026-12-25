@@ -13,6 +13,7 @@ function createApprovals({ jobs, getSettings, rootOf, saveSessions, broadcast, T
   // the optional question fields, but never expose the resolver, timer or request ID.
   const toolView = a => ({
     id: a.id, jobId: a.jobId, agent: a.agent, tool: a.tool, summary: a.summary, input: a.input, created: a.created,
+    ...(a.localOnly ? { localOnly: true } : {}),
   });
   const approvalView = a => ({ ...toolView(a), kind: a.kind || null, choices: a.choices || null });
   function pendingApprovals() { return [...approvals.values()].map(approvalView); }
@@ -21,7 +22,7 @@ function createApprovals({ jobs, getSettings, rootOf, saveSessions, broadcast, T
   // Keep both ends of long commands visible on the card.
   function approvalSummary(tool, input, max = 1600) {
     const i = input || {};
-    const d = String(i.command || i.file_path || i.url || i.pattern || i.query || i.description || i.path ||
+    const d = String(i.command || i.file_path || i.notebook_path || i.url || i.pattern || i.query || i.description || i.path ||
       (i.agent && i.instruction ? T`${i.agent}에게 위임: ${i.instruction}` : '') || i.instruction || i.message || '');
     if (d.length <= max) return d;
     const head = Math.floor(max * 0.7);
@@ -51,6 +52,7 @@ function createApprovals({ jobs, getSettings, rootOf, saveSessions, broadcast, T
         id, jobId: job.id, agent: job.agent, tool: String(card.tool || '승인'), input: card.input || {},
         summary: String(card.summary || ''), created: new Date().toISOString(), kind: card.kind || 'choice',
         choices: card.choices, requestId: card.requestId, resolve,
+        localOnly: card.localOnly === true, rememberKey: card.rememberKey,
       };
       const wait = Math.min(Number(card.timeoutMs) || APPROVAL_TIMEOUT_MS, APPROVAL_TIMEOUT_MS);
       a.timer = setTimeout(() => approvalDecide(id, false, false, T`대기 시간(${Math.round(wait / 6000) / 10}분)이 지나 거부되었습니다`), wait);
@@ -80,7 +82,7 @@ function createApprovals({ jobs, getSettings, rootOf, saveSessions, broadcast, T
     clearTimeout(a.timer);
     if (allow && remember) {
       const job = jobs.get(a.jobId);
-      if (job) (job.allowTools = job.allowTools || new Set()).add(a.tool);
+      if (job) (job.allowTools = job.allowTools || new Set()).add(a.rememberKey || a.tool);
     }
     broadcast('approval.done', { id, allow, jobId: a.jobId });
     a.resolve(allow ? { behavior: 'allow', updatedInput: a.input } : { behavior: 'deny', message: message || '사용자가 거부했습니다' });

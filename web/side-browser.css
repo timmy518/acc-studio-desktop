@@ -23,11 +23,13 @@
 .sb-chrome h2{margin:4px 0 10px;color:var(--bright);font-size:18px}
 .sb-chrome p{margin:8px 0 16px}
 .sb-chrome ol{padding:14px 12px 14px 36px;margin:16px 0 22px;background:var(--panel2);border-left:2px solid var(--accent)}
+.sb-chrome.is-ready strong,.sb-chrome.is-linked strong{display:block;margin-top:16px;color:var(--accent);font-size:15px}
+.sb-chrome.is-ready .sb-chrome-info,.sb-chrome.is-linked .sb-chrome-info{color:var(--text);font-size:13px}
+.sb-chrome.is-ready .sb-extension{font-size:12px;color:var(--muted)}
+.sb-chrome .sb-extension{display:inline-block;color:var(--accent);text-underline-offset:3px;font-weight:600}
 .sb-chrome li+li{margin-top:8px}
 .sb-chrome li::marker{color:var(--accent)}
 .sb-chrome .sb-url{display:block;box-sizing:border-box;width:100%;margin:10px 0;color:var(--text)}
-.sb-chrome label{display:block;margin-bottom:18px;color:var(--muted)}
-.sb-chrome select.sb-url{height:34px;margin-top:4px}
 .sb-chrome-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .sb-chrome-actions button.sm{height:32px;padding:0 14px;border-radius:0}
 .sb-chrome .sb-go{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}

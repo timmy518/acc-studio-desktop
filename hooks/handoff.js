@@ -78,9 +78,10 @@ function isAutomatedPrompt(text) {
   return !t || /^</.test(t) || /^\[Request interrupted/i.test(t);
 }
 
-function readEntries(file) {
+function readEntries(file, localRoot) {
   let text;
   try {
+    if (localRoot && (!fs.lstatSync(path.dirname(file)).isDirectory() || !fs.lstatSync(file).isFile())) return [];
     const st = fs.statSync(file);
     if (st.size > MAX_READ_BYTES) {
       const fd = fs.openSync(file, 'r');
@@ -94,7 +95,7 @@ function readEntries(file) {
     }
   } catch (e) { return []; }
   return text.split(/\r?\n/).filter(Boolean)
-    .map(l => { try { return JSON.parse(l); } catch (e) { return null; } }).filter(Boolean);
+    .map(l => { try { return localRoot ? localEntry(l, localRoot) : JSON.parse(l); } catch (e) { return null; } }).filter(Boolean);
 }
 function centralReachable() {
   try { fs.mkdirSync(CENTRAL_DIR, { recursive: true }); fs.accessSync(CENTRAL_DIR, fs.constants.W_OK); return true; } catch (e) { return false; }
@@ -123,11 +124,41 @@ function appendLocal(root, lines) {
   if (!fs.existsSync(gi)) fs.writeFileSync(gi, '*\n'); // keep the fallback log out of git
   fs.appendFileSync(path.join(dir, LOCAL_NAME), lines.join(''));
 }
+// A checkout may supply its own fallback log. Only import fields written by this
+// hook, and bind the folder to the checkout that actually supplied the record.
+function localEntry(line, root) {
+  let entry;
+  try { entry = JSON.parse(line); } catch { return null; }
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+  const { agent, role, ts, session_id, summary } = entry;
+  if (typeof agent !== 'string' || !/^[a-z0-9_-]{1,32}$/i.test(agent)) return null;
+  if (!['user', 'assistant', 'note', 'system'].includes(role)) return null;
+  if (typeof ts !== 'string' || !Number.isFinite(Date.parse(ts))) return null;
+  if (session_id != null && (typeof session_id !== 'string' || session_id.length > 160 || /[<>\x00-\x1f]/.test(session_id))) return null;
+  if (summary !== undefined && typeof summary !== 'string') return null;
+  const clean = { ts: new Date(ts).toISOString(), agent, role, session_id: session_id ?? undefined, cwd: root, project: path.basename(root) };
+  for (const key of ['host', 'conv', 'project_id']) {
+    const value = entry[key];
+    if (typeof value === 'string' && value.length <= 256 && !/[<>\x00-\x1f]/.test(value)) clean[key] = value;
+  }
+  if (summary !== undefined) clean.summary = clip(summary, role === 'user' ? MAX_PROMPT : MAX_STORE);
+  return clean;
+}
+
 function drainLocal(root) {
   // Move entries written while the NAS was unreachable into the central log, then remove the local copy.
   const file = localFile(root);
   if (!fs.existsSync(file)) return;
-  const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean).map(l => l + '\n');
+  const lines = [];
+  try {
+    if (!fs.lstatSync(path.dirname(file)).isDirectory() || !fs.lstatSync(file).isFile()) return;
+    for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+      if (!line) continue;
+      const entry = localEntry(line, root);
+      // Preserve code snippets as text without embedding literal HTML in JSONL.
+      if (entry) lines.push(JSON.stringify(entry).replace(/</g, '\\u003c').replace(/>/g, '\\u003e') + '\n');
+    }
+  } catch { return; }
   if (lines.length && !appendCentral(lines)) return;
   try { fs.unlinkSync(file); } catch (e) { /* ignore */ }
   try { fs.unlinkSync(path.join(root, LOCAL_DIR, '.gitignore')); } catch (e) { /* ignore */ }
@@ -232,7 +263,7 @@ if (EVENT === 'stop') {
   } else if (msg) {
     // `project` stays the folder basename (older readers use it); the window's conversation root and project
     // group id go in `conv` and `project_id` (AGENT_CHAT_CONV / AGENT_CHAT_PROJECT), only when set.
-    const base = { agent: AGENT, host: HOST, session_id: sessionId, cwd: root, project: path.basename(root) };
+    const base = { agent: AGENT, host: HOST, session_id: sessionId ?? undefined, cwd: root, project: path.basename(root) };
     if (process.env.AGENT_CHAT_CONV) base.conv = process.env.AGENT_CHAT_CONV;
     if (process.env.AGENT_CHAT_PROJECT) base.project_id = process.env.AGENT_CHAT_PROJECT;
     const lines = takePending(sessionId).map(p => JSON.stringify({ ts: p.ts, ...base, role: 'user', summary: p.text }) + '\n');
@@ -251,7 +282,7 @@ if (EVENT === 'stop') {
   if (EVENT === 'prompt' && !isAutomatedPrompt(userPrompt)) pushPending(sessionId, userPrompt);
   if (fs.existsSync(localFile(root)) && centralReachable()) drainLocal(root);
   const seen = new Set();
-  let all = readEntries(CENTRAL_FILE).concat(readEntries(localFile(root)))
+  let all = readEntries(CENTRAL_FILE).concat(readEntries(localFile(root), root))
     .filter(e => e.agent !== AGENT && e.role !== 'user')
     .filter(e => { const k = `${e.ts}|${e.agent}|${e.session_id}`; if (seen.has(k)) return false; seen.add(k); return true; })
     .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));

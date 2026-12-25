@@ -432,6 +432,7 @@ Codex가 앱 서버 방식으로 물을 때는 질문마다 고를 답이 따로
 | 옆 패널 | 「도구 ▾」, 답 안의 파일 링크, 「바뀐 파일」의 파일 이름, 작업 과정의 ▤, 모델의 터미널·브라우저 도구 | 파일 원문·미리보기·그림과 그 턴의 변경, 터미널, Codex 명령의 실행 출력, 브라우저를 탭으로 봄 | [side-pane.md](side-pane.md) |
 | ⚙ 설정 | 위쪽 줄 ⚙ | 화면 언어, 모델별 기본값, 처음 열었을 때의 선택, 동작, 모델 간 전달·위임 제한, 커밋 표기, 옆 패널, 이 기기 | [settings.md](settings.md) |
 | 사용량 | 「도구 ▾」, 한도 표시 | 구독 한도, 턴·토큰, API 환산액, 일별 턴 수, 모델별 합계 | [features.md](features.md) |
+| AI 계정 관리 | 「도구 ▾」, ⚙ 설정 | Claude·Codex 대화별 계정 선택, Antigravity 별칭 저장과 Google 계정 전환 | [settings.md](settings.md#ai-계정-관리) |
 | 예약 | 「도구 ▾」 | 정한 시각의 지시 실행, 일일 다이제스트 | [features.md](features.md) |
 | 팀 | 「도구 ▾」 | 역할을 가진 대화 묶음에 한 작업을 나눠 맡김 | [features.md](features.md) |
 | 프로젝트 | 「도구 ▾」, 「대화 메뉴 ▾」 | 폴더 묶음, 대화별 프로젝트 지정, 메모리 폴더 충돌 | [projects.md](projects.md) |

@@ -1,4 +1,4 @@
 {
-  "description": {"message": "Connect the Chrome tab you choose to one ACC Studio conversation. Actions follow the permissions for each turn."},
-  "action": {"message": "Connect this tab to ACC Studio"}
+  "description": {"message": "Connect a selected tab or Gemini Web to ACC Studio. Review pending requests from the toolbar. Links stay active when you close the popup."},
+  "action": {"message": "ACC Studio connections and approvals"}
 }

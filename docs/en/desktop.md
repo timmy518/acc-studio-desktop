@@ -78,17 +78,15 @@ The build includes Node.js 24, jj, Dolt and node-pty for Windows. The dedicated 
 
 Desktop 0.3.6 adds [attachments without size or count limits](features.md#27-attachments) in standalone mode. When using an existing or remote server, update the server on its host PC to 1.9.6 or later, then click **⟳ Refresh** in the desktop window. Files are stored on the connected server.
 
-**[AI accounts](settings.md#ai-accounts)** lets you add Claude and Codex logins and choose one for each conversation. For Antigravity, choose **Save current account** to give a login a name, then **Sign in with another account** to switch. Each execution PC uses one active account at a time. Google sign-in is required when switching. Standalone mode uses the bundled server. When connected to an existing server, the server version and execution PC determine which accounts are available. Update that server to 1.11.1 or later for the saved Antigravity account list.
-
 ### Usage dates and connection status
 
-Open **Tools ▾ → Usage** to see subscription limits, the comparison table and estimated API costs for the past week. Click **Date range ↓** to reach the calendar below, choose both dates and click **Apply**. The connected server calculates the [selected period](features.md#102-usage-panel). Standalone uses server 1.10.0 bundled with Desktop 0.4.0. For an existing local or remote server, update that server on its host PC. Server 1.9.5 also [keeps usage for Codex helper threads](operations.md#usage-retention). Switching servers leaves each history on its own server.
+Open **Tools ▾ → Usage** to see subscription limits, the comparison table and estimated API costs for the past week. Click **Date range ↓** to reach the calendar below, choose both dates and click **Apply**. The connected server calculates the [selected period](features.md#102-usage-panel). Standalone uses server 1.9.18 bundled with Desktop 0.5.6. For an existing local or remote server, update that server on its host PC. Server 1.9.5 also [keeps usage for Codex helper threads](operations.md#usage-retention). Switching servers leaves each history on its own server.
 
 The desktop app now recognizes local server versions with build metadata such as `+local.2`. This fixes an incorrect “Reconnecting…” status while the server is reachable.
 
 ### Use the Chrome extension
 
-Desktop 0.5.4 includes server 1.11.4 and **ACC Studio for Chrome 1.1.0**. Load `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension` for an installed copy or the `chrome-extension` folder beside `ACC Studio.exe` for a ZIP. Reload the extension at `chrome://extensions` after updating. Update any existing server you use as well. Enable **Allow driving the browser from other devices** on the server PC to generate a code from a remote Desktop window. Choose the tab and Safe permissions in Chrome on the server PC. [Connection steps](side-pane.md#connect-a-chrome-tab) For a NAS, select a [worker with Chrome pairing enabled](nas-central.md).
+Desktop 0.5.6 includes the direct PC server 1.9.18 and **ACC Studio for Chrome 1.5.2**. Load `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension` for an installed copy or the `chrome-extension` folder beside `ACC Studio.exe` for a ZIP in Chrome 116 or later. Reload the extension at `chrome://extensions` after updating, and update any existing server you connect to as well. Once you allow your server address in a signed-in Chrome browser, the toolbar popup connects shared tabs and [Gemini Web](side-pane.md#gemini-web) without a pairing code. [Connection steps](side-pane.md#connect-a-chrome-tab)
 
 Install the CLIs you want on the **server PC** and sign in using your subscriptions. Choose **＋ New conversation**, select a model and send your first message. See [setup](../../README.md) and [lead mode](lead-mode.md).
 
@@ -145,7 +143,7 @@ If the server address and version appear but the workspace does not open, check 
 
 ### Notifications, microphone and clipboard permissions
 
-When a feature such as task notifications or voice input asks for permission, review the server address and what it will use. **Allow** and **Block** save your choice in the desktop profile for this connection type and port. **Not now** declines only the current request.
+When a feature such as task notifications or voice input asks for permission, review the server address and what it will use. **Allow** and **Block** save your choice in the desktop profile for this connection type and port. **Not now** declines only the current request. Any browser permission other than notifications, microphone and clipboard reads is denied automatically without a prompt.
 
 <p align="center">
   <img src="../images/en/dark/desktop-consent.png" alt="The notification request shows the server and offers Allow, Block and Not now" width="100%">
@@ -158,36 +156,6 @@ Open **Desktop settings** and expand **Permissions for this server**. Choose **R
 </p>
 
 Notifications may show part of a reply. Also check the Windows settings for notifications and microphone access. Voice recognition depends on your device and speech service.
-
-## Alternate NAS addresses and emergency standalone mode
-
-Desktop 0.4.0 supports multiple HTTPS addresses for a [central NAS server running 1.10.0](nas-central.md). An existing server with a single remote address still works. Complete the separate NAS installation and activation first.
-
-1. Under **Remote server**, enter a working primary address. Open **Additional NAS addresses and recent messages**. Add the Tailscale and existing HTTPS addresses for the same server in order. Each requires a trusted certificate.
-2. Select **Test addresses**. The first connection checks the primary server ID. Different IDs, read-only servers and redirects are ineligible for switching. Probes send no credentials. You may need to sign in when first visiting each address.
-3. Choose automatic switching and recent history independently. The app pauses switching if navigation might lose work. Save the draft and finish any recording or attachment upload before reconnecting.
-
-<p align="center">
-  <img src="../images/en/dark/desktop-nas.png" alt="Checking three addresses for one NAS" width="100%">
-</p>
-
-When the server is unavailable, open **Desktop settings** to reconnect or read recent messages. Excerpts cover up to 60 recent entries from the chat pages and updates received, within 512 KiB per server. Long messages are shortened and recent work may be missing. The current Windows account protects the excerpt. Attachments and sign-in cookies are excluded, but sensitive text in a message can remain. On a shared PC, turn the option off and delete saved excerpts.
-
-<p align="center">
-  <img src="../images/en/dark/desktop-nas-recovery.png" alt="Recovery choices during an outage" width="100%">
-</p>
-
-**Emergency standalone mode** uses this PC's bundled server. Running models requires local CLIs and sign-ins. Your original connection preferences are preserved. Emergency history is separate from central history. After recovery, check results on the original server and bring back the information you need. Use a [separate snapshot](nas-central.md) for full NAS recovery.
-
-If a PC server installed on a NAS stops responding under **Existing local server**, you can also open **Emergency standalone mode**. It leaves the original port free for the PC server. Save any unfinished work first. A confirmation appears if switching could lose your input.
-
-<p align="center">
-  <img src="../images/en/dark/desktop-existing-outage.png" alt="Settings when an existing local server is unavailable" width="100%">
-</p>
-
-<p align="center">
-  <img src="../images/en/dark/desktop-emergency.png" alt="Emergency mode preserves the original connection preferences" width="100%">
-</p>
 
 ## Dedicated server
 

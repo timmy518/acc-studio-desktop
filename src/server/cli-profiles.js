@@ -43,7 +43,7 @@ function createProfiles(dir = catalogueDir()) {
     } catch (e) { if (e.code === 'ENOENT') return { profiles: [], auto: {} }; }
     throw unavailable();
   }
-  // Leases protect a profile across web, desktop and PC worker processes.
+  // Leases protect a profile across web and desktop processes.
   // A writer excludes new turns, then checks for already registered readers.
   function lease(key, write) {
     const folder = path.join(dir, 'locks', key);
@@ -152,7 +152,7 @@ function createProfiles(dir = catalogueDir()) {
   }
   function lock(agent, id, write) {
     if (!agents.includes(agent) || (id !== 'auto' && !isId(id))) throw unavailable();
-    // All Antigravity aliases use the same OS sign-in, including on a PC worker.
+    // All Antigravity aliases use the same OS sign-in.
     return lease(agent + '-' + (agent === 'antigravity' ? 'auto' : id), write);
   }
   // A saved Antigravity account labels an already verified identity. It has
@@ -212,24 +212,8 @@ function createProfiles(dir = catalogueDir()) {
       return { env: env(agent, id), release };
     } catch (e) { release(); throw e; }
   }
-  // Only names and IDs are advertised, never paths, addresses or CLI output.
-  function advertise() {
-    try {
-      const data = read(), { current, blocked } = agyAccounts(data);
-      const rows = data.profiles.filter(r => r.signedIn);
-      if (current && !blocked) rows.push({ ...current, agent: 'antigravity' });
-      return rows.map(({ agent, id, alias, generation }) =>
-        ({ agent, id, alias, generation: generation || '' }));
-    } catch { return []; }
-  }
-  return { read, add, find, mark, identify, lock, use, env, advertise, dir,
+  return { read, add, find, mark, identify, lock, use, env, dir,
     agyAccounts, saveAgy, forgetAgy, expectAgy, matchesAgy };
 }
 
-function workerProfiles(rows) {
-  if (!Array.isArray(rows)) return [];
-  return rows.filter(r => r?.agent === 'antigravity' ? validAgy(r) : validProfile(r) && (!r.generation || isId(r.generation)))
-    .map(({ id, alias, agent, generation }) => ({ id, alias, agent, generation: generation || '' }));
-}
-
-module.exports = { agents, createProfiles, workerProfiles, isId, save, unavailable, inUse };
+module.exports = { agents, createProfiles, save, unavailable, inUse };

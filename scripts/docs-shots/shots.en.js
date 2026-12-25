@@ -16,11 +16,7 @@ module.exports = {
   'desktop-setup-ready': { title: 'Desktop · installation complete', desc: 'Open the app directly after installation.', how: 'The completion screen of the native setup dialog' },
   'desktop-connect': { title: 'Desktop · existing local server', desc: 'Enter the existing server port and choose whether to reconnect on startup.', how: 'The English connection screen embedded in the app' },
   'desktop-start': { title: 'Desktop · standalone', desc: 'Start the bundled server. By default only this PC can connect.', how: 'First launch of the English connection screen' },
-  'desktop-remote': { title: 'Desktop · remote server', desc: 'Enter the HTTPS address of a NAS or a server running on another computer.', how: 'Remote server selected with an example address' },
-  'desktop-existing-outage': { title: 'Desktop · existing local server unavailable', desc: 'Open emergency standalone mode from settings when the web server on the PC goes offline.', how: 'A sample outage of an existing local connection' },
-  'desktop-emergency': { title: 'Desktop · emergency standalone mode', desc: 'Use the local bundled server. Stopping it restores the previous connection preferences.', how: 'The settings panel in emergency mode' },
-  'desktop-nas': { title: 'Desktop · NAS addresses and recent messages', desc: 'Test the primary NAS address and two alternates, then choose automatic switching and encrypted recent messages.', how: 'The embedded connection form with three sample HTTPS routes and test results' },
-  'desktop-nas-recovery': { title: 'Desktop · NAS outage and emergency mode', desc: 'Keep an unfinished draft, reconnect, read recent messages or start in emergency mode.', how: 'The embedded settings panel with a sample outage and a saved excerpt available' },
+  'desktop-remote': { title: 'Desktop · remote server', desc: 'Enter the HTTPS address of a server running on another computer.', how: 'Remote server selected with an example address' },
   'desktop-remote-bar': { title: 'Desktop · remote sign-in address', desc: 'Check the server address in the toolbar before entering a password.', how: 'The toolbar before sign-in with an example address' },
   'desktop-remote-connected': { title: 'Desktop · remote connection details', desc: 'Review the signed-in server address and status or disconnect.', how: 'Desktop settings with a sample remote connection' },
   'desktop-connected': { title: 'Desktop · connection details', desc: 'Check the server address and version while connected to an existing server.', how: 'Embedded settings with a sample connection' },
@@ -51,14 +47,9 @@ module.exports = {
     desc: 'The limits badge showing each model\'s usage of its 5-hour and weekly windows. The demo values (Claude 42% and 18%, and so on) were put in beforehand.',
     how: 'Staged: the limit values were put into the demo\'s file (usage-limits.json) beforehand'
   },
-  'chat-nas-standby': {
-    title: 'Read-only NAS workspace',
-    desc: 'The Tools menu and the disabled composer during a NAS migration rehearsal.',
-    how: 'The demo metadata reports a coordinator in standby'
-  },
   'chat-menu-tools': {
     title: 'The "Tools ▾" menu',
-    desc: 'The top bar\'s "Tools ▾" opened: the links "Work history · changes per turn", "Multi-device cluster · NAS · projects" and "Automatic backup · secret vault", the Side pane, Usage, Schedules, Teams, Project, Codex approvals and Access panels, and the connection state at the bottom.'
+    desc: 'The top bar\'s "Tools ▾" opened: the links "Work history · changes per turn", "Multi-device cluster · NAS · projects" and "Automatic backup · secret vault", the Side pane, Usage, AI accounts, Schedules, Teams, Project, Codex approvals and Access panels, and the connection state at the bottom.'
   },
   'chat-menu-filter': {
     title: 'The "Filter" menu',
@@ -95,9 +86,42 @@ module.exports = {
     desc: 'The chosen conversation\'s "Conversation ▾" opened: Rename, Work history, Pin, Hide, Export (.md), Summarize, Snapshots, Review settings, Fork, Forward, Role, Project, "Open elsewhere" (terminal, app), and below a line at the bottom "Delete conversation".',
     how: 'Staged: for this conversation the menu is longer than its height limit (560 px) and scrolls inside, so the limit was lifted for the shot to show every item at once'
   },
+  'chat-gemini-web': {
+    title: 'Gemini Web · Chrome setup', desc: 'Register the ACC address in Chrome, connect one or all conversations, or download the extension ZIP.'
+  },
+  'chat-gemini-ready': {
+    title: 'Gemini Web · send a question', desc: 'Check whether automatic approval is on for other devices and models, choose a task and select the context to share.'
+  },
+  'chat-gemini-lead': {
+    title: 'Gemini Web · choose collaborators and context', desc: 'Choose Gemini as lead, select other models, and edit the conversation excerpt before sending.', how: 'Context preview with a sample conversation'
+  },
+  'chat-gemini-proposal': {
+    title: 'Gemini Web · review a tool request', desc: 'Check the project folder, target file and proposed change. Approve just this action or decline it.'
+  },
+  'chat-gemini-result': {
+    title: 'Gemini Web · edit the result to share', desc: 'Send only the parts Gemini needs or save the original result in ACC alone.'
+  },
+  'chat-gemini-mobile': {
+    title: 'Gemini Web · send from a phone', desc: 'With auto-approval on, send from a signed-in phone without a second prompt in Chrome.'
+  },
+  'chat-gemini-manual': {
+    title: 'Gemini Web · manual entry', desc: 'Copy a question and paste the reply from Gemini without connecting the extension.', how: 'Real composer with a sample question and reply'
+  },
+  'chat-gemini-answer': {
+    title: 'Conversation history · Gemini Web reply', desc: 'A question and reply appear together with their source. Copy the reply or put it in a draft for another model.', how: 'Real card with a sample question and reply'
+  },
+  'chrome-gemini-choose': {
+    title: 'Chrome extension · connect Gemini', desc: 'Choose automatic reconnection and approval separately before connecting the account, or link just one conversation.', how: 'Real extension window with sample conversations'
+  },
+  'chrome-gemini-account': {
+    title: 'Chrome extension · all ACC conversations', desc: 'Change auto-approval while connected, clear saved chat matches or disconnect.', how: 'Real extension window with a sample server'
+  },
+  'chrome-gemini-review': {
+    title: 'Chrome extension · review a Gemini question', desc: 'Review a question from another ACC sign-in and approve or decline it once.', how: 'Real extension window with a sample question'
+  },
   'chat-composer': {
     title: 'Composer',
-    desc: 'The composer. Two rows on top: the first holds the receiving model tabs (Claude, GPT (Codex), Antigravity, Multiple models) with the permission choice and "Options ▾", the second the model and effort choices with the "↯ Ultracode" button (for Claude). Below them the conversation it sends to, the text box with ＋ attach, ⇢ to another conversation, ◉ voice input, the context usage (%) and Send, and at the bottom the folder row (⌂ working folder, Continue, session, New conversation, Instructions). ("Permission · folder ▾" appears only at phone width.)'
+    desc: 'The composer. Two rows on top: the first holds the receiving model tabs (Claude, GPT (Codex), Antigravity, Gemini Web, Multiple models) with the permission choice and "Options ▾", the second the model and effort choices with the "↯ Ultracode" button (for Claude). Below them the conversation it sends to, the text box with ＋ attach, ⇢ to another conversation, ◉ voice input, the context usage (%) and Send, and at the bottom the folder row (⌂ working folder, Continue, session, New conversation, Instructions). ("Permission · folder ▾" appears only at phone width.)'
   },
   'chat-composer-options': {
     title: 'Composer · "Options ▾"',
@@ -363,6 +387,12 @@ module.exports = {
     desc: 'The "Output: …" tab with the output of npm test that Codex is running in the conversation "README install guide". At its head "● Running · Command run by Codex · read only"; the screen shows the output so far (one test name per line) and takes no input. It opens from the ▤ button on that command\'s row in the turn\'s steps.',
     how: 'Staged: taken while a fake Codex run through app-server (codexRunner appserver) sends the command\'s output in pieces'
   },
+  'chrome-account': {
+    title: 'Chrome extension · auto-connect', desc: 'Check the signed-in ACC address and enable auto-connect for this Chrome profile.', how: 'Real extension window with a sample address'
+  },
+  'chrome-choose': {
+    title: 'Chrome extension · conversation picker', desc: 'When several conversations are open at one ACC address, pick one to share with.', how: 'Real extension window with sample conversations'
+  },
   'chrome-connect': {
     title: 'Chrome extension · pairing', desc: 'The selected site and the pairing code field.', how: 'Real extension window with a sample site'
   },
@@ -376,15 +406,20 @@ module.exports = {
     title: 'Side pane · new tab menu',
     desc: 'Under New tab in the Files menu, open a new browser tab or connect a signed-in Chrome tab.'
   },
+  'side-pane-chrome-linked': {
+    title: 'Side pane · connected through ACC',
+    desc: 'Check the site shared with this conversation and disconnect it.',
+    how: 'Simulated connection to an example site with remote control enabled'
+  },
+  'side-pane-chrome-ready': {
+    title: 'Side pane · Chrome ready to auto-connect',
+    desc: 'ACC has a signed-in session and a registered extension. The user can now choose a tab to share.',
+    how: 'Simulated readiness with remote control enabled and no tab shared'
+  },
   'side-pane-chrome': {
     title: 'Side pane · connect a Chrome tab',
-    desc: 'Steps for pairing a Chrome tab with this conversation and the button to generate a one-time code.',
+    desc: 'Download the extension, connect through your ACC login or request a one-time code for the server PC.',
     how: 'Real pairing screen before generating a code'
-  },
-  'side-pane-chrome-worker': {
-    title: 'Side pane · Chrome on a NAS worker',
-    desc: 'Select the PC running Chrome from the workers connected to the NAS.',
-    how: 'Real pairing panel with a demo PC, before generating a code'
   },
   'side-pane-browser': {
     title: 'Side pane · browser',
@@ -540,11 +575,6 @@ module.exports = {
     title: 'Automatic backup · a window opened on another device',
     desc: '/backup opened on another device (a signed-in phone and so on) with a button pressed. The message "This setting can only be viewed and changed in a window opened on this PC (http://localhost:<server port>). …" appears and the status is empty. The port in the address is the one the server really uses (47881, the demo server\'s, in the picture).',
     how: 'Real (an X-Forwarded-For header makes it look like another device; signed in with the demo password, signed out after the shot)'
-  },
-  'cluster-nas': {
-    title: 'NAS coordinator and working copy size',
-    desc: 'Check NAS capacity and available PCs, choose folders and exclusions, set a cache budget, and preview disk use.',
-    how: 'Sample project, worker and size estimate responses'
   },
   'cluster-overview': {
     title: 'Multi-device cluster page',

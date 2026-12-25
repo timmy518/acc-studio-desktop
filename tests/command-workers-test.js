@@ -89,7 +89,7 @@ test('manual duplicate slots keep exact roles, model, effort, independent sessio
   await assert.rejects(op('followup', { id: 'J1', instruction: 'Wrong predecessor' }));
 });
 
-test('Antigravity Bypass carries through writable Codex workers and follow-ups only', async () => {
+test('Antigravity Bypass carries through writable Codex workers and follow-ups', async () => {
   const codex = { ...task, agent: 'codex', model: 'alpha' };
   const { lead, run, jobs, finish, op, command } = harness();
   Object.assign(lead, { agent: 'antigravity', mode: 'bypass' });
@@ -109,6 +109,41 @@ test('Antigravity Bypass carries through writable Codex workers and follow-ups o
   await op('followup', { id: 'J6', instruction: 'Read', permission: 'readonly', wait: false });
   assert.equal(jobs.get('J7').mode, 'readonly');
   await assert.rejects(run([{ ...codex, permission: 'bypass' }]));
+});
+
+test('Antigravity lead passes Bypass to writable Antigravity workers and rechecks follow-ups', async () => {
+  const agy = { ...task, agent: 'antigravity', model: 'gemini-xhigh', effort: 'xhigh' };
+  const { lead, run, jobs, finish, op, command } = harness();
+  Object.assign(lead, { agent: 'antigravity', mode: 'bypass' });
+  command.prepare(lead);
+  const batch = await run([{ ...agy, permission: 'auto' }, { ...agy, permission: 'safe' },
+    agy, { ...agy, permission: 'readonly' }, { ...task, permission: 'auto' }]);
+  const modes = ['bypass', 'bypass', 'readonly', 'readonly', 'auto'];
+  assert.deepEqual(batch.workers.map(w => w.permission), modes);
+  assert.deepEqual(batch.workers.map(w => jobs.get(w.id).mode), modes);
+  assert.match(lead.commandPrompt, /Codex.{1,12}Antigravity/);
+  await assert.rejects(run([{ ...agy, permission: 'bypass' }]));
+  let id = batch.workers[0].id;
+  for (const [permission, expected] of [[undefined, 'bypass'], ['readonly', 'readonly'], [undefined, 'readonly']]) {
+    finish(jobs.get(id));
+    await op('wait', { id });
+    const next = await op('followup', { id, instruction: 'Continue', permission, wait: false });
+    id = next.workers[0].id;
+    assert.equal(jobs.get(id).mode, expected);
+    assert.equal(jobs.get(id).resumeId, 'SJ1');
+  }
+});
+
+test('manual Antigravity assignments respect the lead permission and provider', async () => {
+  const config = { mode: 'manual', workers: [{ agent: 'antigravity', model: 'gemini-xhigh', effort: 'xhigh' }] };
+  for (const [agent, mode, expected] of [['antigravity', 'bypass', 'bypass'], ['antigravity', 'auto', 'auto'],
+    ['antigravity', 'safe', 'safe'], ['antigravity', 'plan', 'readonly'], ['antigravity', 'readonly', 'readonly'],
+    ['codex', 'bypass', 'auto'], ['claude', 'bypass', 'auto']]) {
+    const { lead, run, jobs } = harness(config);
+    Object.assign(lead, { agent, mode });
+    await run([{ slot: 1, instruction: 'Check', permission: 'auto' }]);
+    assert.equal(jobs.get('J1').mode, expected);
+  }
 });
 
 test('manual workers use the actual lead mode, independent of worker selection mode', async () => {

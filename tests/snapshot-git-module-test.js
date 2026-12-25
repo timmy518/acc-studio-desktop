@@ -57,7 +57,9 @@ test('Git gets separate arguments, the selected working folder and a private ind
   const a = git(args, { cwd: 'one', env: { GIT_INDEX_FILE: 'index A' } });
   const b = git(['status'], { cwd: 'two', env: { GIT_INDEX_FILE: 'index B' } });
   assert.equal(calls[0].command, 'git');
-  assert.deepEqual(calls[0].args, args);
+  const prefix = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath='];
+  assert.deepEqual(calls[0].args, [...prefix, ...args]);
+  assert.deepEqual(calls[1].args, [...prefix, 'status']);
   assert.equal(calls[0].options.cwd, 'one');
   assert.equal(calls[1].options.cwd, 'two');
   assert.equal(calls[0].options.windowsHide, true);

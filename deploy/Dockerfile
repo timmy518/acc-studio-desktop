@@ -39,10 +39,11 @@ WORKDIR /app
 COPY package*.json ./
 # --ignore-scripts: jj and Dolt are installed above, and only package.json is here yet (the postinstall would run scripts/install-tools.js)
 RUN npm ci --omit=dev --ignore-scripts || npm install --omit=dev --ignore-scripts
-COPY . .
+COPY --chown=root:root . .
 # The server runs as the image's unprivileged node user (uid 1000), not as root. The entrypoint starts as root only to hand /data and
 # /backups to that user (once, when an older image left them to root) and to give it a readable copy of the master key, then drops to it.
-RUN chmod 0755 /app/deploy/docker-entrypoint.sh && chown -R node:node /app
+RUN chmod 0755 /app/deploy/docker-entrypoint.sh && chmod -R go-w /app \
+    && mkdir -p /data /backups && chown -R node:node /data /backups /home/node
 
 ENV TZ=Asia/Seoul \
     PORT=47862 \

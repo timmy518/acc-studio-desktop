@@ -125,7 +125,7 @@ function createCliEvents({
         if (c.type === 'text' && String(c.text || '').trim()) subStep(job, par, { kind: 'say', label: c.text.trim().split('\n')[0], detail: c.text.trim() });
         else if (c.type === 'thinking' && c.thinking) subStep(job, par, { kind: 'think', label: stepFirst(c.thinking.trim()), detail: c.thinking.trim() });
         else if (c.type === 'tool_use') {
-          if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(c.name) && c.input) { const file = c.input.file_path || c.input.notebook_path; addFile(job, file, c.name === 'Write' ? 'write' : 'edit'); rememberToolFile(job, c.id, file); }
+          if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(c.name) && c.input && c.id) { const file = c.input.file_path || c.input.notebook_path; addFile(job, file, c.name === 'Write' ? 'write' : 'edit'); rememberToolFile(job, c.id, file); }
           subStep(job, par, { kind: 'tool', tool: c.name, ...claudeStepOf(c), id: c.id, input: c.input });
         }
       }
@@ -142,7 +142,7 @@ function createCliEvents({
         if (c.type === 'text' && c.text) { job.text_out = (job.text_out || '') + (job.text_out ? '\n\n' : '') + c.text; broadcast('job.text', { jobId: job.id, text: c.text }); stepText(job, c.text); }
         else if (c.type === 'thinking' && c.thinking) stepThink(job, c.thinking); // the thought (or its summary) when the model sends one
         else if (c.type === 'tool_use') {
-          if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(c.name) && c.input) {
+          if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(c.name) && c.input && c.id) {
             const file=c.input.file_path || c.input.notebook_path;
             addFile(job,file,c.name === 'Write' ? 'write' : 'edit');
             rememberToolFile(job,c.id,file);
@@ -164,7 +164,7 @@ function createCliEvents({
     } else if (o.type === 'tool_use_summary' && o.summary) { // only when CLAUDE_CODE_EMIT_TOOL_USE_SUMMARIES is set (it costs a small model call per batch)
       stepAdd(job, { kind: 'sum', label: o.summary });
     } else if (o.type === 'rate_limit_event' && o.rate_limit_info) {
-      const account = job.account && require('./ai-accounts').slot(job.account);
+      const account = job.account?.id;
       const lim = account ? noteLimits('claude', normalizeClaudeLimits(o.rate_limit_info, account), false, account)
         : noteLimits('claude', normalizeClaudeLimits(o.rate_limit_info));
       broadcast('job.note', { jobId: job.id, note: T('한도: {0}', limitLine(lim)) });
@@ -200,7 +200,7 @@ function createCliEvents({
         const ti = s.tool_info || {}; const name = s.tool_name || ti.name || 'tool'; const p = ti.parameters || {};
         const target = p.Path || p.TargetFile || p.AbsolutePath || '';
         versionToolResult(job,s.tool_call_id||name,s.state,ti.output || ti.error);
-        if (s.state === 'DONE' && /^(write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content)$/.test(name) && target) addFile(job, path.isAbsolute(String(target)) ? String(target) : path.join(job.cwd, String(target)), /^write/.test(name) ? 'write' : 'edit', !ti.error);
+        if (s.state === 'DONE' && !ti.error && !ti.is_error && /^(write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content)$/.test(name) && target) addFile(job, path.isAbsolute(String(target)) ? String(target) : path.join(job.cwd, String(target)), /^write/.test(name) ? 'write' : 'edit', true);
         broadcast('job.tool', { jobId: job.id, name, detail: String(p.CommandLine || target || p.Query || p.Url || p.SearchDirectory || '').slice(0, 200) + (s.state === 'ERROR' || ti.error ? T(' (거부 또는 오류)') : '') });
         stepTool(job, { tool: name, ...genericStepOf(name, String(p.CommandLine || target || p.Query || p.Url || p.SearchDirectory || '')), state: s.state === 'ERROR' || ti.error ? 'fail' : 'done', input: p });
       }
@@ -236,7 +236,13 @@ function createCliEvents({
       else if (it.type === 'error') { job.lastError = String(it.message || '').slice(0, 400); if (!/SessionEnd hook timeout/i.test(job.lastError)) broadcast('job.note', { jobId: job.id, note: job.lastError }); }
       else if (it.type === 'reasoning') stepThink(job, it.text || ''); // the reasoning summary, when Codex sends one
       else {
-        if (it.type === 'file_change') for (const ch of it.changes || []) addFile(job, path.isAbsolute(String(ch.path || '')) ? ch.path : path.join(job.cwd, String(ch.path || '')), ch.kind || 'edit', it.status === 'completed');
+        if (it.type === 'file_change' && it.status === 'completed' && !it.is_error) {
+          for (const ch of it.changes || []) {
+            if (!ch.path || ch.is_error) continue;
+            const file = String(ch.path);
+            addFile(job, path.isAbsolute(file) ? file : path.join(job.cwd, file), ch.kind || 'edit', true);
+          }
+        }
         broadcast('job.tool', { jobId: job.id, ...toolSummary('codex', it) });
         codexStepDone(job, it);
       }
@@ -257,10 +263,10 @@ function createCliEvents({
       codexTool(job, o.t);
     } else if (o._cx === 'note' && o.note) {
       broadcast('job.note', { jobId: job.id, note: o.note });
-    } else if (o._cx === 'file' && o.file) {
+    } else if (o._cx === 'file' && o.file && !o.is_error && !o.failed) {
       addFile(job, o.file, o.kind || 'update', true);
     } else if (o._cx === 'limits' && o.lim) {
-      try { job.account ? noteCodexLive(o.lim, require('./ai-accounts').slot(job.account)) : noteCodexLive(o.lim); } catch {}
+      try { job.account ? noteCodexLive(o.lim, job.account.id) : noteCodexLive(o.lim); } catch {}
     } else if (o._cx === 'cancelAsk' && o.requestId !== undefined) {
       for (const a of approvalsOf(job.id)) if (a.requestId === o.requestId) approvalDecide(a.id, false, false, T('Codex가 요청을 거두었습니다'));
     } else if (o._cx === 'result') {

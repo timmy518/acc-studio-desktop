@@ -7,6 +7,10 @@ const { spawnSync } = require('node:child_process');
 
 const hash = data => crypto.createHash('sha256').update(data).digest('hex');
 const sensitive = name => /^\.env(?:\.|$)|\.(?:pem|key|pfx|p12)$/i.test(name)
+  || /^\.envrc$/i.test(name) || /\.(?:kdbx?|ppk|jks|keystore|ovpn|tfstate|tfvars)$/i.test(name)
+  || /^id_(?:ecdsa|dsa)(?:\.|$)/i.test(name)
+  || /^(?:\.pgpass|\.my\.cnf|\.htpasswd)$/i.test(name)
+  || /^(?:ConsoleHost_history\.txt|\.(?:bash|zsh)_history)$/i.test(name)
   || /^(?:\.npmrc|\.pypirc|\.netrc|_netrc|\.credentials\.json|credentials\.json|auth\.json|id_rsa|id_ed25519)$/i.test(name);
 function gitHead(folder) {
   if (!fs.existsSync(path.join(folder,'.git'))) return null;

@@ -35,7 +35,7 @@ function startEvent(job) {
 }
 
 function createTurnRunner({
-  central, accounts,
+  accounts,
   command,
   running, broadcast, finishJob, flushPreNotes, sessions,
   setup: { refreshCodexModels, applyDefaults, resolveProject, effortModel, maybeStartFresh, prepareCross },
@@ -45,7 +45,7 @@ function createTurnRunner({
 }) {
   async function launch(job, bin, args, prompt) {
     if (shouldUseWorker(job, bin)) {
-      if (!central && job.account && (job.account.id !== 'auto' || job.verifyAccount))
+      if (job.account && (job.account.id !== 'auto' || job.verifyAccount))
         return finishJob(job, { ok: false, error: T('이 계정을 사용할 수 없습니다. AI 계정 관리에서 로그인과 실행 PC를 확인하세요.') });
       return runRemoteTurn(job, prompt);
     }
@@ -109,7 +109,7 @@ function createTurnRunner({
     const { bin, args } = buildCommand(job);
     if (job.worker || job.command) {
       try {
-        if (!central && shouldUseWorker(job, bin)) throw Error(T('지휘 모드는 이 PC에서 실행할 수 있는 CLI가 필요합니다.'));
+        if (shouldUseWorker(job, bin)) throw Error(T('지휘 모드는 이 PC에서 실행할 수 있는 CLI가 필요합니다.'));
         command.prepare(job);
       } catch (e) { return finishJob(job, { ok: false, error: e.message }); }
     }

@@ -3,12 +3,12 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { canonicalPath, isUnc } = require('./request-trust');
 const { T } = require('./i18n');
 
 // A recorded version takes precedence. Only the final fallback inspects the working tree.
-function gitDiff(cwd, file) {
+function gitDiff(cwd, absFile, realFile) {
   return new Promise(resolve => {
-    const absFile = path.resolve(cwd || '', file);
     let workDir = cwd && fs.existsSync(cwd) ? path.resolve(cwd) : '';
     let rel = workDir ? path.relative(workDir, absFile) : '..';
     if (!workDir || rel.startsWith('..') || path.isAbsolute(rel)) {
@@ -18,7 +18,8 @@ function gitDiff(cwd, file) {
       rel = path.basename(absFile);
     }
     const run = (args, cb) => {
-      const c = spawn('git', ['-c', 'safe.directory=*', ...args], { cwd: workDir, windowsHide: true });
+      const c = spawn('git', ['-c', 'safe.directory=*', '-c', 'core.fsmonitor=false',
+        '-c', 'core.hooksPath=', '--literal-pathspecs', ...args], { cwd: workDir, windowsHide: true });
       let out = '', err = '';
       c.stdout.on('data', d => out += d);
       c.stderr.on('data', d => err += d);
@@ -27,13 +28,13 @@ function gitDiff(cwd, file) {
     };
     run(['rev-parse', '--is-inside-work-tree'], (out, err) => {
       if (err || !/true/.test(out || '')) return resolve({ error: T('git 저장소가 아니라 변경 전후 비교를 만들 수 없습니다'), untracked: true });
-      run(['diff', '--no-color', '--', rel], (diff, err2) => {
+      run(['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--', rel], (diff, err2) => {
         if (err2) return resolve({ error: err2.slice(0, 300) });
         if (diff && diff.trim()) return resolve({ diff });
         run(['status', '--porcelain', '--', rel], (st) => {
-          if (/^\?\?/.test(st || '')) { let head = ''; try { head = fs.readFileSync(absFile, 'utf8').split('\n').slice(0, 200).join('\n'); } catch (e) { /* ignore */ }
+          if (/^\?\?/.test(st || '')) { let head = ''; try { head = fs.readFileSync(realFile, 'utf8').split('\n').slice(0, 200).join('\n'); } catch (e) { /* ignore */ }
           return resolve({ newFile: true, content: head }); }
-          run(['diff', '--no-color', 'HEAD~1', '--', rel], (d2) => resolve(d2 && d2.trim() ? { diff: d2, note: T('이미 커밋됨: 직전 커밋과의 차이') } : { error: T('변경 내용이 없습니다(이미 커밋되었거나 되돌려졌습니다)') }));
+          run(['diff', '--no-ext-diff', '--no-textconv', '--no-color', 'HEAD~1', '--', rel], (d2) => resolve(d2 && d2.trim() ? { diff: d2, note: T('이미 커밋됨: 직전 커밋과의 차이') } : { error: T('변경 내용이 없습니다(이미 커밋되었거나 되돌려졌습니다)') }));
         });
       });
     });
@@ -41,13 +42,15 @@ function gitDiff(cwd, file) {
 }
 
 function createHistoryRoutes({
-  central, json, readBody, pageBuild, NAME, norm, workRemoteOk,
+  json, readBody, pageBuild, NAME, norm, workRemoteOk, isLoopback, fileView,
   conversations: { sessions, rootOf, membersOf, findConversation, conversationList, summarize },
   log: { cache, refresh, isDeleted, getUsageLog, usageReport, turnQuery, ctxView },
   children: { claudeSubFiles, claudeModelName, codexChildren, readWorkPage },
   steps: { turnStepStore, endedFields, claudeStepOf, turnStepsFor },
   jobs, jobRoot, versions, fileJournal, turnFilesFor, snapshotStore, snapshotsOn, git,
 }) {
+  const secretName = fileView?.secretName || require('./file-view').secretName;
+
   // Keep the three original positions relative to the side pane and the POST header check.
   function match(req, url) {
     switch (url.pathname) {
@@ -96,7 +99,6 @@ function createHistoryRoutes({
     return json(res, 200, {
       now: new Date().toISOString(),
       total: cache.entries.length,
-      ...(central && { central: central.info() }),
       logSize: cache.cur.size,
       error: cache.error,
       build: pageBuild(),
@@ -397,7 +399,26 @@ function createHistoryRoutes({
     const verId = String(url.searchParams.get('version') || '');
     const relParam = String(url.searchParams.get('rel') || '');
     const sidParam = String(url.searchParams.get('session') || '');
+    const local = isLoopback && isLoopback(req);
+    const remote = isLoopback && !local;
+    const reveal = local && url.searchParams.get('reveal') === '1';
+    const denied = () => json(res, 403, { error: T('제외된 경로의 파일입니다') });
+    if (remote && [cwd, file, relParam].some(isUnc)) return denied();
+    const blocked = p => (remote && isUnc(p)) || fileView?.isBlocked?.(p) || (!reveal && secretName(p));
+    function checkedFile(base, name) {
+      try {
+        if (remote && (isUnc(base) || isUnc(name))) return null;
+        const absFile = path.resolve(base, name);
+        if (blocked(absFile)) return null;
+        const realFile = canonicalPath(absFile);
+        if (blocked(realFile)) return null;
+        return { absFile, realFile };
+      } catch { return null; }
+    }
+    const target = file && checkedFile(cwd, file);
+    if (file && !target) return denied();
     if (versions && (verId || (file && sidParam))) {
+      const forbidden = Symbol('blocked diff');
       const tryVersionDiff = async (runId, targetRel) => {
         const rec = versions.record(runId);
         let rel = targetRel;
@@ -408,6 +429,7 @@ function createHistoryRoutes({
           else rel = file.replace(/\\/g, '/');
         }
         if (!rel) return null;
+        if (!checkedFile(rec.folder || cwd, rel)) throw forbidden;
         const d = await versions.compareFiles(runId, new URLSearchParams({ view: 'patch', path: rel }));
         const reg = versions.getRegisteredProject(rec.project);
         const projLabel = reg?.name || path.basename(rec.folder || '') || rec.project;
@@ -450,10 +472,15 @@ function createHistoryRoutes({
             }
           }
         }
-      } catch {}
+      } catch (e) {
+        if (e === forbidden) return denied();
+      }
     }
     if (!file) return json(res, 400, { error: 'cwd/file required' });
-    return json(res, 200, await gitDiff(cwd ? path.resolve(cwd) : path.dirname(path.resolve(file)), path.resolve(cwd || '', file)));
+    // Git treats directories as recursive pathspecs, which would skip the per-file checks.
+    const st = fs.statSync(target.realFile, { throwIfNoEntry: false });
+    if (st && !st.isFile()) return denied();
+    return json(res, 200, await gitDiff(cwd ? path.resolve(cwd) : path.dirname(target.absFile), target.absFile, target.realFile));
   }
 
   function exportMarkdown(req, res, url) {

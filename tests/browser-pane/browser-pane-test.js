@@ -250,6 +250,39 @@ SITE['/frame-self'] = `<!doctype html><title>Frame</title><iframe src="http://lo
     // Use a fake extension with a real, authenticated model turn on the test server.
     const conv = await until(async () => (await call('POST', '/api/agent/conversations', { body: { jobId: s } })).json?.me?.id, 5000);
     await call('POST', '/api/setting', { body: { sidePane: { remoteBrowser: true } } });
+    const secure = { ...remote, Origin: 'https://127.0.0.1:' + PORT };
+    const account = (action, patch = {}, headers = secure) => post('chrome-account', { conv, action, ...patch }, headers);
+    const begin = { origin: 'https://example.com' };
+    const extensionPath = '/api/browser/chrome-extension.zip';
+    const download = await call('GET', extensionPath, { headers: remote });
+    check('the signed-in window can download a ZIP containing the extension', download.status === 200 &&
+      download.headers['content-type'] === 'application/zip' && download.text.startsWith('PK') && download.text.includes('profile.js'));
+    check('a remote account channel requires HTTPS, same origin and a signed-in session',
+      (await account('open', begin, remote)).status === 403 &&
+      (await account('open', begin, { ...remote, Origin: 'https://other.example.com' })).status === 403 &&
+      (await account('open', begin, { ...ip, Origin: secure.Origin })).status === 401);
+    const login2 = await call('POST', '/api/login', { body: { token: PASS }, headers: ip });
+    const second = { ...secure, Cookie: String(login2.headers['set-cookie'][0]).split(';')[0] };
+    const opened = (await account('open', begin, second)).json;
+    const handle = { connection: opened?.connection };
+    check('an authenticated Chrome tab can connect over the ACC login', opened?.message?.type === 'paired' &&
+      opened.message.permissions === 'acc-v1' && (await post('chrome-status', { conv }, remote)).json.account);
+    check('another login cannot poll the connection even with its key', (await account('poll', handle)).status === 403);
+    const reads = tool(s, { op: 'chrome_read' });
+    const question = (await account('poll', handle, second)).json.message;
+    check('the account channel uses turn permissions', question?.access === 'ask' && question.type === 'chrome_read');
+    await account('reply', { ...handle, message: { type: 'result', id: question.id, text: 'Account fixture', controls: [] } }, second);
+    check('the selected tab replies to the active turn', (await reads).text === 'Account fixture');
+    const parked = account('poll', handle, second);
+    await sleep(100);
+    await call('POST', '/api/logout', { headers: second, body: {} });
+    check('logout ends a waiting poll and rejects the old login', (await parked).json?.closed &&
+      (await account('poll', handle, second)).status === 401 && (await post('chrome-status', { conv })).json.state === 'idle');
+    await account('open', begin);
+    await call('POST', '/api/setting', { body: { sidePane: { remoteBrowser: false } } });
+    check('remote opt-out revokes account channels and the extension download', (await post('chrome-status', { conv })).json.state === 'idle' &&
+      (await account('open', begin)).status === 403 && (await call('GET', extensionPath, { headers: remote })).status === 403);
+    await call('POST', '/api/setting', { body: { sidePane: { remoteBrowser: true } } });
     const invite = (await post('chrome-pair', { conv }, remote)).json;
     check('a signed-in remote window pairs a Chrome tab on the server PC', !!conv && invite?.ok && !!invite.code, invite?.error);
     if (invite?.code) {

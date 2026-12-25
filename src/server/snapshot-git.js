@@ -15,8 +15,12 @@ function createSnapshotGit({ spawn, versions, sessions, jobs }) {
     return new Promise(resolve => {
       let child;
       try {
-        child = spawn('git', args, {
-          cwd: opts.cwd, env: { ...process.env, ...(opts.env || {}) }, windowsHide: true,
+        const env = { ...process.env, ...opts.env };
+        for (const key of Object.keys(env)) {
+          if (/^(?:LIVE_VIEW_TOKEN|CLUSTER_TOKEN|BACKUP_PASSPHRASE|AGENTCHAT_MASTER_KEY_FILE|AGENTCHAT_VAULT_FILE|WORK_VERSION_CONNECTIONS)$/i.test(key)) delete env[key];
+        }
+        child = spawn('git', ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=', ...args], {
+          cwd: opts.cwd, env, windowsHide: true,
         });
       } catch (e) {
         return resolve({ code: -1, out: Buffer.alloc(0), err: e.message });

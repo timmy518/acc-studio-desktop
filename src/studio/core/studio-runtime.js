@@ -8,6 +8,7 @@ const equalFiles=(a,b)=>Object.keys(a).length===Object.keys(b).length && Object.
 // files a snapshot could not keep, leaving out the ones kept out on purpose (.env, keys: the secret-name rule), which never block
 const {sensitive}=require('../../versions/version-inputs');
 const gaps=s=>(s.skipped||[]).filter(r=>!String(r).split('/').some(p=>sensitive(p)));
+const modeRank = { readonly: 0, plan: 0, safe: 1, auto: 2, bypass: 3 };
 class Runtime{
   constructor(studio){
     this.s=studio;this.v=studio.v;this.db=studio.db;
@@ -75,7 +76,7 @@ class Runtime{
     const rolePolicy=this.rolePolicyOf(assignment, job.agent);
     if(settings.model)job.model=settings.model;
     if(settings.effort)job.effort=settings.effort;
-    if(settings.mode && !['readonly','plan'].includes(job.mode))job.mode=settings.mode;
+    if (typeof settings.mode === 'string' && modeRank[settings.mode] < modeRank[job.mode]) job.mode = settings.mode;
     const prior=this.trace(this.s.rev(t.p,t.tip),job.agent);
     const memory=[];
     for(const key of this.s.context(t,job.agent,rolePolicy)){

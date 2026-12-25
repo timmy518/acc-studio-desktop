@@ -100,6 +100,12 @@ async function browserTest() {
     const alias = 'QA <b>1</b>';
     const row = group.locator('.acct-row').filter({ hasText: alias });
     const click = (where, name) => where.getByRole('button', { name, exact: true }).click();
+    await page.locator('#toolsBtn').click();
+    await page.locator('#accountsMenuBtn').click();
+    await page.locator('#accountList:not([inert]) .acct-group[data-agent=antigravity] .acct-row').first().waitFor();
+    assert.equal(confirms, 0);
+    await page.keyboard.press('Escape');
+    await page.locator('#accountsPanel').waitFor({ state: 'hidden' });
     await page.locator('#settingsBtn').click();
     await page.locator('#accountsBtn').click();
     await override.waitFor();

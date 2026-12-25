@@ -5,39 +5,92 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>ACC Studio for Chrome</title>
   <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="gemini.css">
+  <script defer src="profile.js"></script>
   <script defer src="panel.js"></script>
+  <script defer src="gemini.js"></script>
+  <script defer src="popup.js"></script>
 </head>
 <body>
-  <header><img src="icon32.png" alt="" width="28" height="28"><b>ACC Studio for Chrome</b>
+  <header>
+    <img src="icon32.png" alt="" width="26" height="26">
+    <strong>ACC Studio</strong>
+    <span id="indicator">Chrome</span>
     <select id="lang" aria-label="Language"><option value="en">EN</option><option value="ko">KO</option></select>
   </header>
-  <main>
-    <div id="site"></div>
-    <div id="conversation"></div>
-    <section role="status"><h1 id="title"></h1><p id="detail"></p></section>
-    <form hidden autocomplete="off">
-      <label for="code"></label>
-      <input id="code" type="password" required autocomplete="new-password" placeholder="ACC1:…" spellcheck="false">
-      <button id="connect" type="submit" disabled></button>
-    </form>
-    <section id="review" hidden>
-      <strong id="operation"></strong>
-      <p id="target"></p>
-      <pre id="text" hidden></pre>
-      <div class="actions"><button id="reject"></button><button id="allow"></button></div>
-      <div id="remember" hidden>
-        <button id="turn"></button>
-        <button id="allowSite"></button>
-        <button id="always"></button>
+  <nav hidden><select id="sessions"></select></nav>
+  <div id="view" aria-live="polite"></div>
+  <template id="tabView">
+    <main>
+      <div id="site"></div>
+      <div id="conversation"></div>
+      <div id="accountSource" hidden></div>
+      <section role="status"><h1 id="title"></h1><p id="detail"></p></section>
+      <section id="profileBox" hidden>
+        <div id="server"></div>
+        <button id="enable" hidden></button>
+        <div id="choices"></div>
+        <button id="retry" hidden></button>
+        <button id="openAcc" hidden></button>
+        <button id="forget" hidden></button>
+      </section>
+      <form hidden autocomplete="off">
+        <label for="code"></label>
+        <input id="code" type="password" required autocomplete="new-password" placeholder="ACC1:…" spellcheck="false">
+        <button id="connect" type="submit" disabled></button>
+      </form>
+      <section id="review" hidden>
+        <strong id="operation"></strong>
+        <p id="target"></p>
+        <pre id="text" hidden></pre>
+        <div class="actions"><button id="reject"></button><button id="allow"></button></div>
+        <div id="remember" hidden>
+          <button id="turn"></button>
+          <button id="allowSite"></button>
+          <button id="always"></button>
+        </div>
+      </section>
+      <button id="stop" hidden></button>
+      <section id="grants" hidden>
+        <p id="grantInfo"></p>
+        <button id="forgetSite" hidden></button>
+        <button id="forgetAll"></button>
+      </section>
+      <p id="note"></p>
+    </main>
+  </template>
+  <template id="geminiView">
+    <main>
+      <div class="route">
+        <i aria-hidden="true">✦</i>
+        <div><h1>Gemini Web</h1><small>gemini.google.com</small></div>
       </div>
-    </section>
-    <button id="stop" hidden></button>
-    <section id="grants" hidden>
-      <p id="grantInfo"></p>
-      <button id="forgetSite" hidden></button>
-      <button id="forgetAll"></button>
-    </section>
-    <p id="note"></p>
-  </main>
+      <section id="destination" hidden>
+        <small id="destLabel"></small>
+        <b id="server" dir="auto"></b>
+        <div id="conversation" dir="auto"></div>
+      </section>
+      <div id="info"><h2 id="status"></h2><p id="description"></p></div>
+      <section id="scope" hidden>
+        <p id="scopeInfo"></p>
+        <label id="restoreOption"><input type="checkbox" id="restoreAccount" autocomplete="off"><span id="restoreLabel"></span></label>
+        <label><input type="checkbox" id="autoApprove" autocomplete="off" aria-describedby="autoInfo"><span id="autoLabel"></span></label>
+        <p id="autoInfo"></p>
+        <button id="account" class="primary"></button>
+      </section>
+      <div id="choices"></div>
+      <section id="check" hidden>
+        <pre id="question" dir="auto"></pre>
+        <div class="actions"><button id="deny"></button><button id="approve" class="primary"></button></div>
+      </section>
+      <div class="actions"><button id="forgetThreads" hidden></button><button id="end" hidden></button></div>
+      <p id="privacy"></p>
+    </main>
+    <footer>
+      <button id="ordinary"></button>
+      <button id="retry" hidden></button>
+      <button id="dismiss"></button>
+    </footer>
+  </template>
 </body>
 </html>

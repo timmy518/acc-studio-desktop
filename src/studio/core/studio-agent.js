@@ -12,6 +12,9 @@ async function apply(v,job,a,approve){
   if(a.readonly!==undefined && typeof a.readonly!=='boolean')throw Error('readonly는 참 또는 거짓이어야 합니다.');
   const change=['pin-context','supersede-context','write','claim','checkpoint','op-undo','op-restore','table-row','table-capture','table-publish','dolt-merge','github-sync'].includes(op)||(op==='sql'&&a.readonly!==true)||(op==='dolt'&&a.readonly!==true);
   if(change && ['readonly','plan'].includes(job.mode))throw Error('이 턴은 읽기 전용입니다.');
+  const doltWrite = op === 'dolt-merge' || (op === 'dolt' && a.readonly !== true);
+  const taskBranch = op === 'dolt' || op === 'dolt-merge' ? s.dolt.branchForTask(t.id) : null;
+  if (doltWrite && a.branch && a.branch !== taskBranch) throw Error('현재 작업의 Dolt 브랜치만 변경할 수 있습니다.');
   if(change){
     const maxMut = x.assignment?.spec?.budget?.maxMutationsPerTurn || 60;
     job._workMutations = (job._workMutations || 0) + 1;
@@ -51,15 +54,19 @@ async function apply(v,job,a,approve){
   if(op==='op-log')return {ops:s.db.prepare('SELECT * FROM studio_ops WHERE p=? AND ref=? ORDER BY id DESC LIMIT 40').all(t.p,t.id),jjOps:s.jj.available()?s.jj.opLog(t.p,20):[]};
   if(op==='op-undo')return v.tx(()=>s.restoreRef(task(),{expected:a.expected||task().tip,steps:a.steps||1,operation:a.operation}));
   if(op==='op-restore')return v.tx(()=>s.restoreRef(task(),{expected:a.expected||task().tip,toOperation:a.operation,toRevision:a.revision}));
-  if(op==='dolt')return s.dolt.query(t.p,{db:a.db||'maindb',branch:a.branch||s.dolt.branchForTask(t.id),sql:a.sql,readonly:a.readonly===true,commitMessage:a.message||''});
+  if (op === 'dolt') {
+    const branch = a.branch || taskBranch;
+    return s.dolt.query(t.p, { db: a.db || 'maindb', branch, createBranch: branch === taskBranch,
+      sql: a.sql, readonly: a.readonly === true, commitMessage: a.message || '' });
+  }
   if(op==='dolt-diff')return s.dolt.diff(t.p,{db:a.db||'maindb',from:'main',to:a.branch||s.dolt.branchForTask(t.id)});
-  if(op==='dolt-merge')return s.dolt.merge(t.p,{db:a.db||'maindb',source:a.branch||s.dolt.branchForTask(t.id),target:'main',message:a.message||''});
+  if(op==='dolt-merge')return s.dolt.merge(t.p,{db:a.db||'maindb',source:taskBranch,target:'main',message:a.message||''});
   if(op==='dolt-branches')return s.dolt.branches(t.p,a.db||'maindb');
   if(op==='catalog-status')return s.catalog.getCatalog(t.p)||{project:null,catalog:null,assets:[]};
   if(op==='github-sync')return s.catalog.syncGitRemote(t.p,{folder:job.cwd,commitMessage:a.message||''});
   if(op==='search-context')return {results:v.contextIndex.search({projectId:t.p,convRoot:'studio-task:'+t.id,scope:a.scope||'branch',taskId:t.id,tipRevId:t.tip,query:a.query||'',label:a.label||'',file:a.file||'',revId:a.revision||'',pinnedOnly:a.pinned===true,limit:15})};
-  if(op==='get-context')return v.contextIndex.getEntry(String(a.entryUid||''),{window:a.window||0});
-  if(op==='pin-context')return v.contextIndex.pinEntry(String(a.entryUid||''),{pinned:a.pinned!==false,label:a.label||null,reason:a.reason||'',source:'agent'});
+  if(op==='get-context')return v.contextIndex.getEntry(String(a.entryUid||''),{projectId:t.p,window:a.window||0});
+  if(op==='pin-context')return v.contextIndex.pinEntry(String(a.entryUid||''),{projectId:t.p,pinned:a.pinned!==false,label:a.label||null,reason:a.reason||'',source:'agent'});
   if(op==='supersede-context')return v.contextIndex.supersede(String(a.oldUid||''),String(a.newUid||''),{projectId:t.p,taskId:t.id,tipRevId:t.tip});
   if(op==='context-trace')return v.contextIndex.traceFor({projectId:t.p,revId:a.revision||(a.file?null:t.tip),file:a.file||null,taskId:t.id,tipRevId:t.tip,scope:a.scope||'branch'});
   if(op.startsWith('table-')){

@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/security.md)
 
-> As of 2026-12-15 · v1.9.4
+> As of 2026-12-26 · v1.9.18
 
 A window opened on this PC opens without signing in; other devices must sign in with a password. This document covers the sign-in cookie and the failure lock, the two password methods and how to change the password, what `--lan`, `--proxy` and `--tunnel-port` mean and what to watch out for, the secret vault that holds operational secrets, and the files you must not commit along with the check to run before pushing. The routes for reaching the window from a phone or from outside (same network, Tailscale, Funnel, NAS reverse proxy) are in [remote-access.md](remote-access.md).
 
@@ -19,8 +19,10 @@ A window opened on this PC opens without signing in; other devices must sign in 
 - [--lan and --proxy](#--lan-and---proxy)
 - [Request forgery protection](#request-forgery-protection)
 - [Side pane file view](#side-pane-file-view)
+- [Diffs and work records](#diffs-and-work-records)
 - [Side pane terminal and browser](#side-pane-terminal-and-browser)
 - [Secret vault](#secret-vault)
+- [Cluster and backups](#cluster-and-backups)
 - [Model turns running on the same PC](#model-turns-running-on-the-same-pc)
 - [Files you must not commit](#files-you-must-not-commit)
 - [Check before pushing](#check-before-pushing)
@@ -63,13 +65,14 @@ A window opened on this PC opens without signing in; other devices must sign in 
 - The last use time is rewritten at most once every 10 minutes.
 - Only a sign-in session ID passes. Up to 1.2.1, with the password file method and no `--proxy`, a cookie whose value equaled the password passed too. That path compared the password on every request without counting failures, so the password could be guessed with no lock; it was removed in 1.3.0.
 - The sign-in session file is not included in automatic backup ([backup.md](backup.md)).
+- The server atomically replaces `webchat-logins.json` and the password file (`TOKEN_FILE`) by renaming a temporary file created with mode `0o600`. Malformed cookie values are skipped if `decodeURIComponent` fails. Revoking a session also closes its server-sent event (SSE) streams.
 
 ## Failure lock
 
 - **10 failures from the same address within 15 minutes** lock that address for **15 minutes**. IPv6 addresses that share their first 64 bits (/64) count as one address, because one home connection usually gets a whole /64 and could change address on every try. The "5 times" in the old README is wrong.
 - **30 failures from all addresses together within 15 minutes** refuse every password entry from other devices for **15 minutes** (the right password too). This stops guessing that keeps changing address. The cost is that while someone keeps failing, no new device can sign in. Devices already signed in and this PC's window keep working. The environment variable `AGENTCHAT_LOGIN_GLOBAL_LIMIT` changes the count; `0` turns it off.
 - While locked, sign-in requests are refused with 429, and the screen shows **Too many attempts. Try again in 15 minutes, or recover or reset the password.**
-- With the hash method, failed recovery code entries count toward the same totals.
+- With the hash method, failed recovery code entries count toward the same totals. The same `loginLimit` applies to current-password checks on `/api/auth/change-password` and `/api/auth/recovery-code`. `recoverWithCode` validates the proposed password before checking the recovery code.
 - Signing in with the right password clears that address's failure count (the count over all addresses stays).
 - The lock record lives only in server memory. Restarting the server clears it. With the hash method, a change to the password file (`login-auth.json`) also lifts every lock.
 - The "address" is usually the IP of the connecting device. When a request under `--proxy` or on the tunnel port came through a trusted proxy, the last `X-Forwarded-For` value, the one the proxy appended, is used ([Client address and trusted proxies](#client-address-and-trusted-proxies)).
@@ -129,7 +132,7 @@ The method is decided **once, when the server starts**. If you create `login-aut
 
 ### How it is stored
 
-- The password is stored only as a scrypt hash (N=16384, r=8, p=1, 32 bytes, random 16-byte salt). The plain password is never kept in files, logs or API responses.
+- The password is stored only as a scrypt hash (N=16384, r=8, p=1, 32 bytes, random 16-byte salt). The plain password is never kept in files, logs or API responses. Verification checks the stored scrypt parameters. N must be a power of two from 1,024 to 1,048,576, r must be 1–32 and p must be 1–16. The key length must match both the stored hash and the configured length.
 - The password must be 6 to 256 characters after trimming leading and trailing spaces.
 - A recovery code is 16 characters in the form `XXXX-XXXX-XXXX-XXXX` (from 32 characters, leaving out the easily confused 0, O, 1 and I). It too is stored only as a hash and is shown **only once**, when issued.
 
@@ -193,7 +196,7 @@ Without `--lan`, giving a specific address in `LIVE_VIEW_HOST` makes the server 
 When `--proxy` is on or a request arrived on the tunnel port, the server reads the client address from request headers only if the connection comes from a **trusted proxy**. For every other request it ignores the headers and uses the connection's own address.
 
 - **Trusted proxies:** the addresses or ranges listed, comma separated, in the environment variable `AGENTCHAT_TRUSTED_PROXIES` (for example `192.0.2.10, 198.51.100.0/24`). Without it, every private-network address is trusted (10.x, 172.16–31.x, 192.168.x, 100.64–127.x, link-local, IPv6 private and link-local). This PC (loopback) is always trusted. Values that cannot be read as addresses are left out and reported in the server console.
-- **Header read:** by default the **last value** of `X-Forwarded-For`. That is the value the proxy right in front appended or wrote; anything further left can be written freely by the visitor. If the proxy gives the address only in one other header, put that name in `AGENTCHAT_CLIENT_IP_HEADER` (for example `cf-connecting-ip`, `x-real-ip`).
+- **Header read:** by default the **last value** of `X-Forwarded-For`. That is the value the proxy right in front appended or wrote; anything further left can be written freely by the visitor. If the proxy gives the address only in one other header, put that name in `AGENTCHAT_CLIENT_IP_HEADER` (for example `cf-connecting-ip`, `x-real-ip`). For HTTPS detection the server uses the rightmost nonempty `X-Forwarded-Proto` value from a trusted proxy.
 - Up to 1.2.1 the server read `CF-Connecting-IP`, the **first value** of `X-Forwarded-For`, then `X-Real-IP`, without checking whether the connection came from a proxy. So even behind a proxy, a visitor could change that value on every try and dodge the per-address lock.
 
 Cautions:
@@ -205,17 +208,19 @@ Cautions:
 ## Request forgery protection
 
 - On every request, if there is an `Origin` header, it must equal `http://<Host>` or `https://<Host>`. Otherwise the answer is 403 `forbidden`.
-- POST requests that change state must carry the `X-Agent-Chat: 1` header. The screens send this header.
+- POST requests that change state must carry the `X-Agent-Chat: 1` header. The screens send this header. This includes `/api/login`, `/api/logout`, `/api/restart` and `/api/token/rotate`.
 - Responses carry `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
-- Some actions, such as **Apply live**, **Restart server**, making a new password, and the APIs of the automatic backup and vault screen, accept only requests from this PC.
+- **Apply live**, **Restart server** and password rotation require a window on the server PC. See [Cluster and backups](#cluster-and-backups) for the NAS exception for backup administration and vault status.
 - Checking live update status (`GET /api/reload`) and applying changes (`POST /api/reload` with JSON body `{}`) both require window authentication, an origin check and the `X-Agent-Chat: 1` header on this PC. Other devices cannot use either operation, even after signing in.
 - Deploy only trusted changes. The server reads code from its installation folder. Requests cannot specify a file path or URL. Changes to server startup, authentication or storage require a [normal restart](operations.md#restart-server).
+- `hooks/handoff.js` validates local log fields including agent, role, timestamp and session ID. `shared-log.js` filters malformed rows and replaces invalid agent names. `web/chat.html` and `web/versions.html` escape values such as names and attributes from records before inserting them into HTML.
+- Chunked uploads allow 512 MiB per file, 32 active transfers including lists, and 10,000 items per list. `open-session.js` checks Claude app link `sessionId` values against `^[0-9a-zA-Z_-]{1,128}$`. It creates a fresh UUID-named `.cmd` for terminal launches and schedules deletion after 15 seconds.
 
 ## Side pane file view
 
 The side pane on the right of the chat window opens file links in an answer and the files under **Changed files** as tabs (the screen and how to use it are in [Side pane](side-pane.md)). The server hands out file contents one file at a time with `GET /api/file?conv=<conversation>&path=<file>[&cwd=<base folder>][&reveal=1]`, and pictures with `GET /api/file/raw`. Only requests that passed the sign-in check (the sections above) get this far. The server never lists a folder.
 
-**Files that can be opened.** Judged on the real path: shortcuts and links, `..`, letter case and 8.3 short names are all resolved before comparing.
+**Files that can be opened.** Judged on the real path: shortcuts and links, `..`, letter case and 8.3 short names are all resolved before comparing. Before calling `fs.realpathSync.native`, `file-view.js` rejects UNC shares outside the allowed scope and `file://` paths pointing to them.
 
 - files under the conversation's working folders (the folders its turns ran in);
 - files under every registered project folder;
@@ -225,6 +230,7 @@ The side pane on the right of the chat window opens file links in an answer and 
 **What is never opened.** A file inside these paths is refused with **This file cannot be opened (the server's password or state folder).**, even when it is in scope and even in a window on this PC:
 
 - the server's state folder (the `<state folder>` with the sign-in sessions, the password hash, the vault file and so on);
+- the separate work state directory (`WORK_STATE_DIR`) and `cli-accounts` directories excluded by `never()` in `file-scope.js`;
 - the sign-in password folder (`<program folder>\access` or `LIVE_VIEW_TOKEN_DIR`) and the `접속용 비밀번호` folder of 1.3.0 and earlier;
 - `option-a.local.json` in the program folder and `backup-settings.json` in both the server and work record state folders
 - the vault file and master key for each state folder. The default key location blocks the entire `agentchat-secrets` folder. `AGENTCHAT_VAULT_FILE` and `AGENTCHAT_MASTER_KEY_FILE` select specific files to block.
@@ -242,6 +248,12 @@ The side pane on the right of the chat window opens file links in an answer and 
 - The answer of `/api/file` is always JSON. The browser has no way to run a file's content as a page.
 - Only GET is accepted. When the browser says the request comes from elsewhere (`Sec-Fetch-Site` is `cross-site` or `same-site`), it is refused with **Requests from another site are not accepted.** This keeps another web page from borrowing this browser's sign-in cookie to read files.
 
+## Diffs and work records
+
+- **Diffs.** `/api/diff` rejects remote UNC paths and checks the supplied and resolved targets for protected directories and secret names (`secretName`). Local `reveal=1` skips only the name check. To limit external programs run by Git, `gitDiff` uses `core.fsmonitor=false`, an empty `core.hooksPath`, `--no-ext-diff` and `--no-textconv`.
+- **Folder selection.** `/api/gitinit`, folder changes through `/api/projects` and `/api/work-versions/analyze` reject remote UNC paths and protected state and secret directories. Remote reads of `/api/work-versions/<id>/file` and before or after downloads under `/api/work-versions/file-journal` also check `secretName`.
+- **Recorded files.** `turn-files.js` removes paths from denied or failed edits while retaining confirmed edits to the same file. `version-inputs.js`, `file-journal.js` and `work-versions.js` exclude account files, credentials and secret directories. A Studio copy inside state can snapshot ordinary project files only if its root matches both the task and checkout records in the database. Secret path and symlink restrictions still apply inside the copy.
+
 ## Side pane terminal and browser
 
 The side pane's terminal tabs run a shell on this PC, and its browser tabs run this PC's Chrome without a window ([Side pane](side-pane.md#terminal-tabs)). Both act on this PC directly, so viewing and control are handled apart.
@@ -251,7 +263,7 @@ The side pane's terminal tabs run a shell on this PC, and its browser tabs run t
 - Typing into a terminal is running commands on this PC. Commands run with the rights of the user who started the server and no sandbox (`dangerFullAccess` when running through the Codex CLI too).
 - Watching output (`GET /api/terms`, `GET /api/term`, the `term.*` events) is open to every signed-in device.
 - Opening a terminal, typing, resizing, ending and **Input done** (`POST /api/term/*`) are accepted only with the `X-Agent-Chat: 1` header and from this PC. Another device is refused with **Terminals can be used only from a window opened on this PC (other devices can be allowed in ⚙ Settings → Side pane).** (403).
-- With ⚙ **Side pane → Allow terminal input from other devices** (`sidePane.remoteTerminal`, off by default) on, every signed-in device can control terminals. The switch can be turned on only in a window on this PC (an `/api/setting` request from another device gets 403), and changing it with a model's `settings` tool goes through an approval card even under Auto (not under Bypass, which asks nothing). While it is on, anyone who knows the password can run commands on this PC, so keep it on only while you need it from outside.
+- With ⚙ **Side pane → Allow terminal input from other devices** (`sidePane.remoteTerminal`, off by default) on, every signed-in device can control terminals. The switch can be turned on only in a window on this PC (an `/api/setting` request from another device gets 403), and changing it with a model's `settings` tool goes through an approval card even under Auto. A remote turn enabling it needs approval on the server PC even under Bypass. While it is on, anyone who knows the password can run commands on this PC, so keep it on only while you need it from outside.
 - The shell's environment drops the server-only variables (`AGENT_CHAT_*`, `AGENTCHAT_*`, `LIVE_VIEW_*`, `CLAUDE*`, `ANTHROPIC*` and so on) and the API billing variables. Only `CLAUDE_CONFIG_DIR` is kept.
 - Requests from another site (`Sec-Fetch-Site` `cross-site` or `same-site`) are refused, GET included.
 
@@ -260,11 +272,20 @@ The side pane's terminal tabs run a shell on this PC, and its browser tabs run t
 - The browser uses its own profile (`<state folder>/browser-profile-chrome`). Sign-ins and cookies made there stay, so whoever can control this browser uses those sign-ins as they are. The profile is inside the state folder, so the side pane's file view cannot open it, and it is kept out of the work record and the backups.
 - It is driven through a pipe with no debugging port open. No other program on this PC can attach to it.
 - **Address limits.** Only `http` and `https` open. Other schemes such as `file:` are refused because they could step around the side pane file view's limits. This server's own address (its server and tunnel ports on any of this PC's names) is refused too: the browser runs on this PC, so the server would let it in without a password. The check covers the address bar, redirects, frames, popups and requests from page scripts.
+- For model navigation, `resolvesPrivateOrSelf` in `browser-pane.js` checks all DNS answers. The `loopHost`, `privateHost` and `selfPatterns` checks cover cases such as trailing dots, mapped addresses like `::ffff:0:0`, `.ts.net` and wildcard DNS names that can resolve to private addresses. Failed lookups count as private and are blocked on server ports.
+- The tab’s `tab.navPolicy` rechecks each top-level redirect during model navigation. Safe and Auto block private destinations outside the specifically authorized private origin. Safe also blocks unapproved origins unless blanket permission was granted. The server itself stays blocked even under Bypass.
 - Downloads are refused, file choosers are not opened, and sound is muted.
-- The picture stream (`GET /api/browser/stream`, `/api/browser/frame`) and the tab list go only to signed-in devices. Requests from another site are refused, GET included.
-- The **Chrome extension** connects to a temporary loopback port on the server PC. Signed-in remote windows can issue codes, check status or disconnect while remote browser control is enabled. Turning it off ends remote codes and connections. Auto, Bypass and saved Safe grants can change a site using the selected tab’s sign-in without another prompt. Avoid sensitive pages. Use **Clear all permissions** in the extension to remove saved choices or **Disconnect** to stop access. [Pairing instructions](side-pane.md#connect-a-chrome-tab)
-- **NAS pairing** requires both `--chrome-tabs` on the worker and remote browser control on the server. Approved page text and actions travel between the selected PC, the NAS and the PC running the model. Register trusted workers only. Codes are single-use. A network error never triggers an automatic retry of a click or text entry.
-- Control (`POST /api/browser/*`: going to an address, clicks and keys, opening and closing tabs, answering the page's questions, **Continue**) is accepted only with the `X-Agent-Chat: 1` header and from this PC. With ⚙ **Side pane → Allow driving the browser from other devices** (`sidePane.remoteBrowser`, off by default) on, every signed-in device controls it. This switch too is turned on only in a window on this PC, and a model changing it is asked for approval even under Auto (not under Bypass).
+- The picture stream (`GET /api/browser/stream`, `/api/browser/frame`) and the tab list go only to signed-in devices. Requests from another site are refused, GET included. MJPEG streams recheck authorization when sending frames and every 15 seconds, and close when access is revoked.
+- **[Connect a Chrome tab](side-pane.md#connect-a-chrome-tab)** remembers one ACC address and your chosen action grants in each Chrome profile. Chrome grants site access by host. The extension also checks the scheme and port. Only allow a trusted ACC address. The signed-in ACC tab carries requests without copying the login cookie or password into the extension. Remote connections require HTTPS and browser control permission. Manual codes use a temporary loopback port on the server PC.
+- **[Gemini Web](side-pane.md#gemini-web)** links a selected tab or one Google account. Only account mode asks for access to the Gemini site. The extension checks the account shown on the page without sending the Google email address or cookies to ACC. This Chrome profile stores a random salt, hashes scoped to the server, account and conversation, and Gemini chat IDs. Optional reconnection also stores the server address, a hash for checking the account and your auto-approval choice. On shared computers use **Forget saved chat matches** and **Disconnect**.
+- **Auto-approve questions from other devices and models** (`autoApprove`) is off by default and available only in account mode. It lets all current and future HTTPS sign-ins to the same server send questions and share reviewed results while remote browser control is allowed, and lets other AI models (`ask_gemini_web`) in the same conversation send questions without a per-request prompt. It applies to every such sign-in. Leave it off if you share access. The final send check fails if the session expires or is revoked, remote control is disabled, auto-approval is turned off or the connection ends.
+- When auto-approval is off, Chrome asks about model requests, and it always asks about other sign-ins on single-tab links. Google activity settings apply to questions, context you include and results you share. Later models may see the ACC record. Check for secrets before sharing.
+- ACC checks each Gemini action against the current request and permission level. You decide whether to run assignments, file changes and the limited commands. File tools reject paths outside the project, installation and state directories, protected names, symbolic links and files with multiple hard links. Use only trusted working folders. Stopping may leave changes or questions already sent in place.
+- Gemini file actions reject 8.3 short-name patterns and recheck paths with `fs.realpathSync.native`. Supported Git commands resolve system Git outside the working folder and reject `[filter]`, `[include]`, `[includeIf]` and executable directives in files such as `.git/config`. `node --check` receives a validated relative path.
+- Gemini assignments use `noRelay` to block further delegation, sending and stopping conversations. `ask_gemini_web` uses `safe()` to redact recognized secrets from questions. `safeStrEq` checks byte lengths and compares equal-length Chrome and Gemini connection tokens in constant time. Remote Gemini requests require an HTTPS origin and pass an additional `isHttps` check when supplied by the server.
+- The extension replaces bidirectional text controls and other control characters in previews. It restricts automated filling and submit actions in forms containing password fields. A pending permission grant cannot overwrite a different server origin saved in the meantime.
+- **Shared tabs** retain the site’s login. Auto, Bypass and saved Safe grants can change the site without another prompt. Avoid sensitive pages. Choose **Disconnect** to stop and **Clear all permissions** to remove saved action grants. In the ACC tab, choose **Forget this ACC address** to remove the address. Turning off remote control ends remotely initiated connections and codes. Closing the popup keeps the connection and its permissions active. Click the numbered icon to review pending requests.
+- Control (`POST /api/browser/*`: going to an address, clicks and keys, opening and closing tabs, answering the page's questions, **Continue**) is accepted only with the `X-Agent-Chat: 1` header and from this PC. With ⚙ **Side pane → Allow driving the browser from other devices** (`sidePane.remoteBrowser`, off by default) on, every signed-in device controls it. This switch too is turned on only in a window on this PC, and a model changing it is asked for approval even under Auto. A remote turn enabling it needs approval on the server PC even under Bypass.
 
 **Models.** The models' `terminal` and `browser` tools are attached only to turns you sent yourself, and depending on the permission they are blocked or go through an approval card ([permissions.md](permissions.md)). Still, as in "Model turns running on the same PC" below, a turn that runs commands without asking (Bypass, or what a program's review lets through under Auto) can run commands on this PC without these tools.
 
@@ -295,15 +316,25 @@ The sign-in password does not go into the vault (the hash method uses `login-aut
   - `npm start`: `<program folder>\handoff\agentchat-secrets\master.key`. Outside the state folder, but inside the program folder.
   - `npm run start:pc`: `%LOCALAPPDATA%\agentchat-vcs-local\handoff\agentchat-secrets\master.key`.
   - NAS Docker: the `agentchat-secrets` folder outside the container is mounted read-only at `/run/secrets/agentchat/master.key`.
-- On Windows, after creating it, `icacls` breaks inheritance and gives read and write only to the current user. On other operating systems the permission is `0600`. Storing still works if this fails.
+- `vault-cli init-key` creates the key with restricted permissions and preserves an existing key. On Windows, `icacls` removes inherited permissions and restricts access using the user SID, falling back to owner rights. Other systems use `0600` for the key file.
 - The state folder the vault uses is the work record's state folder (`WORK_VERSION_STATE_DIR`, or the conversation side's state folder if that is not set). If you split the two folders as in the author's setup, the sign-in files and the vault are in different places ([environment.md](environment.md#what-is-where)).
 - **If you lose the key**, the vault items cannot be decrypted, and you must enter the backup passphrase and the rest again. The relation between encrypted backups and the vault key is in [backup.md](backup.md). The master key and the vault file are not included in automatic backup.
 
+## Cluster and backups
+
+- **Task assignment.** `checkToken` rejects empty tokens and unequal UTF-8 byte lengths before comparing equal-length tokens with `timingSafeEqual`. Completion requires `workerId === task.assignedTo`. The worker’s Claude approval bridge checks a per-task `AGENT_CHAT_KEY`.
+- **Read-only and Plan only.** Remote turns ignore `pushedBranch`. The worker accepts only ACP permission requests for `read` and `search` without commands and rejects unknown tool kinds.
+- **Transport and execution.** Workers supply Git authentication headers through `GIT_CONFIG_*` environment variables. Git HTTP request bodies are capped at 512 MiB. The worker checks that the resolved `nasCwd` stays within the NAS root. The Docker image keeps `/app` owned by root and read-only for ordinary users. Compose sets `no-new-privileges`.
+- **Remote backups.** On a NAS coordinator with `WORK_ALLOW_REMOTE=1`, authenticated remote administrators can manage backups and check vault status. `/api/work-versions/backup` and its configuration route reject remote UNC inputs. Output files, backup files and restore directories must stay inside the current backup folder. Destination changes must stay within existing configured roots. These checks include resolved paths.
+- **Backup verification.** `sensitive()` excludes sensitive materials and records. Incremental restore rejects FTS definitions with `content=` and verifies SHA-256 digests for `content_chunks`.
+
 ## Model turns running on the same PC
 
-Model turns run on this PC, so they can call the server API through `127.0.0.1`, and those requests pass without signing in. This means a turn that runs commands without asking (under **Bypass**, or a command a program's review lets through under **Auto**) could call the settings API with a command, delete a conversation (`/api/delete`), or change the sign-in password with the vault command. What each permission blocks is in [permissions.md](permissions.md).
+Model turns run on this PC, so they can call the server API through `127.0.0.1`, and those requests pass without signing in. This means a turn that runs commands without asking (under **Bypass**, or a command a program's review lets through under **Auto**) could call the settings API with a command, delete a conversation (`/api/delete`), or change the sign-in password with the vault command. What each permission blocks is in [permissions.md](permissions.md). **Separate authentication for loopback admin APIs and OS-level isolation for model processes remain future hardening options.**
 
-The model tool routes (`/api/agent/*`, `/api/approval/ask`) accept a request, even one from this PC, only with that turn's key (`AGENT_CHAT_KEY`, a random value made for every turn). So knowing a turn ID is not enough to send messages or raise approval requests in another turn's name. The screen routes still trust this PC's requests.
+Model tools and approval requests require the key (`AGENT_CHAT_KEY`) of a running turn that has not been stopped. Screen APIs still trust requests from this PC.
+
+`cleanChildEnv` and `cleanChildOverrides` remove server-only values such as `LIVE_VIEW_TOKEN`, `CLUSTER_TOKEN`, `BACKUP_PASSPHRASE`, `AGENTCHAT_MASTER_KEY_FILE`, `AGENTCHAT_VAULT_FILE` and `WORK_VERSION_CONNECTIONS` from model launches. `codex-models.js`, `terminals.js`, `snapshot-git.js` and `worker-agent.js` also filter secrets from the environments used for model discovery, shells, snapshot Git and worker subprocesses.
 
 Every screen carries the parts of a content security policy that change nothing the pages do (`object-src 'none'; frame-ancestors 'none'; base-uri 'none'`): no plugins, no other site can put this screen in a frame, and no `<base>` tag can move relative addresses. The pages' scripts are inline, so no `script-src` limit is set yet.
 
@@ -322,6 +353,8 @@ What `.gitignore` covers:
 **Backup folders:** the default backup location of `npm start`, `<program folder>\backups\`, is ignored as a whole by `backups/` in `.gitignore`. Not only the backup point files (`*.agbackup`) but also the chunk packs (`pack-*.agpack`, `pack-*.keys` and `store.json` under `agentchat-backup\store\`) are left out. The `deploy/data/` and `deploy/backups/` folders of the NAS Docker setup are ignored too. The chunk packs contain file contents from the work record DB, so if you moved the backup location somewhere else inside the program folder, check before using `git add -A` or `git add .`.
 
 ## Check before pushing
+
+Studio’s `studio-gate.js` and `studio-catalog.js` scan UTF-16 text for secrets. `public-scan.js` also checks multi-label dynamic DNS names, Unix paths containing personal account names and IPv4-mapped IPv6 addresses.
 
 ```bash
 npm run check

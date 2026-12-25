@@ -42,6 +42,8 @@ const { spawn, spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
+const dns = require('node:dns');
+const { isIP } = require('node:net');
 const path = require('node:path');
 const { StringDecoder } = require('node:string_decoder');
 const { T } = require('./i18n');
@@ -74,26 +76,66 @@ function findBrowser(env = process.env) {
 }
 
 // ---- which addresses ----
+const hostName = h => String(h || '').toLowerCase().replace(/\.+$/, '').replace(/^\[|\]$/g, '');
+function serverHosts() {
+  const hosts = new Set([hostName(os.hostname())]);
+  try {
+    for (const nic of Object.values(os.networkInterfaces())) {
+      for (const { address } of nic || []) hosts.add(hostName(address.split('%')[0]));
+    }
+  } catch { /* interfaces may be unavailable offline */ }
+  return hosts;
+}
+function ownHost(h, hosts) {
+  const s = hostName(h);
+  if (loopHost(s) || s === hostName(os.hostname())) return true;
+  // URL serializes mapped IPv4 addresses in hexadecimal.
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(s);
+  const v4 = mapped && mapped.slice(1).flatMap(x => [parseInt(x, 16) >> 8, parseInt(x, 16) & 255]).join('.');
+  for (const local of hosts || serverHosts()) {
+    if (hostName(local) === s || (v4 && hostName(local) === v4)) return true;
+  }
+  return false;
+}
 function loopHost(h) {
-  const s = String(h || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
-  return s === 'localhost' || s.endsWith('.localhost') || /^127\.\d+\.\d+\.\d+$/.test(s) || s === '::1' || s === '0.0.0.0' || s === '::' || /^::ffff:(127\.|7f[0-9a-f]{2}:)/.test(s) || /^(0:){5}ffff:/.test(s);
+  const s = hostName(h);
+  return s === 'localhost' || s.endsWith('.localhost') || /^127\.\d+\.\d+\.\d+$/.test(s) || s === '::1' || s === '0.0.0.0' || s === '::' || /^::ffff:(127\.|7f[0-9a-f]{2}:)/.test(s)
+    || /^::ffff:(?:0:0|0\.0\.0\.0)$/.test(s) || /^(?:0:){5}ffff:/.test(s) || /^(?:0:){5,6}0:[01]$/.test(s);
 }
 // this computer and the home network: private and link-local addresses, the shared range Tailscale uses, and names that only a local
 // resolver knows (no dot, .local, .lan, .home.arpa, .internal)
 function privateHost(h) {
-  const s = String(h || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  const s = hostName(h);
   if (loopHost(s)) return true;
   const v4 = s.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
   if (v4) { const [a, b] = [Number(v4[1]), Number(v4[2])]; return a === 10 || a === 0 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127); }
-  if (s.includes(':')) return /^(fc|fd|fe[89ab])/.test(s) || /^::ffff:/.test(s);
-  return !s.includes('.') || /\.(local|lan|home\.arpa|internal|intranet|corp|home)$/.test(s);
+  if (s.includes(':')) return /^(?:fc|fd|fe[89ab]|fec[0-9a-f]:|64:ff9b:)/.test(s) || /^::ffff:/.test(s);
+  return !s.includes('.') || /\.(?:local|lan|home\.arpa|internal|intranet|corp|home|ts\.net|localdomain)$/.test(s)
+    || /\.(?:nip\.io|sslip\.io|xip\.io|localtest\.me|lvh\.me|vcap\.me)$/i.test(s);
 }
 const portOf = u => Number(u.port) || (u.protocol === 'https:' ? 443 : 80);
-function checkUrl(raw, ownPorts) {
+// Check every answer. An offline or timed-out lookup cannot establish that
+// an origin is public, so it needs approval too.
+async function resolvesPrivateOrSelf(hostname, ownPorts, port, ownHosts) {
+  const host = hostName(hostname);
+  let answers, timer;
+  try {
+    answers = isIP(host) || loopHost(host) ? [{ address: host }] : await Promise.race([
+      dns.promises.lookup(hostname, { all: true }),
+      new Promise(resolve => { timer = setTimeout(() => resolve([]), 1200); }),
+    ]);
+  } catch { answers = []; }
+  finally { clearTimeout(timer); }
+  return {
+    self: ownPorts.includes(port) && (!answers.length || answers.some(a => ownHost(a.address, ownHosts))),
+    private: !answers.length || privateHost(host) || answers.some(a => privateHost(a.address) || ownHost(a.address, ownHosts)),
+  };
+}
+function checkUrl(raw, ownPorts, ownHosts) {
   let u;
   try { u = new URL(String(raw || '')); } catch { return { ok: false, code: 'bad', error: T('주소가 올바르지 않습니다.') }; }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return { ok: false, code: 'scheme', error: T('http와 https 주소만 열 수 있습니다 ({0}은 열지 않습니다).', u.protocol) };
-  if (loopHost(u.hostname) && (ownPorts || []).includes(portOf(u))) return { ok: false, code: 'self', error: T('이 서버 자신의 주소는 옆 패널 브라우저에서 열 수 없습니다.') };
+  if ((ownPorts || []).includes(portOf(u)) && ownHost(u.hostname, ownHosts)) return { ok: false, code: 'self', error: T('이 서버 자신의 주소는 옆 패널 브라우저에서 열 수 없습니다.') };
   return { ok: true, url: u.href };
 }
 // what a person types into the address bar -> an address (or null when it is not one; there is no search)
@@ -122,11 +164,8 @@ function createBrowserPane(o) {
   const FRAME_MS = Math.round(1000 / Math.min(60, Math.max(2, Number(env.AGENTCHAT_BROWSER_FPS) || 25))); // at most 25 frames a second
   const profile = path.join(o.stateDir, found?.name === 'Chrome' ? 'browser-profile-chrome' : 'browser-profile');
   const pidFile = profile + '.pid';
-  const chrome = require('./chrome-tab').createChromeTabs({
-    conversation: o.conversation, max: MAX_TABS,
-    workers: o.cluster?.central ? () => o.allowRemote() && !o.cluster.central.standby && o.cluster.token
-      ? o.cluster.onlineWorkers() : [] : undefined
-  });
+  const chrome = require('./chrome-tab').createChromeTabs({ conversation: o.conversation, max: MAX_TABS });
+  const ownHosts = serverHosts();
   const ownPorts = () => [o.port, o.tunnelPort].map(Number).filter(Boolean);
   const log = o.log || (() => {});
   const broadcast = (ev, data) => { try { o.broadcast(ev, data); } catch { /* no window */ } };
@@ -254,10 +293,16 @@ function createBrowserPane(o) {
   function pagePatterns() { return [{ urlPattern: '*', resourceType: 'Document', requestStage: 'Request' }, ...selfPatterns()]; }
   function selfPatterns() {
     const out = [];
-    for (const p of ownPorts()) for (const h of ['localhost', 'localhost.', '*.localhost', '127.*', '[::1]', '0.0.0.0', '[::]']) out.push({ urlPattern: `*://${h}:${p}/*`, requestStage: 'Request' });
+    const ports = ownPorts();
+    const hosts = new Set(['localhost', 'localhost.*', '*.localhost', '127.*', '[::1]', '[::ffff:*]', '0.0.0.0', '[::]']);
+    for (const host of ownHosts) hosts.add(host.includes(':') ? '[' + host + ']' : host);
+    for (const h of hosts) {
+      for (const p of ports) out.push({ urlPattern: `*://${h}:${p}/*`, requestStage: 'Request' });
+      if (ports.includes(80) || ports.includes(443)) out.push({ urlPattern: `*://${h}/*`, requestStage: 'Request' });
+    }
     return out;
   }
-  function isSelf(url) { try { const u = new URL(url); return loopHost(u.hostname) && ownPorts().includes(portOf(u)); } catch { return false; } }
+  function isSelf(url) { try { const u = new URL(url); return ownPorts().includes(portOf(u)) && ownHost(u.hostname, ownHosts); } catch { return false; } }
   function onMessage(m) {
     if (m.id) { const w = waiting.get(m.id); if (w) { waiting.delete(m.id); w(m); } return; }
     const p = m.params || {};
@@ -282,7 +327,7 @@ function createBrowserPane(o) {
       let tab = mk ? tabs.get(mk[1]) || null : null;
       if (!tab && ti.openerId) {
         const opener = byTarget(ti.openerId);
-        if (opener && tabs.size < MAX_TABS) { tab = makeTab({ by: 'popup', conv: opener.conv, opener: opener.id }); tab.vw = opener.vw; tab.vh = opener.vh; tab.dpr = opener.dpr; }
+        if (opener && tabs.size < MAX_TABS) { tab = makeTab({ by: 'popup', conv: opener.conv, opener: opener.id }); tab.navPolicy = opener.navPolicy; tab.vw = opener.vw; tab.vh = opener.vh; tab.dpr = opener.dpr; }
         else { if (opener) notice(opener, T('탭이 {0}개라 새 창을 열지 않았습니다.', MAX_TABS)); run(); send('Target.closeTarget', { targetId: ti.targetId }); return; }
         emitTabs();
       }
@@ -318,15 +363,30 @@ function createBrowserPane(o) {
     });
   }
   const metrics = t => ({ width: t.vw, height: t.vh, deviceScaleFactor: t.dpr, mobile: false });
-  function onPaused(m) {
-    const { requestId, request, resourceType } = m.params;
+  async function onPaused(m) {
+    const { requestId, request, resourceType, frameId } = m.params;
     const url = request.url;
+    const s = bySession.get(m.sessionId), tab = s?.tab;
     let bad = null;
-    if (resourceType === 'Document') { const c = checkUrl(url, ownPorts()); if (!c.ok) bad = c; }
+    if (resourceType === 'Document') {
+      const c = checkUrl(url, ownPorts(), ownHosts);
+      const policy = tab?.navPolicy;
+      if (!c.ok) bad = c;
+      else if (policy && s.kind === 'page' && (!frameId || frameId === tab.targetId)) {
+        // Fetch pauses each redirect separately. Recheck DNS even if the
+        // origin did not change since the model requested the page.
+        const u = new URL(c.url);
+        const result = await resolvesPrivateOrSelf(u.hostname, ownPorts(), portOf(u), ownHosts);
+        if (result.self) bad = { error: T('이 서버 자신의 주소는 옆 패널 브라우저에서 열 수 없습니다.') };
+        else if (policy.mode !== 'bypass' && (
+          (result.private && u.origin !== policy.privateOrigin) ||
+          (policy.mode === 'safe' && !policy.allowAll && !policy.approvedOrigins.has(u.origin))
+        )) bad = { error: T('접근 권한이 없습니다') };
+      }
+    }
     else if (isSelf(url)) bad = { code: 'self', error: T('이 서버 자신의 주소는 옆 패널 브라우저에서 열 수 없습니다.') };
     if (!bad) return send('Fetch.continueRequest', { requestId }, m.sessionId);
     send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }, m.sessionId);
-    const s = bySession.get(m.sessionId);
     if (s && s.tab) { s.tab.blocked = (s.tab.blocked || 0) + 1; notice(s.tab, T('막은 주소: {0} · {1}', String(url).slice(0, 200), bad.error)); }
   }
   function onPageEvent(tab, m) {
@@ -336,7 +396,7 @@ function createBrowserPane(o) {
         if (p.frame.parentId) return;
         tab.url = p.frame.url;
         for (const w of tab.loadWaiters) w.nav = true;
-        if (!MAIN_OK.test(tab.url) || (/^https?:/i.test(tab.url) && !checkUrl(tab.url, ownPorts()).ok)) { // a scheme no request went out for
+        if (!MAIN_OK.test(tab.url) || (/^https?:/i.test(tab.url) && !checkUrl(tab.url, ownPorts(), ownHosts).ok)) { // a scheme no request went out for
           log('옆 패널 브라우저: 다른 주소로 간 탭을 되돌립니다: ' + tab.url.slice(0, 120));
           notice(tab, T('막은 주소: {0} · {1}', tab.url.slice(0, 200), T('http와 https 주소만 열 수 있습니다.')));
           send('Page.navigate', { url: 'about:blank' }, tab.session);
@@ -401,7 +461,7 @@ function createBrowserPane(o) {
     return tab.waking;
   }
   async function navigate(tab, url) {
-    const c = checkUrl(url, ownPorts());
+    const c = checkUrl(url, ownPorts(), ownHosts);
     if (!c.ok) return c;
     await wake(tab);
     tab.notice = null; tab.url = c.url;
@@ -418,7 +478,7 @@ function createBrowserPane(o) {
     if (!tabs.has(tab.id)) return;
     tabs.delete(tab.id);
     clearInterval(tab.titleTimer);
-    for (const v of tab.viewers) { try { v.res.end(); } catch { /* gone */ } }
+    for (const v of tab.viewers) { try { v.close(); v.res.end(); } catch { /* gone */ } }
     tab.viewers.clear();
     if (tab.waitDone) tab.waitDone('closed');
     if (tab.session) bySession.delete(tab.session);
@@ -483,7 +543,7 @@ function createBrowserPane(o) {
     for (const v of tab.viewers) push(v, buf);
   }
   function push(v, buf) {
-    if (v.res.writableEnded || v.res.destroyed) return;
+    if (!v.authorized()) return;
     if (v.res.writableLength > SLOW_BYTES) { v.pending = buf; v.skipped++; return; }
     // A browser draws a part of the stream only once the next part has begun, so the boundary and the next part's header follow
     // each picture at once (there is no Content-Length: the next part's size is not known yet).
@@ -494,12 +554,28 @@ function createBrowserPane(o) {
   function stream(req, res, tab) {
     res.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=' + BOUNDARY, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Accel-Buffering': 'no', Connection: 'keep-alive' });
     res.write(PART.slice(2));
-    const v = { res, pending: null, skipped: 0, sent: 0 };
+    const v = { res, pending: null, skipped: 0, sent: 0, close: bye, authorized };
+    function authorized() {
+      if (res.writableEnded || res.destroyed || !tab.viewers.has(v)) { bye(); return false; }
+      try { if (!o.authed || o.authed(req)) return true; } catch { /* revoked */ }
+      bye();
+      res.end();
+      return false;
+    }
+    function bye() {
+      clearInterval(v.ping);
+      v.pending = null;
+      if (!tab.viewers.delete(v)) return;
+      touch();
+      if (!tab.viewers.size) setTimeout(() => { if (!tab.viewers.size) stopCast(tab); }, 1500);
+    }
     tab.viewers.add(v);
     touch();
     res.on('drain', () => { if (v.pending) { const b = v.pending; v.pending = null; push(v, b); } });
-    const bye = () => { if (!tab.viewers.delete(v)) return; touch(); if (!tab.viewers.size) setTimeout(() => { if (!tab.viewers.size) stopCast(tab); }, 1500); };
     req.on('close', bye); res.on('close', bye);
+    if (!authorized()) return;
+    // A still page may go indefinitely without another frame.
+    if (o.authed) v.ping = setInterval(authorized, 15000).unref();
     const fit = tab.frame && fits(tab.frame, tab);
     if (fit) push(v, tab.frame); // a picture of another size would fix the <img> at that size
     if (tab.session) { if (tab.casting && !fit) kick(tab, 60); startCast(tab); } else wake(tab).then(() => { if (tab.viewers.size) startCast(tab); }).catch(e => { notice(tab, e.message); });
@@ -557,11 +633,8 @@ function createBrowserPane(o) {
       req.on('error', () => resolve(null));
     });
   }
-  function canPair(req) {
-    return o.cluster?.central ? chrome.targets().length > 0 : available && canControl(req);
-  }
   function list(req, stats) {
-    return { chrome: canPair(req), ...(o.cluster?.central && { chromeWorkers: chrome.targets() }), available, name: found ? found.name : '', control: available && canControl(req), remote: !!o.allowRemote(), max: MAX_TABS, tabs: [...tabs.values()].map(t => view(t, stats)) };
+    return { chrome: available && canControl(req), available, name: found ? found.name : '', control: available && canControl(req), remote: !!o.allowRemote(), max: MAX_TABS, tabs: [...tabs.values()].map(t => view(t, stats)) };
   }
   async function handle(req, res, url) {
     if (url.pathname !== '/api/browser' && !url.pathname.startsWith('/api/browser/')) return false;
@@ -569,6 +642,17 @@ function createBrowserPane(o) {
     if (site === 'cross-site' || site === 'same-site') { json(res, 403, { ok: false, code: 'cross-site', error: T('다른 사이트에서 온 요청은 받지 않습니다.') }); return true; }
     const op = url.pathname.slice('/api/browser/'.length);
     if (req.method === 'GET') {
+      if (op === 'chrome-extension.zip') {
+        if (!available || !canControl(req)) { json(res, 403, { ok: false, code: 'view-only' }); return true; }
+        try {
+          const archive = await require('./chrome-extension-zip').extensionZip();
+          res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': archive.length,
+            'Content-Disposition': 'attachment; filename="ACC-Studio-for-Chrome.zip"',
+            'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
+          res.end(archive);
+        } catch { json(res, 404, { ok: false, code: 'missing' }); }
+        return true;
+      }
       if (op === 'tabs') { json(res, 200, list(req, url.searchParams.get('stats') === '1')); return true; }
       const tab = tabs.get(String(url.searchParams.get('tab') || ''));
       if (op === 'stream' || op === 'frame') {
@@ -581,15 +665,21 @@ function createBrowserPane(o) {
     }
     if (req.method !== 'POST') { json(res, 405, { ok: false, error: T('지원하지 않는 요청') }); return true; }
     if (req.headers['x-agent-chat'] !== '1') { json(res, 403, { ok: false, error: T('요청 헤더가 필요합니다') }); return true; }
-    const extension = op.startsWith('chrome-');
-    if (!available && !(extension && o.cluster?.central)) { json(res, 404, { ok: false, code: 'none', error: T('이 PC에 Chrome 또는 Chromium이 없어 브라우저 탭을 쓸 수 없습니다.') }); return true; }
+    if (!available) { json(res, 404, { ok: false, code: 'none', error: T('이 PC에 Chrome 또는 Chromium이 없어 브라우저 탭을 쓸 수 없습니다.') }); return true; }
     if (!canControl(req)) { json(res, 403, { ok: false, code: 'view-only', error: T('다른 기기에서는 브라우저를 볼 수만 있습니다. 이 PC의 ⚙ 설정 → 옆 패널에서 조작을 허용할 수 있습니다.') }); return true; }
     const b = await readJson(req);
     if (!b) { json(res, 400, { ok: false, error: 'bad json' }); return true; }
     try {
+      const extension = op.startsWith('chrome-');
       // The local owner can revoke access while a request body is arriving.
-      if (!canControl(req) || (extension && !canPair(req))) { json(res, 403, { ok: false, code: 'view-only', error: T('이 PC의 창에서만 할 수 있습니다') }); return true; }
-      const r = extension ? await chrome.route(op, b, !o.isLocal(req)) : await route(op, b);
+      if (!canControl(req)) { json(res, 403, { ok: false, code: 'view-only', error: T('이 PC의 창에서만 할 수 있습니다') }); return true; }
+      const remote = !o.isLocal(req);
+      const login = extension && o.chromeLogin ? o.chromeLogin(req) : null;
+      if ((extension && o.chromeLogin && !login) ||
+          (op === 'chrome-account' && (!login || (remote && !req.headers.origin?.startsWith('https://'))))) {
+        json(res, 403, { ok: false, closed: true }); return true;
+      }
+      const r = extension ? await chrome.route(op, b, remote, login) : await route(op, b);
       json(res, r.status || (r.ok === false ? 400 : 200), r);
     } catch (e) { json(res, 500, { ok: false, error: e.message }); }
     return true;
@@ -598,7 +688,7 @@ function createBrowserPane(o) {
     if (op === 'open') {
       const target = normalizeInput(b.url);
       if (!target) return { ok: false, code: 'bad', error: T('주소가 아닙니다. https://로 시작하는 주소나 example.com 같은 이름을 넣어 주세요.') };
-      const c = checkUrl(target, ownPorts());
+      const c = checkUrl(target, ownPorts(), ownHosts);
       if (!c.ok) return c;
       let tab = b.tab ? tabs.get(String(b.tab)) : null;
       if (b.tab && !tab) return { ok: false, status: 404, error: T('그 브라우저 탭이 없습니다.') };
@@ -608,6 +698,7 @@ function createBrowserPane(o) {
         emitTabs();
       }
       tab.usedAt = Date.now();
+      tab.navPolicy = null;
       const r = await navigate(tab, c.url);
       emitState(tab);
       return { ...r, tab: view(tab) };
@@ -634,7 +725,13 @@ function createBrowserPane(o) {
       }
       return { ok: true, w, h, dpr };
     }
-    if (op === 'input') { await input(tab, b.events); return { ok: true }; }
+    if (op === 'nav') tab.navPolicy = null;
+    if (op === 'input') {
+      // A click or keystroke hands navigation back to the user. Merely
+      // hovering over a loading model tab must not remove its restrictions.
+      if (Array.isArray(b.events) && b.events.some(e => e?.t === 'k' || (e?.t === 'm' && e.e === 'down'))) tab.navPolicy = null;
+      await input(tab, b.events); return { ok: true };
+    }
     await wake(tab);
     if (op === 'nav') {
       tab.notice = null;
@@ -643,7 +740,7 @@ function createBrowserPane(o) {
       else if (b.op === 'back' || b.op === 'forward') {
         const h = await cmd('Page.getNavigationHistory', {}, tab.session);
         const e = h.entries[h.currentIndex + (b.op === 'back' ? -1 : 1)];
-        if (e && !blankMark(e.url) && checkUrl(e.url, ownPorts()).ok) await send('Page.navigateToHistoryEntry', { entryId: e.id }, tab.session);
+        if (e && !blankMark(e.url) && checkUrl(e.url, ownPorts(), ownHosts).ok) await send('Page.navigateToHistoryEntry', { entryId: e.id }, tab.session);
       } else return { ok: false, error: 'op' };
       return { ok: true };
     }
@@ -674,29 +771,32 @@ function createBrowserPane(o) {
   }
   const brief = root => ownTabs(root).map(t => ({ tab: t.id, title: t.title, url: shownUrl(t.url) }));
   async function tool(me, b, ctx) {
+    if (!available) return { error: '이 PC에 Chrome 또는 Chromium이 없어 browser 도구를 쓸 수 없다.' };
     const op = String(b.op || '');
     if (op.startsWith('chrome_')) return chrome.tool(me, b, ctx);
-    if (!available) return { error: '이 PC에 Chrome 또는 Chromium이 없어 browser 도구를 쓸 수 없다.' };
     if (!['open', 'read', 'screenshot', 'wait_user'].includes(op)) return { error: 'op는 open·read·screenshot·wait_user·chrome_read·chrome_click·chrome_fill 중 하나다.' };
     if ((op === 'open' || op === 'wait_user') && ctx.readOnly) return { error: '이 턴은 읽기 전용(읽기만/계획만) 권한이라 read·screenshot만 된다. 페이지를 열거나 사용자에게 맡기려면 사용자에게 안전·자동 권한으로 다시 요청해 달라고 말하라.' };
     touch();
     if (op === 'open') {
       const target = normalizeInput(b.url);
       if (!target) return { error: 'url이 주소가 아니다(https://… 형식).' };
-      const c = checkUrl(target, ownPorts());
+      const c = checkUrl(target, ownPorts(), ownHosts);
       if (!c.ok) return { error: c.code === 'self' ? '이 대화창 서버 자신의 주소는 열 수 없다.' : c.code === 'scheme' ? 'http와 https 주소만 열 수 있다.' : '주소가 올바르지 않다.' };
-      const origin = new URL(c.url).origin;
+      const u = new URL(c.url), origin = u.origin;
+      const result = await resolvesPrivateOrSelf(u.hostname, ownPorts(), portOf(u), ownHosts);
+      if (result.self) return { error: '이 대화창 서버 자신의 주소는 열 수 없다.' };
+      if (ctx.running && !ctx.running()) return { ok: false, error: '턴이 끝나 열지 않았다.' };
       const seen = me.browserOrigins || (me.browserOrigins = new Set());
       // 안전 asks once per site. 자동 asks only for this computer and the home network (the other ports of this PC, private addresses),
       // which a page or a prompt could use to reach local services. 권한 무시 asks nothing.
-      const askIt = ctx.mode === 'bypass' ? false : ctx.mode === 'auto' ? privateHost(new URL(c.url).hostname) : true;
+      const askIt = ctx.mode === 'bypass' ? false : ctx.mode === 'auto' ? result.private : true;
       if (askIt && !ctx.allowed && !seen.has(origin)) {
         const wait = ctx.maxWait > 0 ? Math.max(20, ctx.maxWait - 10) * 1000 : undefined;
         const ans = await ctx.ask({ tool: '브라우저 열기', summary: T('사이트: {0}\n주소: {1}', origin, c.url), input: { url: c.url }, timeoutMs: wait });
         if (!ans || ans.behavior !== 'allow') return { ok: false, error: '사용자가 이 사이트를 여는 것을 허용하지 않았다' + (ans && ans.message ? ` (${ans.message})` : '') + '. 열지 않았다고 그대로 보고하라.' };
         if (!ctx.running()) return { ok: false, error: '턴이 끝나 열지 않았다.' };
       }
-      seen.add(origin);
+      if (askIt) seen.add(origin);
       let tab = b.tab ? pickTab(b.tab, ctx.root) : null;
       if (b.tab && !tab) return { error: `없는 탭: ${b.tab}`, tabs: brief(ctx.root) };
       if (!tab) {
@@ -705,6 +805,12 @@ function createBrowserPane(o) {
         emitTabs();
       }
       tab.modelAt = Date.now(); tab.conv = tab.conv || ctx.root;
+      // Approval for a public site must not carry over if it rebinds to a
+      // private address. Allow the directly authorized private origin only.
+      tab.navPolicy = {
+        mode: ctx.mode, approvedOrigins: seen, allowAll: !!ctx.allowed,
+        privateOrigin: result.private ? origin : null,
+      };
       const landing = waitLoad(tab, 15000);
       let r;
       try { r = await navigate(tab, c.url); } catch (e) { return { error: e.message }; }
@@ -760,12 +866,6 @@ function createBrowserPane(o) {
     profile,
     handle,
     tool,
-    chromeReady: () => chrome.targets().length > 0,
-    chromeWorker: chrome.workerRequest,
-    registerChrome(worker, info) {
-      chrome.register(worker, info);
-      broadcast('browser.tabs', { tabs: [...tabs.values()].map(t => view(t)) });
-    },
     meta: req => ({ available, name: found ? found.name : '', control: available && canControl(req), remote: !!o.allowRemote() }),
     settingChanged() {
       if (!o.allowRemote()) chrome.closeRemote();
@@ -784,4 +884,4 @@ function createBrowserPane(o) {
   };
 }
 
-module.exports = { createBrowserPane, findBrowser, checkUrl, normalizeInput, loopHost };
+module.exports = { createBrowserPane, findBrowser, checkUrl, normalizeInput, loopHost, privateHost };

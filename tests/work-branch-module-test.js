@@ -162,7 +162,7 @@ test('a denied request or a completed parent prevents the merge', async t => {
   assert.deepEqual(events, ['ask', 'ask']);
 });
 
-test('automatic and pre-approved merges still run the project checks', async t => {
+test('automatic merges prompt for protected changes and pre-approved merges still run checks', async t => {
   const { call, me, spec, events, writes } = fixture(t);
   me.mode = 'auto';
   await call('merge');
@@ -172,8 +172,8 @@ test('automatic and pre-approved merges still run the project checks', async t =
   me.mode = 'safe';
   me.allowTools = new Set(['분기 합치기']);
   await call('merge');
-  assert.deepEqual(events, ['check', 'write', 'check', 'write', 'check', 'write']);
-  assert.ok(writes.every(w => w.approvedBy === 'auto'));
+  assert.deepEqual(events, ['ask', 'check', 'write', 'check', 'write', 'check', 'write']);
+  assert.deepEqual(writes.map(w => w.approvedBy), ['user', 'auto', 'auto']);
   gate.check.mock.mockImplementation(async () => ({ ok: false, error: 'syntax', steps: ['parse'] }));
   const r = await call('merge');
   assert.equal(r.ok, false);

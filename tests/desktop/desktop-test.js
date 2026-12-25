@@ -26,7 +26,6 @@ test('a dedicated profile isolates parent jobs, tokens, storage, listener and bi
   const cfg = options([String(f.port), '0', 'en'], f.root);
   const stale = { LIVE_VIEW_PROXY: '1', LIVE_VIEW_TOKEN: 'test', AGENT_CHAT_JOB: 'other', AGENT_CHAT_PORT: '1',
     WORK_VERSION_AREA: 'old', AGENTS_HANDOFF_DIR: 'old', WORK_VERSION_STATE_DIR: 'old', AGENTCHAT_TUNNEL_PORT: '1',
-    ACC_NAS_CENTRAL: '1', ACC_CENTRAL_GATE: '1', ACC_LAN_TLS_DIR: 'old', ACC_TAILSCALE_HOST: 'old',
     CLUSTER_ROLE: 'worker', AGENTCHAT_ALLOW_API_KEYS: '1', OPENAI_API_KEY: 'test', NAS_BACKUP_DIR: 'old' };
   const e = environment(cfg, stale, 77);
   for (const k of Object.keys(stale)) assert.notEqual(e[k], stale[k], k);

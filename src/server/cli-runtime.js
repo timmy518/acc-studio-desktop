@@ -8,27 +8,38 @@ const { spawn } = require('node:child_process');
 const { cliCommand } = require('./cli-command');
 
 // A model must not inherit the server's storage, remote-access or launcher settings.
-const SERVER_ONLY_ENV = [
+const SERVER_ONLY_ENV = new Set([
   'WORK_VERSION_STATE_DIR', 'WORK_VERSION_AREA', 'WORK_VERSION_LIBRARY',
   'NAS_CATALOG_DIR', 'WORK_ALLOW_ANY_FOLDER', 'WORK_ALLOW_REMOTE',
   'WORK_TRACK_ONLY', 'WORK_ISOLATE_IMPORTS', 'WORK_ENABLE_FILE_JOURNAL',
   'WORK_VERSIONS_DISABLE', 'WORK_ALLOW_TEMP_AUTO', 'WORK_STUDIO_UI',
-  'AGENT_CHAT_LOOP_PID', 'CLUSTER_TOKEN', 'CLUSTER_COORDINATOR', 'ACC_NAS_CENTRAL', 'CLUSTER_ROLE',
-  'AGENTCHAT_MASTER_KEY', 'AGENTCHAT_MASTER_KEY_FILE', 'TS_AUTHKEY', 'TS_AUTH_KEY', 'AGENTCHAT_VAULT_FILE',
-  'ACC_CENTRAL_GATE', 'ACC_CENTRAL_STANDBY', 'ACC_LAN_TLS_DIR', 'AGENTCHAT_WORKER_HOME', 'LIVE_VIEW_TOKEN',
-];
+  'AGENT_CHAT_LOOP_PID', 'WORK_VERSION_CONNECTIONS',
+  'LIVE_VIEW_TOKEN', 'LIVE_VIEW_TOKEN_DIR', 'LIVE_VIEW_AUTH_MODE', 'LIVE_VIEW_PROXY', 'LIVE_VIEW_HOST',
+  'CLUSTER_TOKEN', 'CLUSTER_ROLE', 'BACKUP_PASSPHRASE',
+  'AGENTCHAT_MASTER_KEY_FILE', 'AGENTCHAT_VAULT_FILE', 'AGENTCHAT_TUNNEL_PORT',
+  'AGENTCHAT_TRUSTED_PROXIES', 'AGENTCHAT_CLIENT_IP_HEADER', 'AGENTCHAT_LOGIN_GLOBAL_LIMIT',
+  'AGENTCHAT_PRIVACY_DENY_FILE',
+]);
+
+// Windows treats environment names case-insensitively, but object spreads do not.
+function serverOnly(key) {
+  return SERVER_ONLY_ENV.has(process.platform === 'win32' ? key.toUpperCase() : key);
+}
 
 // The CLI process receives a complete environment. The Codex app-server
 // merges overrides into its own environment, so those keys need explicit removal.
 function cleanChildEnv(extra = {}) {
   const env = { ...process.env, ...extra };
-  for (const k of SERVER_ONLY_ENV) delete env[k];
+  for (const k of Object.keys(env)) if (serverOnly(k)) delete env[k];
   return env;
 }
 
 function cleanChildOverrides(extra = {}) {
   const out = { ...extra };
   for (const k of SERVER_ONLY_ENV) out[k] = undefined;
+  if (process.platform === 'win32') {
+    for (const k of [...Object.keys(process.env), ...Object.keys(extra)]) if (serverOnly(k)) out[k] = undefined;
+  }
   return out;
 }
 
@@ -85,4 +96,4 @@ function createCliRuntime({ HOME, LOG, APP_ROOT }) {
   };
 }
 
-module.exports = { createCliRuntime };
+module.exports = { createCliRuntime, cleanChildEnv };

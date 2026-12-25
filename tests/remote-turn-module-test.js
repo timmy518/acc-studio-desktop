@@ -154,14 +154,14 @@ test('a failed wait removes only its own task before completing the job', async 
 test('a Studio turn publishes the task branch and restores the returned tree', async t => {
   env(t, 'CLUSTER_ADVERTISE_URL', 'http://test.invalid///');
   const f = fixture(t, { id: 'x/1:<', studio: { p: 'project', task: 'branch' } });
-  f.result.result.pushedBranch = 'inbox/turn-x1';
+  f.result.result.pushedBranch = 'turn-x1';
   assert.equal((await f.run()).ok, true);
   assert.deepEqual(f.all('publish'), [['publish', 'project', false]]);
   assert.equal(f.task().repoUrl, 'http://test.invalid/work-git/test.git');
   assert.equal(f.task().payload.branch, 'tasks/branch');
   assert.equal(f.task().payload.pushBranch, 'turn-x1');
   assert.equal(f.all('manifest').length, 0);
-  assert.equal(f.all('inbox')[0][2], 'inbox/turn-x1');
+  assert.equal(f.all('inbox')[0][2], 'turn-x1');
   assert.deepEqual(f.all('materialize')[0].slice(2), [['new'], 'project']);
 });
 
@@ -171,7 +171,7 @@ test('publishing failures stop dispatch, but applying returned changes only warn
   assert.equal((await publish.run()).ok, false);
   assert.equal(publish.all('enqueue').length, 0);
   const apply = fixture(t, { studio: { p: 'p', task: 'q' } });
-  apply.result.result.pushedBranch = 'inbox/work';
+  apply.result.result.pushedBranch = 'turn-x1';
   apply.deps.materialize = () => { throw new Error('apply failed'); };
   assert.equal((await apply.run()).ok, true);
   assert.match(apply.all('job.note').at(-1)[1].note, /apply failed/);

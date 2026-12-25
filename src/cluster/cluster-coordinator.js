@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 const { findBin } = require('../studio/ops/studio-bins');
+const { cleanChildEnv } = require('../server/cli-runtime');
 
 const STALE_MS = 45000;
 
@@ -13,7 +14,7 @@ function probeTailscalePeers() {
   const ts = findBin('tailscale');
   if (!ts) return { available: false, self: null, peers: [] };
   try {
-    const raw = execFileSync(ts, ['status', '--json'], { encoding: 'utf8', windowsHide: true, timeout: 4000, stdio: ['ignore', 'pipe', 'pipe'] });
+    const raw = execFileSync(ts, ['status', '--json'], { env: cleanChildEnv(), encoding: 'utf8', windowsHide: true, timeout: 4000, stdio: ['ignore', 'pipe', 'pipe'] });
     const data = JSON.parse(raw);
     const self = data.Self ? {
       hostname: data.Self.HostName,
@@ -36,20 +37,23 @@ function probeTailscalePeers() {
   }
 }
 
+const validModel = s => typeof s === 'string' && /^[A-Za-z0-9._:-]{1,80}$/.test(s);
+const validEffort = s => typeof s === 'string' && /^[a-z0-9_-]{1,24}$/i.test(s);
+
 function sanitizeModelCatalog(models) {
   if (!models || typeof models !== 'object') return { codex: [], antigravity: [] };
   const codex = Array.isArray(models.codex)
-    ? models.codex.filter(m => m && typeof m.slug === 'string' && m.slug.trim()).slice(0, 80).map(m => ({
-      slug: m.slug.trim().slice(0, 80),
+    ? models.codex.filter(m => m && validModel(m.slug)).slice(0, 80).map(m => ({
+      slug: m.slug,
       name: String(m.name || m.slug).trim().slice(0, 120),
-      default_level: String(m.default_level || '').trim().slice(0, 24),
+      default_level: validEffort(m.default_level) ? m.default_level : '',
       ...(m.isDefault === true ? { isDefault: true } : {}),
-      levels: Array.isArray(m.levels) ? m.levels.map(x => String(x || '').trim()).filter(Boolean).slice(0, 12) : []
+      levels: Array.isArray(m.levels) ? m.levels.filter(validEffort).slice(0, 12) : []
     }))
     : [];
   const antigravity = Array.isArray(models.antigravity)
-    ? models.antigravity.filter(m => m && typeof m.slug === 'string' && m.slug.trim()).slice(0, 120).map(m => ({
-      slug: m.slug.trim().slice(0, 80),
+    ? models.antigravity.filter(m => m && validModel(m.slug)).slice(0, 120).map(m => ({
+      slug: m.slug,
       name: String(m.name || m.slug).trim().slice(0, 120)
     }))
     : [];
@@ -66,15 +70,13 @@ class ClusterCoordinator {
     this.waiters = new Map();       // taskId -> [{ resolve, reject, timer }]
     this.pollWaiters = new Map();   // workerId -> [{ resolve, timer }]
     this.onChange = opts.onChange || (() => {});
-    this.central = null;
-    this.controls = new Map();
   }
 
   checkToken(req) {
-    if (!this.token) return true;
+    if (!this.token) return false;
     const hdr = String(req.headers['x-cluster-token'] || req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
-    if (!hdr || Buffer.byteLength(hdr) !== Buffer.byteLength(this.token)) return false;
-    return crypto.timingSafeEqual(Buffer.from(hdr), Buffer.from(this.token));
+    const actual = Buffer.from(hdr, 'utf8'), expected = Buffer.from(this.token, 'utf8');
+    return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
   }
 
   registerWorker(info = {}) {
@@ -82,16 +84,13 @@ class ClusterCoordinator {
     const now = Date.now();
     const w = {
       workerId: id,
-      ...(info.protocol === 1 ? { protocol: 1, bindings: Array.isArray(info.bindings) ? info.bindings.filter(k => typeof k === 'string') : [] } : {}),
       hostname: String(info.hostname || 'unknown').slice(0, 120),
       tailscaleIp: String(info.tailscaleIp || '').slice(0, 64),
       platform: String(info.platform || 'unknown'),
       cpus: Number(info.cpus) || 1,
       memTotalMb: Number(info.memTotalMb) || 0,
-      ...(info.diskFree !== undefined ? { diskFree: Number(info.diskFree) || 0, cacheBytes: Number(info.cacheBytes) || 0 } : {}),
       memFreeMb: Number(info.memFreeMb) || 0,
       gpu: info.gpu ? String(info.gpu).slice(0, 120) : null,
-      profiles: require('../server/cli-profiles').workerProfiles(info.profiles),
       agents: Array.isArray(info.agents) ? info.agents.map(String) : [],
       tools: Array.isArray(info.tools) ? info.tools.map(String) : [],
       models: sanitizeModelCatalog(info.models),
@@ -102,10 +101,6 @@ class ClusterCoordinator {
       lastSeenMs: now,
       status: 'online'
     };
-    if (w.protocol === 1 && Array.isArray(info.overlapping)) {
-      const known = new Set(w.bindings);
-      w.overlapping = info.overlapping.filter(pair => Array.isArray(pair) && pair.length === 2 && pair.every(k => known.has(k)));
-    }
     this.workers.set(id, w);
     this.schedule();
     this.onChange('worker.register', w);
@@ -117,15 +112,7 @@ class ClusterCoordinator {
     if (!w) return null;
     w.lastSeenMs = Date.now();
     w.status = 'online';
-    if (stats.profiles !== undefined) {
-      const profiles = require('../server/cli-profiles').workerProfiles(stats.profiles);
-      if (JSON.stringify(profiles) !== JSON.stringify(w.profiles)) {
-        w.profiles = profiles;
-        this.onChange('worker.models', w);
-      }
-    }
     if (stats.memFreeMb !== undefined) w.memFreeMb = Number(stats.memFreeMb) || 0;
-    if (stats.diskFree !== undefined) w.diskFree = Number(stats.diskFree) || 0;
     if (stats.activeJobs !== undefined) w.activeJobs = Number(stats.activeJobs) || 0;
     if (stats.tailscaleIp) w.tailscaleIp = String(stats.tailscaleIp);
     if (stats.projectPaths && typeof stats.projectPaths === 'object') w.projectPaths = stats.projectPaths;
@@ -141,10 +128,9 @@ class ClusterCoordinator {
 
   unregisterWorker(workerId) {
     const existed = this.workers.delete(workerId);
-    this.closePolls(workerId);
-    // A central run stays owned after the first successful poll.
+    // Re-queue any assigned tasks that were running on the disconnected worker!
     for (const t of this.tasks.values()) {
-      if (t.assignedTo === workerId && (t.status === 'assigned' || (t.status === 'running' && !t.central))) {
+      if (t.assignedTo === workerId && (t.status === 'assigned' || t.status === 'running')) {
         t.status = 'queued';
         t.assignedTo = null;
         t.requeuedFrom = workerId;
@@ -164,7 +150,7 @@ class ClusterCoordinator {
             t.status = 'queued';
             t.assignedTo = null;
             t.requeuedFrom = w.workerId;
-          } else if (t.assignedTo === w.workerId && t.status === 'running' && !t.central) {
+          } else if (t.assignedTo === w.workerId && t.status === 'running') {
             // cut off in the middle (no heartbeat for 45 s): it is never run a second time, it fails, and whoever waits hears about it
             this.failTask(t, '워커 연결이 끊겨 실행 중이던 작업이 끝나지 못했습니다(' + (w.hostname || w.workerId) + ')');
           }
@@ -200,32 +186,9 @@ class ClusterCoordinator {
     return { codex, antigravity };
   }
 
-  closePolls(workerId) {
-    const pending = this.pollWaiters.get(workerId) || [];
-    this.pollWaiters.delete(workerId);
-    for (const waiter of pending) { clearTimeout(waiter.timer); waiter.resolve(null); }
-  }
-
-  claim(t) {
-    t.status = 'running';
-    if (t.central) {
-      t.claim = crypto.randomBytes(24).toString('base64url');
-      t.central.resume = t.central.session?.worker === t.assignedTo ? t.central.session.native : null;
-      this.central.save(t);
-    }
-    return t;
-  }
-
-  owned(b) {
-    const t = this.tasks.get(b.taskId);
-    return t?.central && t.status === 'running' && b.workerId === t.assignedTo &&
-      t.claim && t.claim === b.claim ? t : null;
-  }
-
   pickWorker(task, excludeIds = new Set()) {
     let candidates = this.onlineWorkers().filter(w => {
       if (excludeIds.has(w.workerId)) return false;
-      if (task.central && !this.central.accepts(w, { cwd: task.central.cwd, agent: task.requireAgent, account: task.central.account })) return false;
       if (task.targetWorker && w.workerId !== task.targetWorker && w.hostname !== task.targetWorker) return false;
       if (task.requireAgent && !w.agents.includes(task.requireAgent)) return false;
       if (Array.isArray(task.requireTools) && task.requireTools.some(rt => !w.tools.includes(rt))) return false;
@@ -248,9 +211,6 @@ class ClusterCoordinator {
     if (!candidates.length) return null;
     // Prefer lowest load ratio, then highest CPU * free RAM score
     candidates.sort((a, b) => {
-      const preferred = task.central?.session?.worker;
-      if (preferred && (a.workerId === preferred || b.workerId === preferred))
-        return Number(b.workerId === preferred) - Number(a.workerId === preferred);
       const loadA = a.maxJobs > 0 ? a.activeJobs / a.maxJobs : a.activeJobs / Math.max(1, a.cpus);
       const loadB = b.maxJobs > 0 ? b.activeJobs / b.maxJobs : b.activeJobs / Math.max(1, b.cpus);
       if (loadA !== loadB) return loadA - loadB;
@@ -259,8 +219,8 @@ class ClusterCoordinator {
     return candidates[0];
   }
 
-  enqueueTask(spec = {}, centralJob = null) {
-    const taskId = 'ct-' + (centralJob ? crypto.randomUUID() : crypto.randomUUID().slice(0, 12));
+  enqueueTask(spec = {}) {
+    const taskId = 'ct-' + crypto.randomUUID().slice(0, 12);
     const task = {
       taskId,
       kind: spec.kind || 'compute', // 'compute' | 'agent' | 'git-sync'
@@ -282,10 +242,6 @@ class ClusterCoordinator {
       result: null,
       error: null
     };
-    if (centralJob && this.central) {
-      task.central = centralJob.details;
-      this.central.dispatch(centralJob.job, task);
-    }
     this.tasks.set(taskId, task);
     this.schedule();
     return task;
@@ -307,37 +263,32 @@ class ClusterCoordinator {
       if (waiters && waiters.length) {
         const next = waiters.shift();
         clearTimeout(next.timer);
-        next.resolve(this.claim(t));
+        t.status = 'running';
+        next.resolve(t);
       }
       this.onChange('task.assigned', t);
     }
   }
 
   // Long-poll endpoint called by worker-agent.js
-  pollTask(workerId, waitMs = 15000, active) {
+  pollTask(workerId, waitMs = 15000) {
     const w = this.workers.get(workerId);
     if (!w) throw Error('등록되지 않은 워커입니다.');
     w.lastSeenMs = Date.now();
     w.status = 'online';
 
-    // A lost poll response has not started the CLI. Re-offer the exact
-    // existing claim only to this worker until it saves and accepts it.
-    if (this.central && Array.isArray(active)) {
-      for (const t of this.tasks.values()) {
-        if (t.central && t.assignedTo === workerId && t.status === 'running' && !t.accepted && !active.includes(t.taskId))
-          return Promise.resolve(t);
-      }
-    }
     // Check if an assigned task is already waiting for this worker
     for (const t of this.tasks.values()) {
       if (t.assignedTo === workerId && t.status === 'assigned') {
-        return Promise.resolve(this.claim(t));
+        t.status = 'running';
+        return Promise.resolve(t);
       }
     }
     this.schedule();
     for (const t of this.tasks.values()) {
       if (t.assignedTo === workerId && t.status === 'assigned') {
-        return Promise.resolve(this.claim(t));
+        t.status = 'running';
+        return Promise.resolve(t);
       }
     }
 
@@ -360,7 +311,6 @@ class ClusterCoordinator {
   failTask(t, why) {
     if (t.status === 'done' || t.status === 'failed') return t;
     t.status = 'failed'; t.finishedAt = new Date().toISOString(); t.error = why;
-    if (t.central) { this.central.save(t); this.central.closeControls(t); }
     const waiters = this.waiters.get(t.taskId) || [];
     this.waiters.delete(t.taskId);
     for (const wt of waiters) { clearTimeout(wt.timer); wt.resolve(t); }
@@ -372,29 +322,13 @@ class ClusterCoordinator {
     const t = this.tasks.get(taskId);
     if (!t) throw Error('작업을 찾을 수 없습니다: ' + taskId);
     // only the worker the task is assigned to may finish it, once: an unassigned task, another worker's or an already finished one is refused
-    if (t.central && t.status === 'assigned') throw Error('Worker has not accepted the task');
     if (!t.assignedTo) throw Error('배정되지 않은 작업은 완료할 수 없습니다.');
     if (t.assignedTo !== workerId) throw Error('할당된 워커와 일치하지 않습니다.');
     if (t.status === 'done' || t.status === 'failed') throw Error('이미 끝난 작업입니다.');
-    const previous = t.status;
     t.status = ok ? 'done' : 'failed';
     t.finishedAt = new Date().toISOString();
     t.result = result;
     t.error = error || null;
-    if (t.central) {
-      const db = this.central.db;
-      db.exec('SAVEPOINT central_complete');
-      try {
-        this.central.save(t);
-        this.central.accept(t);
-        db.exec('RELEASE central_complete');
-      } catch (e) {
-        Object.assign(t, { status: previous, result: null, error: null, finishedAt: null });
-        db.exec('ROLLBACK TO central_complete; RELEASE central_complete');
-        throw e;
-      }
-      this.central.closeControls(t);
-    }
     const w = this.workers.get(workerId);
     if (w) w.activeJobs = Math.max(0, w.activeJobs - 1);
 
@@ -417,13 +351,13 @@ class ClusterCoordinator {
       const list = this.waiters.get(taskId) || [];
       const entry = {
         resolve,
-        timer: timeoutMs === 0 ? null : setTimeout(() => {
+        timer: setTimeout(() => {
           const idx = list.indexOf(entry);
           if (idx >= 0) list.splice(idx, 1);
           reject(Error('클러스터 작업 대기 시간 초과: ' + taskId));
         }, timeoutMs)
       };
-      entry.timer?.unref();
+      entry.timer.unref();
       list.push(entry);
       this.waiters.set(taskId, list);
     });
@@ -456,20 +390,13 @@ class ClusterCoordinator {
     };
   }
 
-  visible(t) {
-    if (!t?.central) return t;
-    const { taskId, kind, status, label, projectId, requireAgent, assignedHost, assignedTo, createdAt, startedAt, finishedAt, error } = t;
-    return { taskId, kind, status, label, projectId, requireAgent, assignedHost, assignedTo, createdAt, startedAt, finishedAt, error,
-      jobId: t.central.jobId, interrupted: status === 'running' && this.workers.get(assignedTo)?.status !== 'online' };
-  }
-
   snapshot() {
     this.pruneStale();
     const workers = [...this.workers.values()].map(w => ({
       ...w,
       lastSeenAgoSec: Math.round((Date.now() - w.lastSeenMs) / 1000)
     }));
-    const recentTasks = [...this.tasks.values()].slice(-50).reverse().map(t => this.visible(t));
+    const recentTasks = [...this.tasks.values()].slice(-50).reverse();
     return {
       coordinator: {
         hostname: os.hostname(),
@@ -489,4 +416,4 @@ class ClusterCoordinator {
   }
 }
 
-module.exports = { ClusterCoordinator, probeTailscalePeers, STALE_MS };
+module.exports = { ClusterCoordinator, probeTailscalePeers, STALE_MS, validModel, validEffort };

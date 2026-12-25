@@ -7,11 +7,17 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const {DatabaseSync} = require('node:sqlite');
 const store = require('../studio/core/studio-objects');
+const { sensitive } = require('../versions/version-inputs');
 
 const prefix = 'backup-materials/';
 const defaultCatalog = 'nas-catalog/catalog-registry.json';
 const projectId = /^[\w-]{1,100}$/;
 const digest = /^[a-f0-9]{64}$/;
+
+const reserved = new Set(['__proto__', 'constructor', 'prototype']);
+function checkProjectId(id) {
+  if (typeof id !== 'string' || !projectId.test(id) || reserved.has(id)) throw Error(T('잘못된 등록 프로젝트 식별자'));
+}
 
 function localPath(relative) {
   if (typeof relative !== 'string' || relative.split('/').some(s => !s || s === '.' || s === '..' ||
@@ -44,6 +50,23 @@ function captureMaterials({stateDir, sqliteFile, catalogDir, libraryDir, areaDir
   const db = new DatabaseSync(sqliteFile,{readOnly:true});
   const roots = [], catalogs = new Map(), objects = new Map(), host = os.hostname();
   const manifest = {version:1, library:null, projects:[], catalogs:[], projectInputs:[]};
+  // Older inventory callbacks copy every file. For those, register directories
+  // from an empty template and pass only public material files to addFile.
+  let empty;
+  function addMaterialsTree(target, dir) {
+    watch(dir);
+    empty ||= fs.mkdtempSync(path.join(stageDir, 'empty-materials-'));
+    addTree(target, empty);
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (sensitive(entry.name)) continue;
+      const full = path.join(dir, entry.name), rel = target + '/' + entry.name;
+      const st = fs.lstatSync(full);
+      if (st.isDirectory()) addMaterialsTree(rel, full);
+      else if (st.isFile()) addFile(rel, full);
+      else throw Error(T('자료 링크는 백업할 수 없습니다: {0}', rel));
+    }
+    watch(dir);
+  }
   const assignTree = (source, name) => {
     if (fs.lstatSync(source).isSymbolicLink() || !fs.statSync(source).isDirectory()) throw Error(T('자료 폴더를 확인하세요: {0}', source));
     const real = fs.realpathSync(source);
@@ -51,7 +74,8 @@ function captureMaterials({stateDir, sqliteFile, catalogDir, libraryDir, areaDir
     const parent = roots.find(r => inside(r.real, real));
     if (parent) return [parent.name, path.relative(parent.real,real).split(path.sep).join('/')].filter(Boolean).join('/');
     const target = prefix + (name || ('roots/' + roots.length));
-    addTree(target, real);
+    if (addTree.length >= 3) addTree(target, real, sensitive);
+    else addMaterialsTree(target, real);
     roots.push({real,name:target});
     return target;
   };
@@ -91,6 +115,7 @@ function captureMaterials({stateDir, sqliteFile, catalogDir, libraryDir, areaDir
       }
     }
     for (const [key, a] of byKey) {
+      if ([a.relPath, a.location].some(file => typeof file === 'string' && file.split(/[\\/]/).some(sensitive))) continue;
       if (!digest.test(a.sha256)) throw Error(T('등록 자료 해시 오류: {0}', key));
       let relative = objects.get(a.sha256);
       if (!relative) {
@@ -142,7 +167,7 @@ function captureMaterials({stateDir, sqliteFile, catalogDir, libraryDir, areaDir
     const rows = table(db,'registered_projects') ? db.prepare('SELECT project_id,folder,materials_dir,nas_catalog_dir FROM registered_projects').all() : [];
     const projectFolders = new Set();
     for (const r of rows) {
-      if (!projectId.test(r.project_id)) throw Error(T('잘못된 등록 프로젝트 식별자'));
+      checkProjectId(r.project_id);
       const p = {id:r.project_id};
       if (r.materials_dir) p.tree = assignTree(r.materials_dir);
       else if (manifest.library && fs.existsSync(path.join(library,r.project_id))) p.tree = manifest.library + '/' + r.project_id;
@@ -190,6 +215,7 @@ function captureMaterials({stateDir, sqliteFile, catalogDir, libraryDir, areaDir
       const paths = new Set();
       for (const r of refs) {
         const parts = localPath(r.path);
+        if (parts.some(sensitive)) continue;
         let file = root;
         for (const s of parts) {
           file = path.join(file,s);
@@ -208,6 +234,15 @@ function captureMaterials({stateDir, sqliteFile, catalogDir, libraryDir, areaDir
 function restoreMaterials({targetDir, destination, manifest}) {
   if (!manifest) return;
   if (manifest.version !== 1) throw Error(T('지원하지 않는 자료 백업 형식'));
+  for (const p of manifest.projects) checkProjectId(p.id);
+  for (const p of manifest.projectInputs) if (p.projectId != null) checkProjectId(p.projectId);
+  for (const c of manifest.catalogs) {
+    for (const root of c.roots) checkProjectId(root.id);
+    for (const a of c.assets) {
+      if (typeof a.key !== 'string' || reserved.has(a.key)) throw Error(T('잘못된 복원 프로젝트 자료 목록'));
+      if (a.record?.project_id != null) checkProjectId(a.record.project_id);
+    }
+  }
   const finalDir = destination || targetDir;
   function located(rel, root=targetDir) {
     if (rel !== defaultCatalog && !rel?.startsWith(prefix)) throw Error(T('잘못된 자료 복원 경로'));
@@ -219,7 +254,13 @@ function restoreMaterials({targetDir, destination, manifest}) {
     let registry = {};
     if (c.present) registry = JSON.parse(fs.readFileSync(located(c.relative),'utf8'));
     else fs.mkdirSync(path.dirname(located(c.relative)),{recursive:true});
+    for (const id of Object.keys(registry.projects || {})) checkProjectId(id);
+    for (const [key, asset] of Object.entries(registry.assetLocations || {})) {
+      if (reserved.has(key)) throw Error(T('잘못된 복원 프로젝트 자료 목록'));
+      if (asset?.project_id != null) checkProjectId(asset.project_id);
+    }
     for (const {id,tree} of c.roots) {
+      if (!Object.hasOwn(registry.projects || {}, id)) throw Error(T('잘못된 등록 프로젝트 식별자'));
       if (!fs.statSync(located(tree)).isDirectory()) throw Error(T('복원 자료 폴더 확인 실패'));
       registry.projects[id].materials_paths[host] = final(tree);
     }
@@ -228,7 +269,8 @@ function restoreMaterials({targetDir, destination, manifest}) {
       if (!checked.has(check) && fileHash(file) !== a.sha256) throw Error(T('복원한 자료 버전 해시 불일치: {0}', a.key));
       checked.add(check);
       registry.assetLocations ||= {};
-      registry.assetLocations[a.key] = {...(registry.assetLocations[a.key] || a.record),hostname:host,location:final(a.relative)};
+      const record = Object.hasOwn(registry.assetLocations, a.key) ? registry.assetLocations[a.key] : a.record;
+      registry.assetLocations[a.key] = {...record,hostname:host,location:final(a.relative)};
     }
     if (c.roots.length || c.assets.length) fs.writeFileSync(located(c.relative),JSON.stringify(registry,null,2)+'\n','utf8');
   }

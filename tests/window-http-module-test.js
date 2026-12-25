@@ -129,7 +129,7 @@ test('password endpoints need a hash session and the POST header', async () => {
     assert.equal((await token.call(url)).code, 404);
     await call(url);
   }
-  await call('/api/token/rotate', { headers: { 'x-agent-chat': undefined } });
+  await call('/api/token/rotate');
   assert.deepEqual(calls, ['change', 'code', 'all', 'rotate']);
 });
 

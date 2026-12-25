@@ -48,7 +48,7 @@ module.exports = function backupInventory(stageDir, outputFile, safeParts) {
     watch(source);
     entries.push({path:rel,fullPath:staged,size:fs.statSync(staged).size,mode:fs.statSync(source).mode & 0o777});
   }
-  function addTree(rel, source) {
+  function addTree(rel, source, skipName) {
     if (!fs.lstatSync(source).isDirectory()) throw Error(T('백업 원본 폴더 확인 필요: {0}', source));
     const root = fs.realpathSync(source);
     for (const dest of [...outs,scratch]) {
@@ -62,6 +62,7 @@ module.exports = function backupInventory(stageDir, outputFile, safeParts) {
       directories.push(prefix);
       watch(dir);
       for (const ent of fs.readdirSync(dir,{withFileTypes:true})) {
+        if (skipName?.(ent.name)) continue;
         const full = path.join(dir,ent.name), name = prefix+'/'+ent.name;
         if (ent.isDirectory() && fs.lstatSync(full).isDirectory()) visit(name,full);
         else addFile(name,full);

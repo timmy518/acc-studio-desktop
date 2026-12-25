@@ -142,6 +142,18 @@ function patternSymbols(src) {
   return out;
 }
 
+// Apply visibility in SQL before sorting, counting, resolving aliases or reading any object.
+function visibility(hiddenConvs, alias = 't') {
+  if (!hiddenConvs?.size && !hiddenConvs?.length) return { sql: '', args: [] };
+  const ids = JSON.stringify([...hiddenConvs].filter(Boolean).map(String));
+  return {
+    sql: ` AND COALESCE(${alias}.conv_root, '') NOT IN (SELECT value FROM json_each(?))
+           AND COALESCE(${alias}.session_id, '') NOT IN (SELECT value FROM json_each(?))
+           AND COALESCE(${alias}.resume_id, '') NOT IN (SELECT value FROM json_each(?))`,
+    args: [ids, ids, ids],
+  };
+}
+
 class TurnContext {
   constructor({ db, objects }) {
     this.db = db; this.objects = objects;
@@ -392,28 +404,31 @@ class TurnContext {
     return f;
   }
   shortId(t) { return String(t.vcs_id || t.id).slice(0, 8); }
-  resolveTurn(ref) {
+  resolveTurn(ref, { hiddenConvs } = {}) {
     const m = /^v?([0-9a-f]{4,32})/i.exec(String(ref || '').trim()); if (!m) throw Error('버전 참조 형식은 v<8자리> 또는 v<8자리>#<번호>입니다');
     const p = m[1].toLowerCase() + '%';
-    const rows = this.db.prepare('SELECT * FROM tc_turns WHERE vcs_id LIKE ? OR id LIKE ? ORDER BY started_at DESC, rowid DESC LIMIT 3').all(p, p);
+    const visible = visibility(hiddenConvs);
+    const rows = this.db.prepare(`SELECT t.* FROM tc_turns t WHERE (t.vcs_id LIKE ? OR t.id LIKE ?)${visible.sql} ORDER BY t.started_at DESC, t.rowid DESC LIMIT 1`).all(p, p, ...visible.args);
     if (!rows.length) {
-      const alias = this.db.prepare('SELECT t.* FROM detached_versions d JOIN tc_turns t ON t.id=d.turn_id WHERE d.version LIKE ? ORDER BY t.started_at DESC LIMIT 1').get(p);
+      const alias = this.db.prepare(`SELECT t.* FROM detached_versions d JOIN tc_turns t ON t.id=d.turn_id WHERE d.version LIKE ?${visible.sql} ORDER BY t.started_at DESC LIMIT 1`).get(p, ...visible.args);
       if (alias) return alias;
       throw Error('버전을 찾을 수 없습니다: ' + ref);
     }
     return rows[0];
   }
-  parseRef(ref) { const m = /#(-?\d+)\s*$/.exec(String(ref || '')); return { turn: this.resolveTurn(ref), seq: m ? Number(m[1]) : null }; }
+  parseRef(ref, ctx) { const m = /#(-?\d+)\s*$/.exec(String(ref || '')); return { turn: this.resolveTurn(ref, ctx), seq: m ? Number(m[1]) : null }; }
   // project: the family of the caller's project (its own conversation included, also turns recorded before projects existed);
   // without a project it is the same as conversation.
-  scopeWhere(scope, conv, cwd, project) {
-    if (scope === 'all') return { sql: '1=1', args: [] };
-    if (scope === 'folder') return { sql: 'lower(t.cwd)=lower(?)', args: [cwd || ''] };
+  scopeWhere(scope, conv, cwd, project, hiddenConvs) {
+    const visible = visibility(hiddenConvs);
+    const where = (sql, args = []) => ({ sql: sql + visible.sql, args: [...args, ...visible.args] });
+    if (scope === 'all') return where('1=1');
+    if (scope === 'folder') return where('lower(t.cwd)=lower(?)', [cwd || '']);
     if (scope === 'project') {
       const fam = this.family(this.projectOf(conv, project));
-      if (fam.length) return { sql: `(t.project IN (${fam.map(() => '?').join(',')}) OR t.conv_root=?)`, args: [...fam, conv || ''] };
+      if (fam.length) return where(`(t.project IN (${fam.map(() => '?').join(',')}) OR t.conv_root=?)`, [...fam, conv || '']);
     }
-    return { sql: 't.conv_root=?', args: [conv || ''] };
+    return where('t.conv_root=?', [conv || '']);
   }
   turnLine(t) {
     const when = String(t.started_at || '').replace('T', ' ').slice(5, 16);
@@ -435,15 +450,15 @@ class TurnContext {
   changedSince(file, iso) {
     try { const st = fs.statSync(file); return st.mtimeMs > Date.parse(iso) + 1000; } catch (e) { return false; }
   }
-  toc({ conv, cwd, project, scope = 'conversation', limit = 20, before = null } = {}) {
-    const w = this.scopeWhere(scope, conv, cwd, project);
+  toc({ conv, cwd, project, hiddenConvs, scope = 'conversation', limit = 20, before = null } = {}) {
+    const w = this.scopeWhere(scope, conv, cwd, project, hiddenConvs);
     const rows = this.db.prepare(`SELECT * FROM tc_turns t WHERE ${w.sql}${before ? ' AND t.started_at < ?' : ''} ORDER BY t.started_at DESC, t.rowid DESC LIMIT ?`).all(...w.args, ...(before ? [before] : []), Math.min(Number(limit) || 20, 200) + 1);
     const more = rows.length > (Number(limit) || 20); if (more) rows.pop();
     const tag = scope === 'conversation' ? () => '' : t => this.otherTag(t.conv_root, conv);
     return { scope, lines: rows.reverse().map(t => this.turnLine(t) + tag(t)), more, next_before: more && rows.length ? rows[0].started_at : null };
   }
-  version(ref) {
-    const t = this.resolveTurn(ref);
+  version(ref, ctx) {
+    const t = this.resolveTurn(ref, ctx);
     const es = this.db.prepare('SELECT * FROM tc_entries WHERE turn_id=? ORDER BY seq').all(t.id);
     const lines = [`v${this.shortId(t)}#0  요청  "${oneLine(t.request, 160)}" · 약 ${tokensOf(t.request)}토큰 (보낸 프롬프트 전문은 part=prompt, 약 ${tokensOfBytes(t.prompt_bytes)}토큰)`];
     for (const e of es) lines.push(this.entryLine(t, e, t.cwd));
@@ -451,9 +466,9 @@ class TurnContext {
     let usage = null; try { usage = JSON.parse(t.usage_json || 'null'); } catch (e) { /* none */ }
     return { version: 'v' + this.shortId(t), turn: this.turnLine(t), context_tokens: t.ctx_tokens || null, usage, lines };
   }
-  file({ file, symbol = '', conv, cwd, project, scope = 'all', limit = 40 } = {}) {
+  file({ file, symbol = '', conv, cwd, project, hiddenConvs, scope = 'all', limit = 40 } = {}) {
     const q = fileKey(file); if (!q) throw Error('file이 필요합니다');
-    const w = this.scopeWhere(scope, conv, cwd, project);
+    const w = this.scopeWhere(scope, conv, cwd, project, hiddenConvs);
     const like = '%/' + q.replace(/^\/+/, '').replace(/[\\%_]/g, '\\$&');
     const rows = this.db.prepare(`SELECT r.*, t.started_at ts, t.finished_at tf, t.request req, t.id tid, t.vcs_id vid, t.cwd tcwd, t.conv_root tconv FROM tc_file_refs r JOIN tc_turns t ON t.id=r.turn_id
       WHERE (r.file_key=? OR r.file_key LIKE ? ESCAPE '\\') AND ${w.sql} ORDER BY r.at DESC, r.rowid DESC LIMIT 500`).all(q, like, ...w.args);
@@ -477,9 +492,9 @@ class TurnContext {
     const editedIn = [...new Set(sel.filter(r => r.action === 'edit').map(r => 'v' + String(r.vid || r.tid).slice(0, 8)))].slice(0, 12);
     return { file: actual, symbol: symbols, edited_in: editedIn, lines, more: sel.length > lines.length };
   }
-  search({ query, conv, cwd, project, scope = 'conversation', kind = '', limit = 15 } = {}) {
+  search({ query, conv, cwd, project, hiddenConvs, scope = 'conversation', kind = '', limit = 15 } = {}) {
     const q = String(query || '').trim(); if (!q) throw Error('query가 필요합니다');
-    const w = this.scopeWhere(scope, conv, cwd, project);
+    const w = this.scopeWhere(scope, conv, cwd, project, hiddenConvs);
     const lim = Math.min(Number(limit) || 15, 100);
     let rows;
     if (q.length >= 3) {
@@ -498,8 +513,8 @@ class TurnContext {
     }
     return { query: q, scope, lines: out };
   }
-  open({ ref, part = '', lines = '', grep = '', context = 2, head = 0, tail = 0, max_tokens = 4000 } = {}) {
-    const { turn: t, seq } = this.parseRef(ref);
+  open({ ref, hiddenConvs, part = '', lines = '', grep = '', context = 2, head = 0, tail = 0, max_tokens = 4000 } = {}) {
+    const { turn: t, seq } = this.parseRef(ref, { hiddenConvs });
     let text = '', label = '';
     const p = String(part || '').toLowerCase();
     if (seq == null || seq === 0 || ['request', 'prompt', 'answer'].includes(p)) {
@@ -534,13 +549,14 @@ class TurnContext {
     return { ref: `v${this.shortId(t)}${seq != null ? '#' + seq : ''}`, part: label, total_lines: total, total_tokens: tokensOf(text), shown: how + (cut ? ' (최대 토큰에서 잘림: lines·grep·head·tail로 좁혀 다시 여세요)' : ''), text: out };
   }
   // What this version took from other conversations (files they last changed) and what other conversations took from it.
-  refs({ ref, limit = 40 } = {}) {
-    const t = this.resolveTurn(ref), me = 'v' + this.shortId(t), lim = Math.min(Number(limit) || 40, 200);
+  refs({ ref, hiddenConvs, limit = 40 } = {}) {
+    const visible = visibility(hiddenConvs, 'o');
+    const t = this.resolveTurn(ref, { hiddenConvs }), me = 'v' + this.shortId(t), lim = Math.min(Number(limit) || 40, 200);
     const where = l => (l.line_start ? ` ${l.line_start}${l.line_end && l.line_end !== l.line_start ? '~' + l.line_end : ''}줄` : ' (파일 전체)');
     const how = l => (l.kind === 'edit-ref' ? '고침' : '읽음');
     const pick = 'l.*, o.id oid, o.vcs_id ovid, o.conv_root oconv, o.cwd ocwd';
-    const outRows = this.db.prepare(`SELECT ${pick} FROM tc_links l JOIN tc_turns o ON o.id=l.to_turn WHERE l.from_turn=? ORDER BY l.from_seq, l.rowid LIMIT ?`).all(t.id, lim + 1);
-    const inRows = this.db.prepare(`SELECT ${pick} FROM tc_links l JOIN tc_turns o ON o.id=l.from_turn WHERE l.to_turn=? ORDER BY l.at, l.rowid LIMIT ?`).all(t.id, lim + 1);
+    const outRows = this.db.prepare(`SELECT ${pick} FROM tc_links l JOIN tc_turns o ON o.id=l.to_turn WHERE l.from_turn=?${visible.sql} ORDER BY l.from_seq, l.rowid LIMIT ?`).all(t.id, ...visible.args, lim + 1);
+    const inRows = this.db.prepare(`SELECT ${pick} FROM tc_links l JOIN tc_turns o ON o.id=l.from_turn WHERE l.to_turn=?${visible.sql} ORDER BY l.at, l.rowid LIMIT ?`).all(t.id, ...visible.args, lim + 1);
     const lines = [];
     for (const l of outRows.slice(0, lim)) lines.push(`${me}#${l.from_seq}  참조: 대화 ${this.convLabel(l.oconv)}의 v${String(l.ovid || l.oid).slice(0, 8)} · ${this.rel(l.file, t.cwd)}${where(l)} (${how(l)})`);
     for (const l of inRows.slice(0, lim)) lines.push(`${me}  참조됨: 대화 ${this.convLabel(l.oconv)}의 v${String(l.ovid || l.oid).slice(0, 8)}#${l.from_seq} · ${this.rel(l.file, l.ocwd)}${where(l)} (${how(l)})`);
@@ -704,24 +720,25 @@ class TurnContext {
   // tool call away (turn_context).
   // intro: false and withRecent: false leave out the opening paragraph and the recent turns (a model joining a long conversation
   // gets the recent turns as a transcript and its own opening; see prepareCross in live-view.js).
-  pack({ conv, cwd, project, request = '', budget = 6000, mentions = [], intro = true, withRecent = true } = {}) {
+  pack({ conv, cwd, project, hiddenConvs, request = '', budget = 6000, mentions = [], intro = true, withRecent = true } = {}) {
     const parts = [];
     if (intro) parts.push('이 대화는 컨텍스트가 길어져 새 세션으로 이어간다. 아래는 지난 기록의 요약 묶음이다. 순번은 v<버전>#<번호> 형식이며, 자세한 내용은 turn_context 도구로 필요한 것만 연다: op=toc(버전 목차) · version(한 버전의 항목 목차) · file(파일·함수를 다룬 항목, symbol로 함수 지정) · search(내용 검색) · open(원문을 lines·grep·head·tail로 일부만). 파일을 통째로 다시 읽기 전에 목차에서 필요한 항목을 먼저 확인하라.');
-    const recent = withRecent ? this.db.prepare('SELECT * FROM tc_turns WHERE conv_root=? AND finished_at IS NOT NULL ORDER BY started_at DESC, rowid DESC LIMIT 3').all(conv || '').reverse() : [];
+    const visible = visibility(hiddenConvs);
+    const recent = withRecent ? this.db.prepare(`SELECT * FROM tc_turns t WHERE conv_root=? AND finished_at IS NOT NULL${visible.sql} ORDER BY started_at DESC, t.rowid DESC LIMIT 3`).all(conv || '', ...visible.args).reverse() : [];
     if (recent.length) {
       parts.push('[최근 턴]\n' + recent.map(t => `v${this.shortId(t)} ${AGENT_NAME[t.agent] || t.agent} · 요청: ${oneLine(t.request, 500)}\n  답: ${oneLine(this.getText(t.answer_ref), 1200)}`).join('\n'));
     }
-    const toc = this.toc({ conv, cwd, scope: 'conversation', limit: 25 });
+    const toc = this.toc({ conv, cwd, hiddenConvs, scope: 'conversation', limit: 25 });
     if (toc.lines.length) parts.push('[버전 목차 · 최근 ' + toc.lines.length + '개' + (toc.more ? ', 더 있음' : '') + ']\n' + toc.lines.join('\n'));
     const recentFiles = [];
-    for (const t of this.db.prepare('SELECT files_json FROM tc_turns WHERE conv_root=? ORDER BY started_at DESC, rowid DESC LIMIT 6').all(conv || '')) { try { for (const f of JSON.parse(t.files_json || '[]')) if (!recentFiles.includes(f)) recentFiles.push(f); } catch (e) { /* none */ } }
+    for (const t of this.db.prepare(`SELECT files_json FROM tc_turns t WHERE conv_root=?${visible.sql} ORDER BY started_at DESC, t.rowid DESC LIMIT 6`).all(conv || '', ...visible.args)) { try { for (const f of JSON.parse(t.files_json || '[]')) if (!recentFiles.includes(f)) recentFiles.push(f); } catch (e) { /* none */ } }
     const named = (mentions || []).map(String);
     const files = [...new Set([...named, ...recentFiles])].slice(0, 6);
     const notes = [], seen = new Set();
-    for (const f of files) { try { const r = this.file({ file: f, conv, cwd, scope: 'conversation', limit: 4 }); if (r.lines && r.lines.length && !seen.has(fileKey(r.file))) seen.add(fileKey(r.file)) && notes.push(`- ${this.rel(r.file, cwd)}${r.edited_in && r.edited_in.length ? ' (고친 버전: ' + r.edited_in.slice(0, 5).join(', ') + ')' : ''}\n  ` + r.lines.join('\n  ')); } catch (e) { /* skip */ } }
+    for (const f of files) { try { const r = this.file({ file: f, conv, cwd, hiddenConvs, scope: 'conversation', limit: 4 }); if (r.lines && r.lines.length && !seen.has(fileKey(r.file))) seen.add(fileKey(r.file)) && notes.push(`- ${this.rel(r.file, cwd)}${r.edited_in && r.edited_in.length ? ' (고친 버전: ' + r.edited_in.slice(0, 5).join(', ') + ')' : ''}\n  ` + r.lines.join('\n  ')); } catch (e) { /* skip */ } }
     if (notes.length) parts.push('[관련 파일]\n' + notes.join('\n'));
     const decisions = [];
-    for (const t of this.db.prepare('SELECT id, vcs_id, labels_json FROM tc_turns WHERE conv_root=? ORDER BY started_at DESC, rowid DESC LIMIT 200').all(conv || '')) {
+    for (const t of this.db.prepare(`SELECT id, vcs_id, labels_json FROM tc_turns t WHERE conv_root=?${visible.sql} ORDER BY started_at DESC, t.rowid DESC LIMIT 200`).all(conv || '', ...visible.args)) {
       let l = {}; try { l = JSON.parse(t.labels_json || '{}'); } catch (e) { l = {}; }
       for (const k of ['constraint', 'decision']) if (l[k]) decisions.push(`- v${String(t.vcs_id || t.id).slice(0, 8)} ${k === 'constraint' ? '제약' : '결정'}: ${oneLine(l[k], 200)}`);
       if (decisions.length >= 12) break;
@@ -730,7 +747,7 @@ class TurnContext {
     // last, so the budget drops it first: recent turns of the other conversations of the same project family
     const fam = this.family(this.projectOf(conv, project));
     if (fam.length) {
-      const others = this.db.prepare(`SELECT * FROM tc_turns WHERE project IN (${fam.map(() => '?').join(',')}) AND conv_root IS NOT NULL AND conv_root<>? AND finished_at IS NOT NULL ORDER BY started_at DESC, rowid DESC LIMIT 6`).all(...fam, conv || '');
+      const others = this.db.prepare(`SELECT * FROM tc_turns t WHERE project IN (${fam.map(() => '?').join(',')}) AND conv_root IS NOT NULL AND conv_root<>? AND finished_at IS NOT NULL${visible.sql} ORDER BY started_at DESC, t.rowid DESC LIMIT 6`).all(...fam, conv || '', ...visible.args);
       if (others.length) parts.push('[같은 프로젝트의 다른 대화]\n' + others.reverse().map(t => this.turnLine(t) + this.otherTag(t.conv_root, conv || '\0')).join('\n'));
     }
     // fit the budget: drop the lowest-priority parts from the end, then shorten what is left

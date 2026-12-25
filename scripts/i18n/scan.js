@@ -23,7 +23,7 @@ const acorn = require('acorn');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const HANGUL = /[ㄱ-ㆎ가-힣]/;
-const PAGE_FILES = ['web/chat.html', 'web/versions.html', 'web/backup.html', 'web/cluster.html', 'web/chat-ui.js', 'web/code-diff.js', 'web/cluster-ui.js', 'web/context-usage.js', 'web/side-pane.js', 'web/side-terminal.js', 'web/side-browser.js'];
+const PAGE_FILES = ['web/chat.html', 'web/versions.html', 'web/backup.html', 'web/cluster.html', 'web/chat-ui.js', 'web/code-diff.js', 'web/cluster-ui.js', 'web/context-usage.js', 'web/side-pane.js', 'web/side-terminal.js', 'web/side-browser.js', 'web/gemini-web.js'];
 const ATTRS = new Set(['title', 'placeholder', 'aria-label', 'alt', 'data-tip', 'label', 'data-title', 'value']);
 // a string handed to one of these is compared or looked up, not shown
 const LOGIC_METHODS = new Set(['includes', 'startsWith', 'endsWith', 'indexOf', 'lastIndexOf', 'split', 'match', 'matchAll', 'search', 'test', 'has', 'get', 'delete', 'querySelector', 'querySelectorAll', 'closest', 'matches', 'getElementById', 'getItem', 'setItem', 'removeItem', 'localeCompare', 'getAttribute', 'hasAttribute']);

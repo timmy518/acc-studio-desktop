@@ -2,7 +2,7 @@
 // What a public repository must not receive: personal details and a way into the author's network. One set of rules for
 // the public push check (studio-catalog.js scanPublicPush) and for the manual scripts/privacy-check.js.
 //   - e-mail addresses (the caller says which ones are fine: the agents' co-author and noreply addresses and the like)
-//   - Windows user-profile paths, unless the account name says nothing about the person (USER, Public, %USERNAME% ...)
+//   - Windows, macOS and Linux user-profile paths, unless the account name says nothing about the person (USER, Public, %USERNAME% ...)
 //   - IP addresses: LAN, Tailscale/CGNAT and public IPv4, global and unique-local IPv6 (Tailscale's fd7a range among them).
 //     Fine: loopback, this-network, masks, multicast, link-local, the documentation and benchmark ranges, public DNS.
 //   - DDNS and remote-access host names: a NAS or router reached from outside, a tailnet name, a tunnel
@@ -12,6 +12,9 @@ const net = require('node:net');
 
 const GENERIC_ACCOUNTS = new Set(['user', 'public', 'default', 'default user', 'defaultuser0', 'all users', 'administrator',
   'admin', 'guest', 'username', 'yourname', 'your-name', 'name', 'you', 'me']);
+
+const UNIX_ACCOUNTS = new Set([...GENERIC_ACCOUNTS, 'ubuntu', 'runner', 'node', 'root', 'docker', 'test',
+  'alice', 'bob', 'example', 'shared']);
 
 const DDNS_SUFFIXES = [
   'synology.me', 'myds.me', 'diskstation.me', 'i234.me', 'dscloud.me', 'dscloud.biz', 'dscloud.mobi', 'dsmynas.com',
@@ -39,6 +42,8 @@ function isServiceMail(address) {
 const WIN_PROFILE_RE = /\b[A-Za-z]:(?:\\+|\/)Users(?:\\+|\/)([^\\/\s'"`<>|:*?]+)/gi; // X:\Users\<name>, doubled backslashes or slashes too
 const BASH_PROFILE_RE = /(?<![\w.:])\/[a-z]\/Users\/([^\\/\s'"`<>|:*?]+)/gi;          // /c/Users/<name> (Git Bash)
 
+const UNIX_PROFILE_RE = /(?<![\w.])(?<![A-Za-z]:)\/(?:home|Users)\/([^\\/\s'"`<>|:*?]+)(?=\/)/g;
+
 const IPV4_RE = /(?<![\w.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?!\d|\.\d|[A-Za-z_])/g;
 const USER_AGENT_BEFORE = /(?:Mozilla|AppleWebKit|Gecko|Chrome|Chromium|CriOS|Edg|EdgA|EdgiOS|Edge|Firefox|FxiOS|OPR|Opera|Safari|Version|Electron|YaBrowser|SamsungBrowser|Whale)\/$/i;
 const PUBLIC_DNS = new Set(['1.1.1.1', '1.0.0.1', '8.8.8.8', '8.8.4.4', '9.9.9.9', '149.112.112.112', '208.67.222.222', '208.67.220.220']);
@@ -62,6 +67,11 @@ function ipv4Kind(text) {
 function ipv6Kind(text) {
   const s = String(text);
   if (net.isIP(s) !== 6) return null;
+  const mapped = /^(?:0{0,4}:)+ffff:([a-f\d]{1,4}):([a-f\d]{1,4})$/i.exec(s);
+  if (mapped) {
+    const hi = parseInt(mapped[1], 16), lo = parseInt(mapped[2], 16);
+    return ipv4Kind([hi >> 8, hi & 255, lo >> 8, lo & 255].join('.'));
+  }
   const groups = s.split(':');
   const g0 = groups[0] ? parseInt(groups[0], 16) : 0, g1 = groups[1] ? parseInt(groups[1], 16) : 0;
   if ((g0 & 0xfe00) === 0xfc00) return 'IPv6 address';                       // unique local
@@ -74,10 +84,11 @@ function findPersonal(text, { deny = [], mailOk = () => false } = {}) {
   const s = String(text || '');
   const out = [];
   for (const m of s.matchAll(EMAIL_RE)) if (!FILE_NAME_TLD.test(m[0]) && !isServiceMail(m[0]) && !mailOk(m[0])) out.push({ type: 'email', value: m[0] });
-  for (const re of [WIN_PROFILE_RE, BASH_PROFILE_RE]) {
+  for (const re of [WIN_PROFILE_RE, BASH_PROFILE_RE, UNIX_PROFILE_RE]) {
+    const generic = re === UNIX_PROFILE_RE ? UNIX_ACCOUNTS : GENERIC_ACCOUNTS;
     for (const m of s.matchAll(re)) {
       const account = m[1].replace(/[$.,;)\]}*+?]+$/, ''); // USER$ inside a regular expression is USER
-      if (GENERIC_ACCOUNTS.has(account.toLowerCase()) || /^[%$\{\[]/.test(account)) continue;
+      if (generic.has(account.toLowerCase()) || /^[%$\{\[]/.test(account)) continue;
       out.push({ type: 'user folder path', value: m[0] });
     }
   }
@@ -91,7 +102,7 @@ function findPersonal(text, { deny = [], mailOk = () => false } = {}) {
     if (kind) out.push({ type: kind, value: m[0] });
   }
   for (const m of s.matchAll(DDNS_RE)) {
-    if (PLACEHOLDER_LABEL.test(m[1].split('.')[0])) continue;
+    if (m[1].slice(0, -1).split('.').every(label => PLACEHOLDER_LABEL.test(label))) continue;
     out.push({ type: 'DDNS host', value: m[0] });
   }
   const low = s.toLowerCase();

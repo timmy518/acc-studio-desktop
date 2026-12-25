@@ -25,33 +25,45 @@ const AGENTCHAT_SELF = /^mcp_agentchat_(settings|terminal|browser)$/;
 const AGY_CREDITS_MSG = 'Antigravity 설정에 「AI 크레딧 사용(Use AI Credits)」이 켜져 있어 실행하지 않았습니다. 이 창은 구독 한도만 쓰도록 되어 있습니다. agy의 /config 또는 Antigravity 앱 설정에서 끈 뒤 다시 보내 주세요.';
 
 // Command selection needs the print policy before the ACP client can receive the MCP server list.
-// Read the two settings files on demand so changes between turns are visible.
+// Re-read settings on each turn. Missing and empty files have no settings.
+// If we cannot verify existing settings, enforce the safer policy.
+function settingsMatch(file, test) {
+  try {
+    const raw = fs.readFileSync(file, 'utf8').trim();
+    if (!raw) return false;
+    const settings = JSON.parse(raw);
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return true;
+    return test(settings);
+  } catch (e) { return e.code !== 'ENOENT'; }
+}
+
 function createAgyPolicy({ HOME, AGY_PRINT }) {
   // Read-only and plan turns over ACP rest on the CLI asking before it edits or runs anything. What the user has pre-approved in agy's own
   // settings (permissions.allow, or a tool policy that proceeds without asking) is not asked about, and an ACP session takes no per-run
   // rules; print mode does, and there a deny rule beats an allow rule. So while such pre-approvals exist, those turns run in print mode.
-  function agyPreApproved() {
-    try {
-      const file = path.join(HOME, '.gemini', 'antigravity-cli', 'settings.json');
-      const s = JSON.parse(fs.readFileSync(file, 'utf8'));
-      return !!(s.permissions && Array.isArray(s.permissions.allow) && s.permissions.allow.length)
-        || /^(always-proceed|proceed-in-sandbox)$/.test(String(s.toolPermission || ''));
-    } catch (e) { return false; }
+  const cliSettings = path.join(HOME, '.gemini', 'antigravity-cli', 'settings.json');
+  function agyPreApproved(cwd) {
+    const approved = s => (Array.isArray(s.permissions?.allow) && s.permissions.allow.length > 0)
+      || /^(always-proceed|proceed-in-sandbox)$/.test(String(s.toolPermission || ''));
+    return settingsMatch(cliSettings, approved)
+      || (!!cwd && settingsMatch(path.join(cwd, '.gemini', 'settings.json'), approved));
   }
-  const agyPrintFor = job => AGY_PRINT || ((job.mode === 'readonly' || job.mode === 'plan') && agyPreApproved());
+  function agyPrintFor(job, cwd = job.cwd) {
+    const mode = typeof job === 'string' ? job : job.mode;
+    return AGY_PRINT || ((mode === 'readonly' || mode === 'plan') && agyPreApproved(cwd));
+  }
 
   // Subscription quota only. The CLI spends paid AI credits only while "Use AI Credits" is on: useG1Credits in its own settings.json, or
   // userSettings.useAiCredits in the config it shares with the Antigravity apps (copied in at start-up). Both are off unless the user
   // turns them on; while either is on, this page does not run Antigravity (AGY_ALLOW_CREDITS=1 lifts that).
   function agyCreditsOn() {
-    const on = (file, pick) => { try { return pick(JSON.parse(fs.readFileSync(file, 'utf8'))) === true; } catch (e) { return false; } };
-    return on(path.join(HOME, '.gemini', 'antigravity-cli', 'settings.json'), j => j.useG1Credits) || on(path.join(HOME, '.gemini', 'config', 'config.json'), j => j.userSettings && j.userSettings.useAiCredits);
+    return settingsMatch(cliSettings, j => j.useG1Credits === true)
+      || settingsMatch(path.join(HOME, '.gemini', 'config', 'config.json'), j => j.userSettings?.useAiCredits === true);
   }
   return { agyPrintFor, agyCreditsOn };
 }
 
 function createAgyAcp({
-  onUpdate,
   launch: { AGY_BIN, PORT, IMAGE_TYPES, spawnModel, cleanChildEnv, jobKey, projEnv },
   session: { agyMcpServers, agyCreditsOn, agyLimitsRefresh, noteAgySessionModels, agyUsage, linkSession },
   turn: { broadcast, finishJob, turnTimeoutMs, timeoutLabel, versionEvent, versionToolResult },
@@ -224,7 +236,6 @@ function createAgyAcp({
 
   // session/update notifications of the running turn: answer text and tool calls.
   function agyUpdate(job, u) {
-    onUpdate?.(job, u);
     const k = u.sessionUpdate;
     if (k === 'agent_thought_chunk') { stepThinkChunk(job, u.content && u.content.type === 'text' ? String(u.content.text || '') : ''); return; } // the model's thought: shown in the step list only
     if (k === 'agent_message_chunk') {

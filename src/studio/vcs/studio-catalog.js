@@ -7,6 +7,14 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { findBin } = require('../ops/studio-bins');
+const { decodeUtf16 } = require('../ops/studio-gate');
+const GIT_CONFIG = ['-c', 'core.hooksPath=', '-c', 'core.fsmonitor=false'];
+
+function validateGitArg(value) {
+  if (value != null && (typeof value !== 'string' || /^\s*-|[\0\r\n]/.test(value))) {
+    throw Error('잘못된 Git 브랜치 또는 저장소 이름입니다.');
+  }
+}
 const { T: tr } = require('../../server/i18n'); // tr: runAutoPush has a local T of its own (studio-tree)
 // the secret patterns of the push checks: the merge gate's, plus two that only matter for what leaves the PC
 function secretPatterns() {
@@ -61,11 +69,11 @@ const DEFAULT_GH_TOPIC = process.env.AGENTCHAT_GH_TOPIC || 'agent-managed';
 
 function parseGithubSlug(input) {
   const s = String(input || '').trim();
-  if (!s) return null;
+  if (!s || s.startsWith('-')) return null;
   let m = /^https?:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/i.exec(s);
-  if (m) return `${m[1]}/${m[2]}`;
+  if (m && !m[1].startsWith('-')) return `${m[1]}/${m[2]}`;
   m = /^git@github\.com:([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?$/i.exec(s);
-  if (m) return `${m[1]}/${m[2]}`;
+  if (m && !m[1].startsWith('-')) return `${m[1]}/${m[2]}`;
   if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(s)) return s.replace(/\.git$/i, '');
   return null;
 }
@@ -125,6 +133,7 @@ class CatalogManager {
   // Register or link a project_id across devices (different local paths on desktop/laptop/NAS)
   linkProject(projectId, { name, folder, materialsDir, githubRepo, autoPush, hostname = os.hostname() } = {}) {
     if (!projectId || !/^[\w-]{1,100}$/.test(projectId)) throw Error('유효한 project_id를 입력하세요.');
+    validateGitArg(githubRepo);
     const db = this.load();
     const cur = db.projects[projectId] || {
       project_id: projectId,
@@ -251,9 +260,9 @@ class CatalogManager {
     const list = (paths || []).filter(p => p && !/[\r\n]/.test(p));
     if (!list.length) return [];
     const git = findBin('git') || 'git';
-    const data = execFileSync(git, ['--no-replace-objects', 'cat-file', '--batch'], { cwd: folder, windowsHide: true, timeout: 60000, maxBuffer: 256 * 1024 * 1024,
+    const data = execFileSync(git, [...GIT_CONFIG, '--no-replace-objects', 'cat-file', '--batch'], { cwd: folder, windowsHide: true, timeout: 60000, maxBuffer: 256 * 1024 * 1024,
       input: list.map(p => ':' + p).join('\n') + '\n', stdio: ['pipe', 'pipe', 'pipe'] });
-    const findings = [];
+    const findings = [], patterns = secretPatterns();
     let at = 0;
     for (const p of list) {
       const nl = data.indexOf(10, at); if (nl < 0) break;
@@ -261,7 +270,11 @@ class CatalogManager {
       if (/ missing$/.test(head)) { at = nl + 1; continue; } // a deletion: nothing to read
       const size = Number(head.split(' ')[2]) || 0, end = nl + 1 + size;
       const body = data.subarray(nl + 1, end);
-      if (!body.subarray(0, 8192).includes(0)) { const hit = secretPatterns().find(pat => pat.re.test(body.toString('latin1'))); if (hit) findings.push({ path: p, type: hit.name }); }
+      const text = decodeUtf16(body) ?? (body.subarray(0, 8192).includes(0) ? null : body.toString('latin1'));
+      if (text !== null) {
+        const hit = patterns.find(pat => pat.re.test(text));
+        if (hit) findings.push({ path: p, type: hit.name });
+      }
       at = end + 1;
     }
     return findings;
@@ -273,7 +286,7 @@ class CatalogManager {
     const dir = fs.realpathSync(folder);
     const EXTRA_PATTERNS = secretPatterns();
     const options = { cwd: dir, windowsHide: true, timeout: 60000, maxBuffer: 32 * 1024 * 1024 };
-    const gitRead = (args, input) => execFileSync(git, ['--no-replace-objects', ...args],
+    const gitRead = (args, input) => execFileSync(git, [...GIT_CONFIG, '--no-replace-objects', ...args],
       { ...options, input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
     const commit = gitRead(['rev-parse', '--verify', '--end-of-options', ref + '^{commit}']);
     if (gitRead(['rev-parse', '--is-shallow-repository']) === 'true') throw Error('전체 커밋 이력이 필요합니다.');
@@ -287,11 +300,15 @@ class CatalogManager {
       [...objects.keys()].join('\n') + '\n');
     const findings = [];
     let scannedBlobs = 0;
-    const detect = text => EXTRA_PATTERNS.find(pat => pat.re.test(text));
+    const detect = bytes => {
+      const utf16 = decodeUtf16(bytes);
+      const raw = bytes.toString('latin1');
+      return EXTRA_PATTERNS.find(pat => pat.re.test(raw) || (utf16 !== null && pat.re.test(utf16)));
+    };
     let batch = [], batchBytes = 0;
     function flush() {
       if (!batch.length) return;
-      const data = execFileSync(git, ['--no-replace-objects', 'cat-file', '--batch'], {
+      const data = execFileSync(git, [...GIT_CONFIG, '--no-replace-objects', 'cat-file', '--batch'], {
         ...options, input: batch.map(o => o.oid).join('\n') + '\n', stdio: ['pipe','pipe','pipe']
       });
       let at = 0;
@@ -300,7 +317,7 @@ class CatalogManager {
         const end = newline + 1 + size;
         if (newline < at || data.toString('ascii', at, newline) !== [oid,type,size].join(' ') || data[end] !== 10)
           throw Error('Git 객체 응답이 불완전합니다.');
-        const hit = detect(data.toString('latin1', newline + 1, end));
+        const hit = detect(data.subarray(newline + 1, end));
         if (type === 'blob') scannedBlobs++;
         if (hit && findings.length < 25) findings.push({oid,path:objects.get(oid) || '(commit)',type:hit.name});
         at = end + 1;
@@ -324,16 +341,17 @@ class CatalogManager {
         } else {
           const fd = fs.openSync(spool, 'w+', 0o600);
           try {
-            execFileSync(git, ['--no-replace-objects', 'cat-file', type, oid], { ...options, stdio: ['ignore', fd, 'pipe'] });
+            execFileSync(git, [...GIT_CONFIG, '--no-replace-objects', 'cat-file', type, oid], { ...options, stdio: ['ignore', fd, 'pipe'] });
             const buf = Buffer.alloc(256 * 1024);
-            let offset = 0, overlap = '';
+            let offset = 0, overlap = Buffer.alloc(0);
             while (!hit && offset < Number(size)) {
               const n = fs.readSync(fd, buf, 0, buf.length, offset);
               if (!n) throw Error('Git 객체가 중간에 끊겼습니다.');
-              const window = overlap + buf.toString('latin1', 0, n);
+              const window = Buffer.concat([overlap, buf.subarray(0, n)]);
               hit = detect(window);
-              overlap = window.slice(-4096);
               offset += n;
+              // Keep 4096 UTF-16 units, starting on an even byte even after a short read.
+              overlap = window.subarray(-8192 - (offset % 2));
             }
           } finally { fs.closeSync(fd); }
         }
@@ -357,13 +375,16 @@ class CatalogManager {
   // without the branch (a new repository) or with a tip this clone lacks gets the whole history read. Without a remote,
   // or when the target cannot be asked and it is origin, the origin tracking branch stands in for the target.
   scanPublicPush(folder, head, branch = 'main', deny = [], remote = null) {
+    validateGitArg(head);
+    validateGitArg(branch);
+    validateGitArg(remote);
     const git = findBin('git') || 'git';
     const dir = fs.realpathSync(folder);
-    const run = (args, env) => spawnSync(git, ['--no-replace-objects', '-c', 'core.quotePath=false', ...args], { cwd: dir, encoding: 'utf8', windowsHide: true, timeout: 120000, maxBuffer: 512 * 1024 * 1024, ...(env ? { env: { ...process.env, ...env } } : {}) });
+    const run = (args, env) => spawnSync(git, [...GIT_CONFIG, '--no-replace-objects', '-c', 'core.quotePath=false', ...args], { cwd: dir, encoding: 'utf8', windowsHide: true, timeout: 120000, maxBuffer: 512 * 1024 * 1024, ...(env ? { env: { ...process.env, ...env } } : {}) });
     const tracked = () => { const r = run(['rev-parse', '--verify', '-q', `refs/remotes/origin/${branch}^{commit}`]); return r.status === 0 ? r.stdout.trim() : null; };
     let base = null;
     if (remote) {
-      const ls = run(['ls-remote', remote, `refs/heads/${branch}`], { GIT_TERMINAL_PROMPT: '0' });
+      const ls = run(['ls-remote', '--', remote, `refs/heads/${branch}`], { GIT_TERMINAL_PROMPT: '0' });
       if (ls.status === 0) {
         const tip = (/^([0-9a-f]{40,64})\s/m.exec(ls.stdout) || [])[1] || null;
         if (tip && run(['cat-file', '-e', `${tip}^{commit}`]).status === 0) base = tip;
@@ -406,17 +427,20 @@ class CatalogManager {
   // ownerAuthors: the owner authors the commit even when one agent took part (changes no turn can be named for).
   // credit: the window's commit settings { author: 'model'|'owner', credit: false leaves the models out, owner: 'Name <email>' }.
   syncGitRemote(projectId, { folder, remoteUrl = null, githubRepo = null, createPrivate = false, requirePrivate = false, branch = 'main', commitMessage = '', catalogVersion = null, agents = [], paths = null, publicDeny = [], ownerAuthors = false, credit = null } = {}) {
+    validateGitArg(branch);
+    validateGitArg(remoteUrl);
+    validateGitArg(githubRepo);
     if (!folder || !fs.existsSync(folder)) throw Error('동기화할 프로젝트 폴더가 존재하지 않습니다.');
     const git = findBin('git') || 'git';
     const gh = findBin('gh');
     const dir = fs.realpathSync(folder);
-    const runGit = (args, input) => execFileSync(git, args, {
+    const runGit = (args, input) => execFileSync(git, [...GIT_CONFIG, ...args], {
       cwd: dir, encoding: 'utf8', windowsHide: true, timeout: 45000, maxBuffer: 16 * 1024 * 1024,
       ...(input === undefined ? { stdio: ['ignore', 'pipe', 'pipe'] } : { input, stdio: ['pipe', 'pipe', 'pipe'] })
     }).trim();
     // NUL-separated listing without trimming (file names may start or end with spaces)
     const listGit = (args, input) => {
-      const res = spawnSync(git, args, { cwd: dir, encoding: 'utf8', windowsHide: true, timeout: 45000, maxBuffer: 64 * 1024 * 1024, input: input ?? '' });
+      const res = spawnSync(git, [...GIT_CONFIG, ...args], { cwd: dir, encoding: 'utf8', windowsHide: true, timeout: 45000, maxBuffer: 64 * 1024 * 1024, input: input ?? '' });
       return { status: res.status, list: String(res.stdout || '').split('\0').filter(Boolean) };
     };
 
@@ -429,6 +453,7 @@ class CatalogManager {
     const existingProj = this.load().projects?.[projectId] || null;
     if (!remoteUrl && !githubRepo && createPrivate && gh) {
       githubRepo = existingProj?.github_repo || defaultPrivateRepoName(projectId, existingProj?.name || path.basename(dir));
+      validateGitArg(githubRepo);
     }
     const proj = this.linkProject(projectId, { folder: dir, githubRepo: githubRepo || undefined });
     const ver = catalogVersion || proj.latest_catalog || null;
@@ -461,7 +486,7 @@ class CatalogManager {
           // Windows: a tool may report `Src/a.js` for git's `src/a.js`. Literal pathspecs are case-sensitive, so map each
           // path to the index's (or HEAD's, or a staged deletion's / rename's) casing, and a new file to its on-disk casing.
           const known = new Map();
-          const status = spawnSync(git, ['-c', 'core.quotePath=false', 'status', '--porcelain', '-z', '--untracked-files=no'], { cwd: dir, encoding: 'utf8', windowsHide: true, timeout: 45000, maxBuffer: 64 * 1024 * 1024 });
+          const status = spawnSync(git, [...GIT_CONFIG, '-c', 'core.quotePath=false', 'status', '--porcelain', '-z', '--untracked-files=no'], { cwd: dir, encoding: 'utf8', windowsHide: true, timeout: 45000, maxBuffer: 64 * 1024 * 1024 });
           const parts = String(status.stdout || '').split('\0'), fromStatus = [];
           for (let i = 0; i < parts.length; i++) {
             const e = parts[i];
@@ -533,7 +558,7 @@ class CatalogManager {
 
     let targetRemote = remoteUrl;
     let createdPrivateRepo = false;
-    let isPublic = false; // known only for owner/name repositories checked through gh
+    let verifiedPrivate = false; // direct URLs and unverified targets also need the public scan
     if (!targetRemote && githubRepo) {
       if (/^(https?:\/\/|git@|file:\/\/)/.test(githubRepo) || fs.existsSync(githubRepo)) {
         targetRemote = githubRepo;
@@ -545,8 +570,8 @@ class CatalogManager {
             cwd: dir, encoding: 'utf8', windowsHide: true, timeout: 15000, stdio: ['ignore', 'pipe', 'pipe']
           }).trim();
           exists = true;
-          isPublic = vis !== 'true';
-          if (requirePrivate && isPublic) {
+          verifiedPrivate = vis === 'true';
+          if (requirePrivate && !verifiedPrivate) {
             const blocked = Error(tr('자동 푸시 차단: 대상 GitHub 저장소가 공개(public) 상태입니다. 비공개(private) 저장소에만 자동 푸시합니다. 공개 저장소에도 보내려면 /cluster의 프로젝트에서 「공개 저장소에도 푸시」를 허용하세요.'));
             blocked.autoPushBlocked = true; // marked, not matched by text: the message follows the UI language
             throw blocked;
@@ -581,7 +606,7 @@ class CatalogManager {
           throw Error('푸시 차단: Git 커밋 히스토리에서 비밀값 의심 항목이 발견되었습니다 — ' + detail);
         }
       }
-      if (isPublic) {
+      if (!verifiedPrivate) {
         publicScan = this.scanPublicPush(dir, head, branch, publicDeny, targetRemote);
         if (!publicScan.ok) {
           const detail = publicScan.findings.slice(0, 5).map(f => `${f.type} "${f.value}" @ ${f.file}${f.commit ? ` (${f.commit})` : ''}`).join('; ');
@@ -657,7 +682,7 @@ class CatalogManager {
       const git = findBin('git') || 'git';
       // When triggered from a Studio main merge, materialize merged files ONLY if targetFolder has no uncommitted edits
       if (treeFiles && fs.existsSync(path.join(targetFolder, '.git'))) {
-        const dirty = execFileSync(git, ['status', '--porcelain'], { cwd: targetFolder, encoding: 'utf8', windowsHide: true, timeout: 15000 }).trim();
+        const dirty = execFileSync(git, [...GIT_CONFIG, 'status', '--porcelain'], { cwd: targetFolder, encoding: 'utf8', windowsHide: true, timeout: 15000 }).trim();
         if (dirty) {
           const msg = '로컬 프로젝트 폴더에 미커밋 변경이 있어 병합 자동 푸시를 보류했습니다.';
           record({ ok: true, pushed: false, skipped: true, error: msg });
@@ -666,7 +691,7 @@ class CatalogManager {
         const T = require('../core/studio-tree');
         // Remove tracked files deleted in merge, write updated/added files
         const expected = new Set(Object.keys(treeFiles).map(k => k.toLowerCase()));
-        const tracked = execFileSync(git, ['ls-files'], { cwd: targetFolder, encoding: 'utf8', windowsHide: true, timeout: 15000 }).trim().split(/\r?\n/).filter(Boolean);
+        const tracked = execFileSync(git, [...GIT_CONFIG, 'ls-files'], { cwd: targetFolder, encoding: 'utf8', windowsHide: true, timeout: 15000 }).trim().split(/\r?\n/).filter(Boolean);
         for (const relPath of tracked) {
           if (relPath === '.agentchat-project.json') continue;
           if (!expected.has(relPath.toLowerCase())) {

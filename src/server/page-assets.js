@@ -13,6 +13,7 @@ const ASSETS = [
   ['/side-pane.js', 'text/javascript; charset=utf-8'],
   ['/side-browser.css', 'text/css; charset=utf-8'], // the side pane's 「브라우저」 tabs (src/server/browser-pane.js)
   ['/side-browser.js', 'text/javascript; charset=utf-8'],
+  ['/gemini-web.js', 'text/javascript; charset=utf-8'],
   ['/code-diff.css', 'text/css; charset=utf-8'], // the side pane draws a turn's change with the work record's diff view
   ['/code-diff.js', 'text/javascript; charset=utf-8'],
   // terminal tabs of the side pane (web/side-terminal.js) and xterm.js, which they load the first time a tab opens (web/vendor/xterm/README.md)

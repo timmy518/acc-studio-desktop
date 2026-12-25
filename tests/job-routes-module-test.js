@@ -276,14 +276,14 @@ test('binary uploads survive a generation change, keep same-name files separate 
 
 test('an invalid offset, malformed piece, cancellation or interrupted request never publishes partial bytes', async t => {
   const { dir, call, start, piece, holds } = transferFixture(t);
-  for (const size of [-1, 1.1, '256', null, 1e20]) assert.equal((await call('upload/start', { size })).code, 400);
+  for (const size of [-1, 1.1, '256', null, 1e20, 512 * 1024 ** 2 + 1, 5 * 1024 ** 3]) assert.equal((await call('upload/start', { size })).code, 400);
   for (const n of [0, 1, 3]) {
     const { uploadId: id } = await start(2);
     assert.equal((await piece(id, 0, [Buffer.alloc(n)])).code, 409);
     assert.equal(holds(), 0);
   }
   for (const action of ['cancel', 'short', 'error']) {
-    const { uploadId: id, chunkSize } = await start(5 * 1024 ** 3);
+    const { uploadId: id, chunkSize } = await start(512 * 1024 ** 2);
     assert.equal((await piece(id, -1, [])).code, 409);
     assert.equal((await piece(id, 0, [Buffer.alloc(chunkSize)])).code, 200);
     if (action === 'cancel') assert.equal((await call('upload/cancel', { uploadId: id })).code, 200);

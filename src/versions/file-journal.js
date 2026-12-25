@@ -13,12 +13,14 @@ const chunkBytes = 1024 * 1024;
 // The sign-in password folder (<program folder>\access, or LIVE_VIEW_TOKEN_DIR) is left out by its full path (live-view.js passes
 // it in), not by the name "access", which project folders use too; password.txt is caught by `privateFile` in any folder.
 // 접속용 비밀번호 is its name up to 1.3.0.
-const skip = /^(?:\.git|\.jj|\.dolt|node_modules|__pycache__|\.venv|\.ssh|\.aws|\.gnupg|\.codex|\.claude|\.gemini|\.config|appdata|handoff|backups?|agentchat-secrets|접속용 비밀번호|lab-data|\.env|\.kube|\.docker)$/i;
-const privateFile = /(?:password|비밀번호|credentials|secrets?|master\.key|login-auth|webchat-logins|option-a\.local|worker-models-cache|\.sqlite(?:3)?(?:-wal|-shm)?$)/i;
+const skip = /^(?:\.git|\.jj|\.dolt|node_modules|__pycache__|\.venv|\.config|appdata|backups?|lab-data|\.env)$/i;
+// Source and documentation often describe credentials or implement the vault.
+const privateFile = /^(?!.*\.(?:[cm]?[jt]sx?|mdx?)$).*(?:password|비밀번호|credentials|secrets?|master\.key|login-auth|webchat-logins|option-a\.local|worker-models-cache|\.sqlite(?:3)?(?:-wal|-shm)?$)/i;
 const unknown = Symbol('unobserved');
 const inside = (dir, p) => {const r=path.relative(dir,p);return !path.isAbsolute(r) && r!=='..' && !r.startsWith('..'+path.sep);};
 const missing = error => error.code==='ENOENT' || error.code==='ENOTDIR';
-const secretDir = /^(?:\.ssh|\.aws|\.gnupg|\.codex|\.claude|\.gemini|\.kube|\.docker|agentchat-secrets|handoff|접속용 비밀번호)$/i;
+const secretDir = /^(?:\.azure|cli-accounts|\.ssh|\.aws|\.gnupg|\.codex|\.claude|\.gemini|\.kube|\.docker|agentchat-secrets|handoff|접속용 비밀번호)$/i;
+const excludedName = name => skip.test(name) || secretDir.test(name) || privateFile.test(name) || sensitive(name);
 const digest = b => crypto.createHash('sha256').update(b).digest('hex');
 
 class FileJournal {
@@ -78,33 +80,6 @@ class FileJournal {
     }else if(watch)this.gap(state,'','이 폴더는 명시된 도구 편집 경로만 추적');
     this.active.add(state);return state;
   }
-  // Reattach a server restart to the original journal. Never watch the NAS
-  // directory as if it were the worker's private checkout.
-  resume(job,id) {
-    const row=this.db.prepare('SELECT * FROM file_journal_turns WHERE id=?').get(id);
-    if(!row || row.agent!==job.agent || row.run!==(job.version || null))return null;
-    const state={id,dir:fs.realpathSync(job.cwd),job,known:new Map(),hints:new Set(),warnings:new Set()};
-    if(job.version)state.base=this.v.record(job.version).initial.base.files;
-    for(const entry of this.db.prepare("SELECT id,file,after_hash FROM file_journal_entries WHERE turn=? AND source!='gap' ORDER BY id").all(id)){
-      const key=process.platform==='win32'?entry.file.toLowerCase():entry.file;
-      state.known.set(key,{rel:entry.file,hash:entry.after_hash,id:entry.id});
-    }
-    this.active.add(state);
-    return state;
-  }
-  observe(s,input,data) {
-    const file=this.file(s,input);
-    if(!file||s.closed)return;
-    const {rel}=file,key=process.platform==='win32'?rel.toLowerCase():rel;
-    if(!s.known.has(key))this.capture(s,rel,'before');
-    const old=s.known.get(key),hash=data===null?null:digest(data);
-    if(old?.hash===hash || (!old && hash===null))return;
-    const id=this.v.tx(()=>{
-      if(data!==null)this.save(data,hash);
-      return this.insert(s,rel,'worker',old?.hash || null,hash,data===null?'삭제':old?.hash?'수정':'생성');
-    });
-    s.known.set(key,{hash,rel,id});
-  }
   bind(state,session) {
     if(state && session)this.db.prepare('UPDATE file_journal_turns SET session=? WHERE id=? AND session IS NOT ?').run(session,state.id,session);
   }
@@ -122,7 +97,7 @@ class FileJournal {
       .run(s.id,new Date().toISOString(),file,source,before,after,status).lastInsertRowid;
   }
   managed(turn, task, actor, file, before, after){
-    if(before===after || file.split('/').some(p=>skip.test(p)||privateFile.test(p)||sensitive(p)))return;
+    if(before===after || file.split('/').some(excludedName))return;
     const state=turn || {id:'studio:'+task.id+':'+(actor||'user')};
     if(!turn)this.db.prepare('INSERT OR IGNORE INTO file_journal_turns VALUES(?,?,?,NULL)').run(state.id,'studio-task:'+task.id,actor||'user');
     for(const key of [before,after])if(key)this.save(this.v.object(key),key);
@@ -137,7 +112,7 @@ class FileJournal {
     const full=path.resolve(s.dir,input), rel=path.relative(s.dir,full);
     if(!rel || !inside(s.dir,full)||!this.inScope(s,full)||this.excluded.some(p=>inside(p,full)))return null;
     const parts=rel.split(path.sep);
-    if(s.dir.split(path.sep).some(p=>secretDir.test(p)) || parts.some(p=>p.includes(':') || skip.test(p)||privateFile.test(p)||sensitive(p)))return null;
+    if(s.dir.split(path.sep).some(p=>secretDir.test(p)) || parts.some(p=>p.includes(':') || excludedName(p)))return null;
     if(path.relative(s.dir,fs.realpathSync(s.dir))!=='')return null;
     let p=s.dir;
     for(const part of parts){
@@ -250,9 +225,6 @@ class FileJournal {
     const entry=this.db.prepare('SELECT * FROM file_journal_entries WHERE id=?').get(id);
     const hash=entry?.[side==='before'?'before_hash':'after_hash'];
     if(!hash)return null;
-    return {body:this.readContent(hash),name:path.basename(entry.file)};
-  }
-  readContent(hash){
     const meta=this.db.prepare('SELECT size FROM journal_content WHERE hash=?').get(hash);
     if(!meta)throw Error(T('저장 본문 누락'));
     const output=Buffer.allocUnsafe(meta.size),key=this.key();let offset=0;
@@ -262,7 +234,7 @@ class FileJournal {
       const chunk=Buffer.concat([dec.update(b.subarray(28)),dec.final()]);chunk.copy(output,offset);offset+=chunk.length;
     }
     if(offset!==output.length||digest(output)!==hash)throw Error(T('파일 이력 무결성 오류'));
-    return output;
+    return {body:output,name:path.basename(entry.file)};
   }
 }
 module.exports={FileJournal,secretDir,privateFile}; // the names: the side pane's file reader (src/server/file-view.js) treats them as secrets too

@@ -34,7 +34,10 @@ function start(args, env) {
 const stop = async p => { if (p.code === undefined) { try { p.child.kill(); } catch (e) { /* gone */ } await p.exited; } };
 const call = (method, pth, body) => new Promise(resolve => {
   const d = body === undefined ? null : JSON.stringify(body);
-  const r = http.request({ host: '127.0.0.1', port: PORT, path: pth, method, headers: { 'Content-Type': 'application/json', 'X-Agent-Chat': '1', ...(d ? { 'Content-Length': Buffer.byteLength(d) } : {}) }, timeout: 8000 }, x => { let s = ''; x.on('data', c => s += c); x.on('end', () => { let j = null; try { j = JSON.parse(s); } catch (e) { /* not json */ } resolve({ status: x.statusCode, json: j }); }); });
+  // A restart checks every module in order with separate Node processes.
+  // Allow for a full scan on Windows, including the Chrome channel and ZIP.
+  const timeout = pth === '/api/restart' ? 30000 : 8000;
+  const r = http.request({ host: '127.0.0.1', port: PORT, path: pth, method, headers: { 'Content-Type': 'application/json', 'X-Agent-Chat': '1', ...(d ? { 'Content-Length': Buffer.byteLength(d) } : {}) }, timeout }, x => { let s = ''; x.on('data', c => s += c); x.on('end', () => { let j = null; try { j = JSON.parse(s); } catch (e) { /* not json */ } resolve({ status: x.statusCode, json: j }); }); });
   r.on('error', e => resolve({ status: 0, error: e.code })); r.on('timeout', () => { r.destroy(); resolve({ status: 0, error: 'timeout' }); });
   if (d) r.write(d); r.end();
 });

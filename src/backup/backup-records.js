@@ -6,6 +6,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+const { sensitive } = require('../versions/version-inputs');
 const SECRET = /^(?:webchat-logins\.json|login-auth\.json|secrets\.enc\.json|master\.key|webchat-token\.txt|password\.txt|비밀번호\.txt)$/i;
 const RECORD_FILE = /\.(?:json|jsonl|md|txt)$/i;
 const HANDOFF_TREES = ['uploads', 'digests', 'imported'];
@@ -53,6 +54,7 @@ function captureRecords({ records, stageDir, addFile, safeParts }) {
     try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const e of list) {
       const full = path.join(dir, e.name);
+      if ((rel === 'imported' || rel.startsWith('imported/')) && sensitive(e.name)) continue;
       if (e.isDirectory()) walk(rel + '/' + e.name, full, depth + 1);
       else if (e.isFile() && !SECRET.test(e.name)) take(rel + '/' + e.name, full);
     }
@@ -61,7 +63,7 @@ function captureRecords({ records, stageDir, addFile, safeParts }) {
   if (log && isFile(log)) take('handoff.jsonl', log);
   if (records.stateDir && isDir(records.stateDir)) {
     for (const e of fs.readdirSync(records.stateDir, { withFileTypes: true })) {
-      if (e.isFile() && RECORD_FILE.test(e.name) && !SECRET.test(e.name)) take('state/' + e.name, path.join(records.stateDir, e.name));
+      if (e.isFile() && RECORD_FILE.test(e.name) && !SECRET.test(e.name) && !sensitive(e.name)) take('state/' + e.name, path.join(records.stateDir, e.name));
     }
     const steps = path.join(records.stateDir, 'steps');
     if (isDir(steps)) walk('state/steps', steps);

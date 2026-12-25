@@ -35,6 +35,18 @@ function inside(dir, p) {
   const r = path.relative(dir, p);
   return r === '' || (r !== '..' && !r.startsWith('..' + path.sep) && !path.isAbsolute(r));
 }
+// Never probe an untrusted network share, even to decide whether a file exists.
+function isUnc(p) {
+  return /^[\\/]{2}/.test(p) || /^file:[\\/]{2}[^\\/]/i.test(p);
+}
+function uncRoot(p) {
+  if (/^file:/i.test(p)) {
+    try { p = require('node:url').fileURLToPath(p); } catch { return null; }
+  }
+  const m = /^[\\/]{2}([^\\/]+)[\\/]+([^\\/]+)/.exec(p);
+  if (!m || /^[?.]$/.test(m[1]) || /^\.\.?$/.test(m[2])) return null;
+  return same(m[1] + '/' + m[2]);
+}
 function realOf(p) { try { return fs.realpathSync.native(p); } catch { return null; } }
 
 // a secret by its name: any part of the path, or the file name itself
@@ -85,26 +97,44 @@ function createFileView(o) {
   };
   const fail = (code, key, error, extra) => ({ status: code, body: { ok: false, code: key, error, ...(extra || {}) } });
 
+  function isNever(p, real) {
+    const abs = path.resolve(String(p));
+    // Standalone routes check the original and canonical paths separately.
+    // Compare UNC names lexically unless locate already verified the share.
+    const lexicalOnly = real === undefined && (isUnc(p) || isUnc(abs));
+    real ||= lexicalOnly ? abs : realOf(abs) || abs;
+    return (o.never() || []).filter(Boolean).some(entry => {
+      const dir = path.resolve(String(entry));
+      if (inside(dir, abs) || inside(dir, real)) return true;
+      if (lexicalOnly || (isUnc(dir) && uncRoot(dir) !== uncRoot(abs))) return false;
+      const resolved = realOf(dir);
+      return !!resolved && inside(resolved, real);
+    });
+  }
+
   // where a request points, and whether it may be read
   function locate({ conv, file, cwd, reveal, local }) {
     file = String(file || '').trim();
     if (!file || file.length > 4096 || file.includes('\0')) return fail(400, 'bad', T('파일 경로가 없거나 잘못되었습니다.'));
-    if (/^file:/i.test(file)) { try { file = require('node:url').fileURLToPath(file); } catch { return fail(400, 'bad', T('파일 경로가 없거나 잘못되었습니다.')); } }
     const scope = o.scope(String(conv || '')) || {};
     const folders = (scope.folders || []).filter(Boolean).map(f => path.resolve(String(f)));
-    const realFolders = folders.map(realOf).filter(Boolean);
-    const realFiles = new Set((scope.files || []).filter(Boolean).map(f => realOf(path.resolve(String(f)))).filter(Boolean).map(same));
-    const never = (o.never() || []).filter(Boolean).map(p => path.resolve(String(p)));
-    const realNever = never.map(p => realOf(p) || p);
+    const shares = new Set(folders.filter(isUnc).map(uncRoot).filter(Boolean));
+    const permitted = p => !isUnc(p) || shares.has(uncRoot(p));
+    const outside = p => fail(403, 'outside', T('이 대화의 작업 폴더, 등록된 프로젝트 폴더, 턴 기록에 나온 파일만 열 수 있습니다.'), { path: p });
+    if (!permitted(file)) return outside(file);
+    if (/^file:/i.test(file)) { try { file = require('node:url').fileURLToPath(file); } catch { return fail(400, 'bad', T('파일 경로가 없거나 잘못되었습니다.')); } }
+    if (!permitted(file)) return outside(file);
+    const realFolders = folders.filter(permitted).map(realOf).filter(Boolean);
+    const realFiles = new Set((scope.files || []).filter(Boolean).map(f => path.resolve(String(f))).filter(permitted).map(realOf).filter(Boolean).map(same));
     const allowed = real => realFolders.some(d => inside(d, real)) || realFiles.has(same(real));
-    const blocked = (abs, real) => never.some(d => inside(d, abs)) || realNever.some(d => inside(d, real));
-    const bases = path.isAbsolute(file) ? [''] : [cwd, ...folders].filter(Boolean).map(String);
-    let seen = null;
+    const bases = path.isAbsolute(file) ? [''] : [cwd, ...folders].filter(Boolean).map(String).filter(permitted);
+    let seen = !path.isAbsolute(file) && cwd && !permitted(cwd) ? file : null;
     for (const base of bases) {
       const abs = base ? path.resolve(base, file) : path.resolve(file);
+      if (!permitted(abs)) return outside(abs);
       const real = realOf(abs);
       if (!real) continue;
-      if (blocked(abs, real)) return fail(403, 'blocked', T('이 파일은 열 수 없습니다(서버의 비밀번호·상태 폴더).'));
+      if (isNever(abs, real)) return fail(403, 'blocked', T('이 파일은 열 수 없습니다(서버의 비밀번호·상태 폴더).'));
       if (!allowed(real)) { seen = seen || abs; continue; }
       let st;
       try { st = fs.statSync(real); } catch { continue; }
@@ -116,7 +146,7 @@ function createFileView(o) {
       }
       return { status: 200, abs, real, st, name };
     }
-    if (seen) return fail(403, 'outside', T('이 대화의 작업 폴더, 등록된 프로젝트 폴더, 턴 기록에 나온 파일만 열 수 있습니다.'), { path: seen });
+    if (seen) return outside(seen);
     return fail(404, 'missing', T('파일을 찾을 수 없습니다.'));
   }
 
@@ -174,7 +204,7 @@ function createFileView(o) {
     return true;
   }
 
-  return { handle, locate };
+  return { handle, locate, isNever, isBlocked: isNever, secretName };
 }
 
 module.exports = { createFileView, secretName, decodeText, MAX_TEXT, MAX_IMAGE };

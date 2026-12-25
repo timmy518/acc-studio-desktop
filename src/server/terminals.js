@@ -45,7 +45,7 @@ const TOOL_OUT = 12000;                                                 // chara
 
 // ---- the environment a shell gets: the server's, without what belongs to the server ----
 // Kept on purpose: CLAUDE_CONFIG_DIR (a `claude auth login` typed here must sign in where the server's Claude runs).
-const SERVER_ENV = /^(AGENT_CHAT_|AGENTCHAT_|AGENTS_|LIVE_VIEW_|WORK_BRANCH_KEY$|WORK_CAP$|CLAUDE|ANTHROPIC)/i;
+const SERVER_ENV = /^(AGENT_CHAT_|AGENTCHAT_|AGENTS_|LIVE_VIEW_|WORK_BRANCH_KEY$|WORK_CAP$|(?:CLUSTER_TOKEN|CLUSTER_ROLE|BACKUP_PASSPHRASE|WORK_VERSION_STATE_DIR|WORK_VERSION_CONNECTIONS|CODEX_ACCESS_TOKEN|CODEX_AUTH_JSON)$|CLAUDE|ANTHROPIC)/i;
 const KEEP_ENV = /^CLAUDE_CONFIG_DIR$/i;
 const serverOnly = k => (SERVER_ENV.test(k) && !KEEP_ENV.test(k)) || BILLING_ENV.includes(k.toUpperCase());
 function shellEnv(base) {

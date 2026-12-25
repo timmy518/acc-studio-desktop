@@ -127,27 +127,48 @@ function prepareMerge(v, { p, folder, t, choices }) {
   s.assertClaims(t, ours, merged.tree);
   return { t, ours, merged: merged.tree, changed: changedPaths(ours.files, merged.tree.files), folderFiles: now.files, ignored: [...ignored] };
 }
+// Check both the working folder and the leaf, including broken links. Recheck
+// immediately before mutations, including rollback after a partial merge.
+function checkedPath(folder, ...parts) {
+  let dest = folder;
+  for (const part of ['', ...parts]) {
+    if (part) dest = path.join(dest, part);
+    if (fs.lstatSync(dest, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      throw Error('심볼릭 링크는 작업할 수 없습니다.');
+    }
+  }
+  return dest;
+}
+
 // Write a prepared merge into the folder (only if the folder is still what the merge was computed against) and record it.
 function applyMerge(v, { p, folder, prep, evidence, approvedBy, by }) {
   const s = v.studio, t = prep.t;
+  const destination = name => checkedPath(folder, ...T.rel(name).split('/'));
+  for (const name of prep.changed) destination(name);
   if (!sameFiles(v.snapshot(folder, true).files, prep.folderFiles)) throw Error('검사하는 동안 프로젝트 폴더가 바뀌었다. merge를 다시 불러라.');
   // Every file about to change is copied aside first. If writing stops half-way (a locked file, a full disk), the files already written
   // are put back, so the folder is never left half merged.
   const keep = fs.mkdtempSync(path.join(os.tmpdir(), 'wb-merge-')), kept = new Map();
   try {
     for (const name of prep.changed) {
-      const dest = path.join(folder, ...T.rel(name).split('/'));
+      const dest = destination(name);
       if (fs.existsSync(dest)) { const copy = path.join(keep, String(kept.size)); fs.copyFileSync(dest, copy); kept.set(name, copy); } else kept.set(name, null);
     }
   } catch (e) { fs.rmSync(keep, { recursive: true, force: true }); throw Error(`합치기 전에 바뀔 파일을 보관하지 못해 합치지 않았다: ${e.message}`); }
   const written = [], removed = [];
   try {
     for (const name of prep.changed) {
-      const dest = path.join(folder, ...T.rel(name).split('/')), key = own(prep.merged.files, name);
+      const dest = destination(name), key = own(prep.merged.files, name);
       if (key) {
         fs.mkdirSync(path.dirname(dest), { recursive: true });
-        const tmp = dest + '.wb-' + crypto.randomBytes(4).toString('hex') + '.tmp';
-        try { objects.restore(v.db, key, tmp); fs.renameSync(tmp, dest); } catch (e) { try { fs.rmSync(tmp, { force: true }); } catch (x) { /* gone */ } throw e; }
+        const tmp = name + '.wb-' + crypto.randomBytes(8).toString('hex') + '.tmp';
+        try {
+          objects.restore(v.db, key, destination(tmp));
+          fs.renameSync(destination(tmp), destination(name));
+        } catch (e) {
+          try { fs.rmSync(destination(tmp), { force: true }); } catch { /* gone or unsafe */ }
+          throw e;
+        }
         written.push(name);
       } else {
         try { fs.unlinkSync(dest); } catch (e) { if (e.code !== 'ENOENT') throw e; }
@@ -157,11 +178,19 @@ function applyMerge(v, { p, folder, prep, evidence, approvedBy, by }) {
   } catch (e) {
     const stuck = [];
     for (const name of [...written, ...removed].reverse()) {
-      const dest = path.join(folder, ...T.rel(name).split('/')), copy = kept.get(name);
-      try { if (copy) { fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.copyFileSync(copy, dest); } else fs.rmSync(dest, { force: true }); } catch (x) { stuck.push(name); }
+      const copy = kept.get(name);
+      try {
+        if (copy) {
+          fs.mkdirSync(path.dirname(destination(name)), { recursive: true });
+          fs.copyFileSync(copy, destination(name));
+        } else fs.rmSync(destination(name), { force: true });
+      } catch { stuck.push(name); }
+    }
+    if (stuck.length) {
+      const recovery = stuck.slice(0, 20).map(name => kept.get(name) ? `${name} (${path.basename(kept.get(name))})` : name);
+      throw Error(`프로젝트 폴더에 쓰다가 멈췄고, ${stuck.length}개를 되돌리지 못했다. 복구 폴더 ${keep} · ${recovery.join(', ')} · ${e.message}`);
     }
     fs.rmSync(keep, { recursive: true, force: true });
-    if (stuck.length) throw Error(`프로젝트 폴더에 쓰다가 멈췄고, 되돌리다가도 ${stuck.length}개를 되돌리지 못했다(${stuck.slice(0, 20).join(', ')}). 이 파일들을 확인하라: ${e.message}`);
     throw Error(`프로젝트 폴더에 쓰다가 멈춰서, 쓴 파일 ${written.length + removed.length}개를 원래대로 되돌렸다(폴더는 합치기 전 그대로다): ${e.message}`);
   }
   fs.rmSync(keep, { recursive: true, force: true });
@@ -214,4 +243,4 @@ function gateSpec(spec) {
   if (gates.allowNoTests === undefined) gates.allowNoTests = true;
   return { ...spec, gates };
 }
-module.exports = { projectOf, branchOf, fork, ensureCheckout, status, diff, prepareMerge, applyMerge, close, specOf, gateSpec, changedPaths };
+module.exports = { checkedPath, projectOf, branchOf, fork, ensureCheckout, status, diff, prepareMerge, applyMerge, close, specOf, gateSpec, changedPaths };

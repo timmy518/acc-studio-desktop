@@ -1,4 +1,4 @@
 {
-  "description": {"message": "선택한 Chrome 탭을 ACC Studio 대화 하나에 연결합니다. 읽기와 조작은 ACC Studio의 턴 권한을 따릅니다."},
-  "action": {"message": "이 탭을 ACC Studio에 연결"}
+  "description": {"message": "선택한 탭이나 Gemini Web을 ACC Studio에 연결합니다. 도구 모음에서 요청을 확인하고 팝업을 닫아도 연결을 유지합니다."},
+  "action": {"message": "ACC Studio 연결과 승인"}
 }

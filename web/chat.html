@@ -14,6 +14,7 @@
 <script src="/side-pane.js" defer></script>
 <script src="/side-terminal.js" defer></script>
 <script src="/side-browser.js" defer></script>
+<script src="/gemini-web.js" defer></script>
 </head>
 <body data-acc-build="{{ACC_BUILD}}">
 <header>
@@ -36,10 +37,11 @@
   <span class="menuwrap"><button class="tb" id="toolsBtn" data-menu>도구 ▾</button>
     <div class="menu">
       <a class="mi" href="/versions" id="workHistoryLink">작업 기록 · 턴별 변경 이력</a>
-      <a class="mi" id="nasLink" href="/cluster">다기기 클러스터 · NAS · 프로젝트</a>
+      <a class="mi" href="/cluster">다기기 클러스터 · NAS · 프로젝트</a>
       <a class="mi" href="/backup">자동 백업 · 암호 금고</a>
       <button class="mi" id="sidePaneBtn"><span class="tx">옆 패널<small>파일 보기 · 이 대화에서 다룬 파일</small></span></button>
       <button class="mi" id="usageBtn"><span class="tx">사용량<small>모든 모델의 턴·토큰과 구독 한도</small></span></button>
+      <button class="mi" id="accountsMenuBtn"><span class="tx">AI 계정 관리<small>CLI 로그인 · 기본 계정과 대화별 계정 선택</small></span></button>
       <button class="mi" id="schedBtn"><span class="tx">예약<small>정한 시각에 지시 실행 · 하루 한 번 다이제스트</small></span></button>
       <button class="mi" id="teamBtn"><span class="tx">팀<small>역할을 가진 여러 대화에 한 작업을 나눠 맡기기</small></span></button>
       <button class="mi" id="projBtn"><span class="tx">프로젝트<small>폴더 묶음 · 대화별 프로젝트 지정 · 메모리 폴더 충돌</small></span></button>
@@ -90,7 +92,7 @@
     </div>
     <div id="chips" style="display:none"></div>
     <div class="cbar" id="cbar">
-        <span class="seg"><button id="agClaude" class="on claude">Claude</button><button id="agCodex" class="codex">GPT (Codex)</button><button id="agAgy" class="antigravity" title="Antigravity CLI(Gemini · Google 요금제 한도)로 보냅니다">Antigravity</button><button id="agBoth" class="both" title="같은 내용을 여러 모델에게 한꺼번에 보냅니다. 켠 뒤 모델 이름을 눌러 받을 모델을 넣고 뺍니다(둘 이상)">여러 모델</button></span>
+        <span class="seg"><button id="agClaude" class="on claude">Claude</button><button id="agCodex" class="codex">GPT<span class="ag-full"> (Codex)</span></button><button id="agAgy" class="antigravity" title="Antigravity CLI(Gemini · Google 요금제 한도)로 보냅니다"><span class="ag-full">Antigravity</span><span class="ag-short">AGY</span></button><button type="button" id="agGeminiWeb" aria-haspopup="dialog" aria-controls="gwDialog" title="선택한 Chrome 탭에서 Gemini 웹 한도로 질문합니다">Gemini Web</button><button id="agBoth" class="both" title="같은 내용을 여러 모델에게 한꺼번에 보냅니다. 켠 뒤 모델 이름을 눌러 받을 모델을 넣고 뺍니다(둘 이상)">여러 모델</button></span>
         <span class="crow" id="crow">
           <span id="multiPick" style="display:none"></span>
           <label class="f" id="modelWrap"><select id="model" aria-label="모델"></select></label>
@@ -190,7 +192,7 @@
   <div class="row"><label class="f" style="flex-basis:100%">커밋 주인 <input type="text" id="cmOwner" placeholder="이름 &lt;이메일&gt; · 비우면 저장소의 git 설정"></label><span class="is">GitHub 계정으로 보이게 하려면 GitHub가 그 계정과 잇는 주소(예: users.noreply.github.com 주소)를 쓰세요.</span></div>
   <h3 id="spHead" style="display:none">옆 패널</h3>
   <div class="row sp-set" id="spTermRow" style="display:none"><label class="f"><input type="checkbox" id="spRemoteTerm"> 다른 기기에서 터미널 입력 허용</label><span class="is">꺼 두면(기본) 휴대폰 같은 다른 기기에서는 옆 패널의 터미널을 보기만 합니다. 켜면 로그인한 어느 기기에서나 이 PC에서 명령을 실행할 수 있습니다. 이 PC에서 연 창에서만 바꿀 수 있습니다.</span></div>
-  <div class="row sp-set" id="spBrowserRow" style="display:none"><label class="f"><input type="checkbox" id="spRemoteBrowser"> 다른 기기에서 브라우저 조작 허용</label><span class="is">기본적으로 다른 기기에서는 보기만 합니다. 켜면 로그인한 기기에서 이 PC의 브라우저를 조작하고 Chrome 탭 연결 코드를 발급하거나 연결을 끊을 수 있습니다. 끄면 원격에서 발급한 코드와 연결이 종료됩니다. 이 PC에서 연 창에서만 바꿀 수 있습니다.</span></div>
+  <div class="row sp-set" id="spBrowserRow" style="display:none"><label class="f"><input type="checkbox" id="spRemoteBrowser"> 다른 기기에서 브라우저 조작 허용</label><span class="is">기본적으로 다른 기기에서는 보기만 합니다. 켜면 로그인한 기기에서 이 PC의 브라우저를 조작하고 각 기기의 Chrome 탭을 연결할 수 있습니다. 끄면 원격 코드와 연결이 종료됩니다. 이 PC에서 연 창에서만 바꿀 수 있습니다.</span></div>
   <h3>이 기기</h3>
   <div class="row"><label class="f"><input type="checkbox" id="notify"> 턴이 끝나면 소리와 알림으로 알리기</label></div>
 </div>
@@ -219,12 +221,85 @@
   <div id="leadError" role="alert"></div>
   <div class="leadFoot"><button class="tb" id="leadReset">지휘 끄기</button><span class="grow"></span><button class="tb" id="leadCancel">취소</button><button class="go" id="leadApply">적용</button></div>
 </dialog>
+<dialog id="gwDialog" aria-labelledby="gwHeading">
+  <div class="gw-top"><h2 id="gwHeading"><span aria-hidden="true">✦</span> Gemini Web</h2><button class="tb" id="gwClose">닫기</button></div>
+  <div class="gw-scroll">
+    <div class="gw-route"><span id="gwConversation" data-i18n="skip" dir="auto"></span><strong id="gwStatus" role="status"></strong></div>
+    <p class="gw-help" id="gwHelp"></p>
+    <details id="gwSetup">
+      <summary>Chrome에서 연결하기</summary>
+      <ol>
+        <li>Chrome에서 이 ACC 주소에 로그인하고 ACC 확장 아이콘으로 주소를 등록하세요.</li>
+        <li>Gemini 탭에서 Google 계정을 확인하고 확장 아이콘을 누르세요.</li>
+        <li>외부 기기나 다른 AI 모델에서 바로 보내려면 「다른 기기·모델의 질문 자동 승인」을 켜세요. 재시작 후에도 쓰려면 자동 연결도 켠 뒤 모든 ACC 대화를 연결하세요.</li>
+        <li>ACC 탭을 열어 두면 팝업을 닫아도 연결됩니다. 승인 요청은 확장 아이콘에 숫자로 표시됩니다.</li>
+      </ol>
+      <div class="gw-actions"><a class="tb" id="gwOpen" href="https://gemini.google.com/app" target="_blank" rel="noopener noreferrer">Gemini 열기 ↗</a><button class="tb" id="gwDownload">확장 프로그램 ZIP</button></div>
+    </details>
+    <div id="gwOptions">
+      <div class="gw-line">
+        <label for="gwStyle">작업 방식</label>
+        <select id="gwStyle">
+          <option value="chat">질문만</option>
+          <option value="tools">도구 사용</option>
+          <option value="lead">Gemini 지휘</option>
+          <option value="debate">모델 간 토론</option>
+          <option value="panel">여러 모델 비교</option>
+        </select>
+        <label id="gwFreshBox" hidden><input type="checkbox" id="gwFresh">새 Gemini 대화</label>
+      </div>
+      <div id="gwPeers" hidden>
+        <span>함께할 모델</span>
+        <label><input type="checkbox" value="codex">GPT</label>
+        <label><input type="checkbox" value="claude">Claude</label>
+        <label><input type="checkbox" value="antigravity">AGY</label>
+      </div>
+      <p id="gwPolicy" hidden></p>
+      <label class="gw-check"><input type="checkbox" id="gwShare">최근 대화와 프로젝트 정보 포함</label>
+      <div id="gwPreview" hidden>
+        <p>보낼 맥락을 검토하세요. 개인 정보나 민감한 내용은 지우세요.</p>
+        <textarea id="gwContext" rows="5" maxlength="8000" dir="auto" aria-label="함께 보낼 맥락"></textarea>
+      </div>
+    </div>
+    <section id="gwReview" hidden>
+      <h3 id="gwReviewTitle"></h3>
+      <p id="gwReviewHelp"></p>
+      <details id="gwOpeningBox" hidden><summary>Gemini 첫 답변</summary><pre id="gwOpening" dir="auto" data-i18n="skip"></pre></details>
+      <div id="gwProposal" data-i18n="skip"></div>
+      <textarea id="gwResult" rows="7" maxlength="12000" dir="auto" aria-label="Gemini에 보낼 결과" hidden></textarea>
+      <div class="gw-actions">
+        <button class="tb" id="gwReject">거절</button>
+        <button class="tb" id="gwKeep">ACC에만 기록</button>
+        <span class="gw-space"></span>
+        <button class="go" id="gwApprove">이번 요청 실행</button>
+        <button class="go" id="gwReturn">결과 보내기</button>
+      </div>
+    </section>
+    <div class="gw-label"><label for="gwQuestion">Gemini에 보낼 질문</label><button class="sm" id="gwDraft">입력 중인 글 가져오기</button></div>
+    <textarea id="gwQuestion" rows="5" maxlength="32000" dir="auto"></textarea>
+    <p class="gw-hint">선택한 맥락과 질문만 전달합니다. Gemini 웹 사용 한도가 적용됩니다.</p>
+    <div class="gw-actions"><button class="tb" id="gwDisconnect" hidden>연결 끊기</button><span class="gw-space"></span><button class="go" id="gwSend" disabled>Gemini에 보내기</button></div>
+    <p id="gwNotice" role="status" hidden></p>
+    <details id="gwManual">
+      <summary>직접 복사해서 답변 기록하기</summary>
+      <p>질문을 복사해 Gemini에서 직접 보내고 답변을 붙여넣으세요. 기록할 때 질문을 다시 보내지 않습니다.</p>
+      <div class="gw-actions"><button class="tb" id="gwCopy">질문 복사</button><a class="tb" href="https://gemini.google.com/app" target="_blank" rel="noopener noreferrer">Gemini 열기 ↗</a></div>
+      <label for="gwReply">Gemini에서 복사한 답변</label>
+      <textarea id="gwReply" rows="4" maxlength="160000" dir="auto"></textarea>
+      <div class="gw-actions"><span class="gw-space"></span><button class="tb" id="gwSave" disabled>이 대화에 기록</button></div>
+    </details>
+  </div>
+</dialog>
 <div id="toasts"></div>
 <div id="scrim"></div>
 <script src="/context-usage.js"></script>
 <script>
 const $=s=>document.querySelector(s);
 const NAME={claude:'Claude',codex:'Codex',antigravity:'Antigravity'};
+// Only known model IDs are CSS classes. Unknown labels are still readable as text.
+function agentClass(agent){return typeof agent==='string' && Object.hasOwn(NAME,agent) ? agent : ''}
+function agentName(agent){return NAME[agentClass(agent)] || (typeof agent==='string' ? agent : '')}
+function agentTag(agent){return '<span class="tag '+esc(agentClass(agent))+'">'+esc(agentName(agent))+'</span>'}
 function reviewTargetOf(a){return a==='claude'?'codex':'claude'}
 const state={entries:[],lastTs:'',projects:new Set(),hosts:new Set(),atBottom:true,unseen:0,lastOk:0,agent:'claude',meta:null,jobs:{},convs:[],sel:null};
 // ---- projects (docs/en/design/records-by-conversation.md ②): groups of folders and the project of each conversation (/api/projects) ----
@@ -252,7 +327,7 @@ async function openProjects(focus){
       +T('<div class="row act"><label class="f">프로젝트 <select id="projAssign">{0}</select></label><button class="go" id="projAssignGo">지정</button></div></div>', opts(cur.set_by?cur.project:'',T('지정 안 됨{0}', (cur.project&&!cur.set_by?T(' · 폴더 기준: {0}', projNameOf(cur.project)):''))))}
   else h+=T('<div class="hint">대화를 고른 뒤 대화 메뉴 ▾ → 프로젝트로 열면 그 대화의 프로젝트를 여기서 정합니다.</div>');
   for(const c of d.collisions||[])h+=T('<div class="hint">⚠ Claude 메모리 폴더가 겹칩니다: {0}. 이 폴더들은 같은 메모리 폴더({1})를 씁니다. 한쪽 폴더 이름에 영문이나 숫자를 넣으면 나뉩니다.</div>', (c.folders||[]).map(f=>esc(f.path)+' ('+esc(projNameOf(f.group))+')').join(' · '), esc(c.dir));
-  h+=T('<h3>프로젝트 {0}개</h3>{1}<div class="row act"><button class="sm" id="projNewBtn">새 프로젝트</button></div>', groups.length, (groups.map(g=>'<div class="item"><div class="it"><b>'+esc(g.name)+'</b><span class="is">'+esc(g.id)+(g.parent?T(' · 상위: {0}', esc(projNameOf(g.parent))):'')+T('{0} · 대화 {1}개</span>', (g.virtual?T(' · 등록 폴더'):''), (g.convCount||0))
+  h+=T('<h3>프로젝트 {0}개</h3>{1}<div class="row act"><button class="sm" id="projNewBtn">새 프로젝트</button></div>', groups.length, (groups.map(g=>'<div class="item"><div class="it"><b>'+esc(g.name)+'</b><span class="is">'+esc(g.id)+(g.parent?T(' · 상위: {0}', esc(projNameOf(g.parent))):'')+T('{0} · 대화 {1}개</span>', (g.virtual?T(' · 등록 폴더'):''), esc(g.convCount||0))
     +'<span class="ia"><button class="sm" data-pj="rename" data-id="'+T('{0}">이름{#이름 바꾸기}</button><button class="sm" data-pj="parent" data-id="{1}">상위</button><button class="sm" data-pj="add" data-id="{2}">폴더 추가</button>{3}', esc(g.id), esc(g.id), esc(g.id), (g.virtual?'':'<button class="sm" data-pj="del" data-id="'+T('{0}">삭제</button>', esc(g.id))))+'</span></div>'
     +(g.paths||[]).map(p=>'<div class="is" style="overflow-wrap:anywhere">⌂ '+esc(p.path)+' · '+esc(PROJ_ROLE[p.role]||p.role)+(p.registered_project?T(' · 버전 추적'):'')+(g.virtual?'':' <button class="link" data-pjrm="'+T('{0}">빼기</button>', esc(p.path)))+'</div>').join('')
     +'<div data-pjform="'+esc(g.id)+'"></div></div>').join('')||T('<div class="hint">프로젝트가 없습니다.</div>')));
@@ -321,7 +396,7 @@ function whoLabel(u,agent){const have=(u.dataset.uagents||'').split(',').filter(
 function sender(s){s=String(s||'').replace(/^\s+/,'');return /^\[(위임|Delegated task)/.test(s)?T('다른 모델이 맡김'):/^\[(다른 대화의 모델이 보냄|Sent by a model of another conversation)/.test(s)?T('다른 대화의 모델'):/^\[(자동 검토|Auto review)\]/.test(s)?T('자동 검토'):/^\[(토론 모드|Debate \d)/.test(s)?T('토론'):T('사용자')}
 // several notes in a row fold into one line that opens
 function noteCount(g){g.querySelector('summary').textContent=T('알림 {0}개', g.querySelectorAll('.card.note').length)}
-function putCard(list,c,e){if(e.role==='note'){const last=list.lastElementChild;if(last&&last.classList.contains('notes')){last.appendChild(c);noteCount(last);return}
+function putCard(list,c,e){if(e.role==='note'&&!e.geminiWeb){const last=list.lastElementChild;if(last&&last.classList.contains('notes')){last.appendChild(c);noteCount(last);return}
     if(last&&last.classList.contains('note')){const g=document.createElement('details');g.className='notes';g.innerHTML='<summary></summary>';list.replaceChild(g,last);g.appendChild(last);g.appendChild(c);noteCount(g);return}}
   list.appendChild(c)}
 function ultraChip(div,e){if(userText(e.summary)===String(e.summary||'')||div.querySelector('.uchip'))return;const m=div.querySelector('.meta');if(!m)return;const uc=document.createElement('span');uc.className='uchip';uc.title=T('다중 에이전트 워크플로 허용(ultracode)을 켜고 보낸 요청');uc.textContent=T('울트라코드');m.insertBefore(uc,m.querySelector('.ctx,.menuwrap,button'))}
@@ -333,11 +408,17 @@ function foldLiveUser(e,div){const k=sendKey(e.summary),t=new Date(e.ts).getTime
     const mine=(u.dataset.jobs||'').split(' ').filter(Boolean).some(id=>{const j=state.jobs[id];return j&&(j.sessionId===e.session_id||(j.root&&j.root===r))});if(!mine)continue;
     for(const a of (u.dataset.uagents||'').split(',').filter(Boolean))whoLabel(div,a);u.style.display='none'}}
 function card(e){
-  if(e.role==='note'){const nd=document.createElement('div');nd.className='card note '+(e.agent||'');nd.dataset.ts=e.ts||'';nd.innerHTML=T('<div class="meta"><span class="who">알림</span><span>{0}', kst(e.ts))+'</span><span>⌂ '+esc(e.project||'?')+'</span><button class="sm" data-pick="'+esc(e.session_id||'')+T('" data-agent="{0}">이 대화 선택</button></div><div class="body">{1}', esc(e.agent||''), md(e.summary||''))+'</div>';return nd}
-  const who=e.role==='user'?(sender(e.summary)+' → '+NAME[e.agent]):NAME[e.agent];
-  const div=document.createElement('div');div.className='card '+(e.agent||'')+(e.role==='user'?' user':'');div.dataset.sid=e.session_id||'';div.dataset.agent=e.agent||'';div.dataset.ts=e.ts||'';
+  if(e.role==='note'&&e.geminiWeb){
+    if(window.GeminiWeb)return window.GeminiWeb.card(e);
+    // The first history request can finish before the deferred composer script.
+    const pending=document.createElement('div');pending.className='card gw-pending';pending.textContent=e.summary||'';pending.dataset.i18n='skip';
+    pending._gemini=e;return pending;
+  }
+  if(e.role==='note'){const nd=document.createElement('div');nd.className='card note '+agentClass(e.agent);nd.dataset.ts=e.ts||'';nd.innerHTML=T('<div class="meta"><span class="who">알림</span><span>{0}', kst(e.ts))+'</span><span>⌂ '+esc(e.project||'?')+'</span><button class="sm" data-pick="'+esc(e.session_id||'')+T('" data-agent="{0}">이 대화 선택</button></div><div class="body">{1}', esc(e.agent||''), md(e.summary||''))+'</div>';return nd}
+  const who=(e.role==='user'?sender(e.summary)+' → ':'')+agentName(e.agent);
+  const div=document.createElement('div');div.className='card '+agentClass(e.agent)+(e.role==='user'?' user':'');div.dataset.sid=e.session_id||'';div.dataset.agent=e.agent||'';div.dataset.ts=e.ts||'';
   const long=String(e.summary||'').length>1200;
-  div.innerHTML='<div class="meta"><span class="who '+(e.agent||'')+'">'+esc(who)+'</span><span>'+kst(e.ts)+'</span>'+(e.host?'<span class="ctx">'+esc(e.host)+'</span>':'')+'<span class="ctx">⌂ '+esc(e.project||'?')+'</span><span class="ctx" title="'+T('{0}">세션 {1}', esc(e.session_id||''), esc(shortId(e.session_id)))+'</span><button class="sm" data-pick="'+esc(e.session_id||'')+T('" data-agent="{0}">이 대화 선택</button>{1}', esc(e.agent||''), (e.role!=='user'?Object.keys(NAME).filter(a=>a!==e.agent&&!(a==='antigravity'&&state.meta&&state.meta.agy===false)).map(a=>'<button class="sm" data-review="'+a+'">'+T('{0}에게 검토시키기</button>', NAME[a])).join(''):''))+'<button class="sm" data-cmd="'+esc(sessionRef(e))+'" title="'+esc(T('이 세션을 가리키는 ID를 복사합니다. 다른 대화나 모델에게 붙여 넣어 이 세션을 가리킬 때 씁니다'))+'">'+esc(T('세션 ID 복사'))+'</button>'+(long?T('<button class="sm" data-more="1">전체 보기</button>'):'')+'</div><div class="body'+(long?' clamp':'')+'">'+md(e.role==='user'?userText(e.summary):e.summary||'')+'</div>';
+  div.innerHTML='<div class="meta"><span class="who '+esc(agentClass(e.agent))+'">'+esc(who)+'</span><span>'+kst(e.ts)+'</span>'+(e.host?'<span class="ctx">'+esc(e.host)+'</span>':'')+'<span class="ctx">⌂ '+esc(e.project||'?')+'</span><span class="ctx" title="'+T('{0}">세션 {1}', esc(e.session_id||''), esc(shortId(e.session_id)))+'</span><button class="sm" data-pick="'+esc(e.session_id||'')+T('" data-agent="{0}">이 대화 선택</button>{1}', esc(e.agent||''), (e.role!=='user'?Object.keys(NAME).filter(a=>a!==e.agent&&!(a==='antigravity'&&state.meta&&state.meta.agy===false)).map(a=>'<button class="sm" data-review="'+esc(a)+'">'+T('{0}에게 검토시키기</button>', esc(NAME[a]))).join(''):''))+'<button class="sm" data-cmd="'+esc(sessionRef(e))+'" title="'+esc(T('이 세션을 가리키는 ID를 복사합니다. 다른 대화나 모델에게 붙여 넣어 이 세션을 가리킬 때 씁니다'))+'">'+esc(T('세션 ID 복사'))+'</button>'+(long?T('<button class="sm" data-more="1">전체 보기</button>'):'')+'</div><div class="body'+(long?' clamp':'')+'">'+md(e.role==='user'?userText(e.summary):e.summary||'')+'</div>';
   div.querySelectorAll('button[data-review]').forEach(rv=>rv.onclick=()=>{rv.textContent=T('보냈습니다');reviewByOther(e,rv.dataset.review)});
   if(e.role!=='user'){const ob=document.createElement('button');ob.className='sm';ob.textContent=T('터미널로');ob.title=T('이 세션을 터미널에서 이어 엽니다');div.querySelector('.meta').appendChild(ob);ob.onclick=()=>openElsewhere(e.agent,e.session_id,e.cwd||'',"terminal",ob);
     const fb=document.createElement('button');fb.className='sm';fb.textContent=T('바뀐 파일');fb.title=T('이 턴 무렵에 바뀐 파일');div.querySelector('.meta').appendChild(fb);
@@ -571,9 +652,6 @@ async function poll(){
   try{const r=await fetch('/api/entries?'+(state.lastTs?'since='+encodeURIComponent(state.lastTs):'limit=400'),ac?{signal:ac.signal}:undefined);
     if(r.status===401){location.href='/login';return}
     const j=await r.json();state.lastOk=Date.now();
-    if(j.central && state.meta && j.central.standby!==state.meta.central?.standby){
-      state.meta.central=j.central;showCoordinator(j.central);updateGoBtn();
-    }
     if (afterRestart && j.build && r.ok) {
       updates.restartAck = state.restartRequested = false;
       updates.checkedAt = 0;
@@ -627,7 +705,7 @@ async function loadConvs(){try{
   if(!routeViewReady())syncConversationRoute();
   updateGoBtn();
 }catch(e){if(!state.convsReady)setTimeout(loadConvs,1500)}}
-function tags(c){return (c.agents||[c.agent]).map(a=>'<span class="tag '+a+'">'+NAME[a]+'</span>').join(' ')}
+function tags(c){return (c.agents||[c.agent]).map(agentTag).join(' ')}
 /* a side pane tab of that conversation waits for the user while another conversation is on screen (web/side-pane.js SidePane.waiting) */
 function spWait(root){return window.SidePane&&SidePane.waiting&&SidePane.waiting(root)?'<span class="spwait" title="'+esc(T('옆 패널의 탭이 입력을 기다립니다 · 누르면 그 탭이 열립니다'))+'">❯ '+esc(T('입력 대기'))+'</span>':''}
 addEventListener('sidepane:waiting',()=>renderConvs());
@@ -641,7 +719,7 @@ function renderConvs(){
     const u=unreadOf(c);
     const d=document.createElement('div');d.className='conv'+(state.sel&&state.sel.root===c.root?' sel':'')+(u?' has-unread':'');
     const nm=c.name||c.title||T('(제목 없음)');
-    d.innerHTML='<div class="t">'+(busy.has(c.root)||c.members.some(x=>busy.has(x))?T('<span class="run" title="답을 만드는 중"></span>'):'')+(c.pinned?'⤒ ':'')+tags(c)+' '+esc(nm)+(u?T('<span class="unread" title="아직 보지 않은 답변">{0}', u)+'</span>':'')+spWait(c.root)+(c.hidden?T(' <span style="color:var(--muted)">(숨김)</span>'):'')+'</div>'+(c.forkOf?T('<div class="sub">포크 ← {0}', esc(c.forkOf.fromName||String(c.forkOf.from||'').slice(0,8)))+'</div>':'')+(c.role&&c.role.name?'<div class="sub">'+T('역할: {0}', esc(c.role.name))+'</div>':'')+(c.title&&c.title!==nm?'<div class="sub">'+esc(c.title)+'</div>':'')+'<div class="m"><span>⌂ '+esc(c.project||'?')+'</span><span>'+kshort(c.last_ts)+'</span>'+(c.count?'<span>'+T('{0}건</span>', c.count):'<span>'+(c.source==='import'?T('가져온 사본'):T('기록 없음'))+'</span>')+(c.agents&&c.agents.length>1?T('<span>교차 대화</span>'):'')+(c.webchat?T('<span>이 창에서 만듦</span>'):'')+'<span class="ca"><button class="sm" data-rename="'+T('{0}" title="이름 바꾸기">✎</button><button class="sm" data-pin="1" title="{1}', esc(c.root), (c.pinned?T('고정 해제'):T('위에 고정')))+'">⤒</button><button class="sm" data-hide="1" title="'+(c.hidden?T('숨김 해제'):T('목록에서 숨기기'))+'">'+(c.hidden?'↩':'⊖')+'</button><button class="sm" data-cmenu="'+T('{0}" title="더보기 (작업 기록 등)" aria-label="대화 메뉴">⋮</button></span></div>', esc(c.root));
+    d.innerHTML='<div class="t">'+(busy.has(c.root)||c.members.some(x=>busy.has(x))?T('<span class="run" title="답을 만드는 중"></span>'):'')+(c.pinned?'⤒ ':'')+tags(c)+' '+esc(nm)+(u?T('<span class="unread" title="아직 보지 않은 답변">{0}', u)+'</span>':'')+spWait(c.root)+(c.hidden?T(' <span style="color:var(--muted)">(숨김)</span>'):'')+'</div>'+(c.forkOf?T('<div class="sub">포크 ← {0}', esc(c.forkOf.fromName||String(c.forkOf.from||'').slice(0,8)))+'</div>':'')+(c.role&&c.role.name?'<div class="sub">'+T('역할: {0}', esc(c.role.name))+'</div>':'')+(c.title&&c.title!==nm?'<div class="sub">'+esc(c.title)+'</div>':'')+'<div class="m"><span>⌂ '+esc(c.project||'?')+'</span><span>'+kshort(c.last_ts)+'</span>'+(c.count?'<span>'+T('{0}건</span>', esc(c.count)):'<span>'+(c.source==='import'?T('가져온 사본'):T('기록 없음'))+'</span>')+(c.agents&&c.agents.length>1?T('<span>교차 대화</span>'):'')+(c.webchat?T('<span>이 창에서 만듦</span>'):'')+'<span class="ca"><button class="sm" data-rename="'+T('{0}" title="이름 바꾸기">✎</button><button class="sm" data-pin="1" title="{1}', esc(c.root), (c.pinned?T('고정 해제'):T('위에 고정')))+'">⤒</button><button class="sm" data-hide="1" title="'+(c.hidden?T('숨김 해제'):T('목록에서 숨기기'))+'">'+(c.hidden?'↩':'⊖')+'</button><button class="sm" data-cmenu="'+T('{0}" title="더보기 (작업 기록 등)" aria-label="대화 메뉴">⋮</button></span></div>', esc(c.root));
     d.onclick=()=>selectConv(c);d.querySelector('button[data-rename]').onclick=ev=>{ev.stopPropagation();renameConv(c)};
     d.querySelector('button[data-pin]').onclick=ev=>{ev.stopPropagation();flagConv(c,{pinned:!c.pinned})};d.querySelector('button[data-hide]').onclick=ev=>{ev.stopPropagation();flagConv(c,{hidden:!c.hidden})};
     d.querySelector('button[data-cmenu]').onclick=ev=>{ev.stopPropagation();openConvMenu(c,ev.currentTarget)};
@@ -682,7 +760,7 @@ function updateBanner(){
   if(!routeViewReady()){$('#banner').style.display='flex';$('#banner').textContent=T('대화를 확인할 수 없습니다. 목록에서 보낼 대화를 선택해 주세요.');return}
   const c=state.sel;if(!c){$('#banner').style.display='none';return}
   const hasMine=state.agent==='both'||(c.latest&&c.latest[state.agent]);
-  const note=state.agent==='both'?T(' · {0} 모두 이 대화에 이어서 답합니다', esc(multiNames())):(hasMine?(state.agent==='claude'&&!c.webchat&&!(state.convs.find(x=>x.root===c.root)||{}).webchat?T(' · 앱에서 연 세션이라 갈라서(fork) 이어갑니다'):''):(' · <b>'+T('{0}</b>가 이 대화를 읽고 새로 이어 답합니다(교차 대화)', NAME[state.agent])));
+  const note=state.agent==='both'?T(' · {0} 모두 이 대화에 이어서 답합니다', esc(multiNames())):(hasMine?(state.agent==='claude'&&!c.webchat&&!(state.convs.find(x=>x.root===c.root)||{}).webchat?T(' · 앱에서 연 세션이라 갈라서(fork) 이어갑니다'):''):(' · <b>'+T('{0}</b>가 이 대화를 읽고 새로 이어 답합니다(교차 대화)', esc(agentName(state.agent)))));
   $('#banner').style.display='flex';$('#banner').innerHTML='<span><span class="bn">'+tags(c)+' '+esc(c.name||c.title)+'</span><span class="bs">⌂ '+T('{0} · 세션 {1}개{2}{3}</span></span><button class="sm" id="renameSel">이름 바꾸기</button><button class="sm" id="unsel" title="선택을 풀고 모든 대화의 기록을 봅니다">✕<span class="lbl"> 전체 보기</span></button>', esc(c.project||'?'), c.members.length, (c.title&&c.title!==c.name?' · '+esc(String(c.title).slice(0,60)):''), note);
   $('#banner').insertAdjacentHTML('beforeend','<a class="sm" href="/versions#c='+T('{0}">작업 기록</a><button class="sm" id="pinSel">{1}', encodeURIComponent(c.root), (c.pinned?T('고정 해제'):T('고정')))+'</button><button class="sm" id="hideSel">'+(c.hidden?T('숨김 해제'):T('숨기기'))+'</button><a class="sm" href="/api/export?session='+T('{0}">내보내기 (.md)</a>{1}', encodeURIComponent(c.root), (c.latest&&c.latest.claude?'<button class="sm" data-open="terminal" data-agent="claude" data-sid="'+T('{0}" title="Windows Terminal에서 claude --resume 로 엽니다">Claude 터미널로</button>', esc(c.latest.claude)):''))
     +(c.latest&&c.latest.codex?'<button class="sm" data-open="terminal" data-agent="codex" data-sid="'+T('{0}" title="Windows Terminal에서 codex resume 으로 엽니다">Codex 터미널로</button>', esc(c.latest.codex)):'')
@@ -719,13 +797,13 @@ function openRelay(o){
     $('#relayList').innerHTML=list.map(c=>'<div class="conv'+(state.relay.to===c.root?' sel':'')+'" data-to="'+esc(c.root)+'"><div class="t">'+tags(c)+' '+esc(c.name||c.title||'')+'</div><div class="m"><span>⌂ '+esc(c.project||'?')+'</span><span>'+kshort(c.last_ts)+'</span>'+(c.role&&c.role.name?'<span>'+T('역할: {0}', esc(c.role.name))+'</span>':'')+'</div></div>').join('')||T('<div class="hint">보낼 수 있는 대화가 없습니다</div>');
     $('#relayList').querySelectorAll('[data-to]').forEach(d=>d.onclick=()=>{state.relay.to=d.dataset.to;render()});$('#relaySend').disabled=!state.relay.to};
   const from=state.convs.find(c=>c.root===state.relay.fromRoot);
-  box.innerHTML=T('<div class="ph"><b>다른 대화로 전달{0}</b><button class="sm" id="relayClose">닫기</button></div><div class="hint">받는 대화의 모델이 그 대화 맥락 안에서 이 내용을 새 턴으로 받습니다(한도 1턴). 기록에는 「다른 대화에서 전달됨」으로 남습니다.{1}', (from?T(' · 보내는 쪽: {0}', esc(from.name||'')):''), (state.relay.quoteTurns?T(' 보내는 대화의 최근 {0}턴이 함께 전달됩니다.', state.relay.quoteTurns):''))+'</div>'
+  box.innerHTML=T('<div class="ph"><b>다른 대화로 전달{0}</b><button class="sm" id="relayClose">닫기</button></div><div class="hint">받는 대화의 모델이 그 대화 맥락 안에서 이 내용을 새 턴으로 받습니다(한도 1턴). 기록에는 「다른 대화에서 전달됨」으로 남습니다.{1}', (from?T(' · 보내는 쪽: {0}', esc(from.name||'')):''), (state.relay.quoteTurns?T(' 보내는 대화의 최근 {0}턴이 함께 전달됩니다.', esc(state.relay.quoteTurns)):''))+'</div>'
     +T('{0}<h3>받는 대화 고르기</h3><input type="search" id="relaySearch" placeholder="대화 찾기 (이름·폴더·역할)" style="width:100%;margin-bottom:6px"><div id="relayList" style="max-height:220px;overflow:auto;border:1px solid var(--line);padding:4px"></div><h3>지시</h3><textarea id="relayText" style="width:100%;min-height:60px" placeholder="예: 이 내용을 검토하고 네 쪽 계획에 반영해">{1}', (state.relay.quote?T('<h3>전달할 내용</h3><pre style="font-size:12px;max-height:120px;overflow:auto;white-space:pre-wrap">{0}', esc(state.relay.quote.slice(0,1500)))+(state.relay.quote.length>1500?' …':'')+'</pre>':''), esc(state.relay.text||((state.relay.quote||state.relay.quoteTurns)?T('위 내용을 참고해서 이 대화의 맥락에 맞게 이어서 진행해줘.'):'')))+'</textarea>'
     +T('<div class="row act"><label class="f">받는 모델 <select id="relayAgent"><option value="">그 대화의 최근 모델</option><option value="claude">Claude</option><option value="codex">Codex</option><option value="antigravity">Antigravity</option></select></label><label class="f">권한 <select id="relayMode">{0}</select></label><button class="go" id="relaySend" disabled>보내기</button></div><div id="relayNote" class="hint"></div>', MODES.map(m=>'<option value="'+m+'"'+($('#mode').value===m?' selected':'')+'>'+MODE_NAME[m]+'</option>').join(''));
   $('#relayClose').onclick=()=>{box.style.display='none'};$('#relaySearch').oninput=render;render();
   $('#relaySend').onclick=async()=>{$('#relaySend').disabled=true;const body={toRoot:state.relay.to,fromRoot:state.relay.fromRoot,text:$('#relayText').value.trim(),quote:state.relay.quote,quoteTurns:state.relay.quoteTurns,agent:$('#relayAgent').value,mode:$('#relayMode').value};
     try{const r=await fetch('/api/relay',{method:'POST',headers:{'Content-Type':'application/json','X-Agent-Chat':'1'},body:JSON.stringify(body)});const j=await r.json();if(j.error){alert(j.error);$('#relaySend').disabled=false;return}
-      $('#relayNote').innerHTML=T('보냈습니다 → <b>{0}', esc(j.toName||''))+'</b> ('+T('{0}) <button class="sm" id="relayGo">그 대화 보기</button>', NAME[j.agent]);$('#relayGo').onclick=()=>{const c=state.convs.find(x=>x.root===j.toRoot);if(c)selectConv(c);box.style.display='none'}}catch(e){alert(T('보내기 실패'));$('#relaySend').disabled=false}};
+      $('#relayNote').innerHTML=T('보냈습니다 → <b>{0}', esc(j.toName||''))+'</b> ('+T('{0}) <button class="sm" id="relayGo">그 대화 보기</button>', esc(agentName(j.agent)));$('#relayGo').onclick=()=>{const c=state.convs.find(x=>x.root===j.toRoot);if(c)selectConv(c);box.style.display='none'}}catch(e){alert(T('보내기 실패'));$('#relaySend').disabled=false}};
 }
 $('#relayBtn').onclick=()=>openRelay({text:$('#text').value.trim(),fromRoot:state.sel?state.sel.root:null});
 // ---- fork: start a new independent conversation from this one (whole, or up to a given turn) ----
@@ -897,16 +975,7 @@ async function selectConv(c,options){
   render();settleDone();
 }
 // ---- composer / jobs ----
-function showCoordinator(central){
-  if(!central)return;
-  const link=$('#nasLink');
-  link.textContent=central.standby?T('NAS 열람 전용 · 연결 상태'):T('NAS 중앙 서버 · 작업 설정');
-  $('#text').readOnly=!!central.standby;
-  $('#text').placeholder=central.standby?T('이전 확인 중인 서버입니다. 원래 서버에서 작업하세요.'):
-    T('{0}에게 보낼 내용. Enter = 보내기, Shift+Enter = 줄바꿈',state.agent==='both'?multiNames():NAME[state.agent]||'Claude Code');
-  if(central.standby)$('#go').disabled=true;
-}
-async function loadMeta(){try{const r=await fetch('/api/meta');state.meta=await r.json();showCoordinator(state.meta.central);checkInstalledUpdate();$('#leadBtn').style.display=state.meta.leadMode?'':'none';if(!state.meta.leadMode)leadMode.clear();((state.meta.models&&state.meta.models.claude)||[]).forEach(y=>{if(!y.slug)y.name=T(y.name)});const dl=$('#folders');dl.innerHTML=state.meta.folders.map(f=>'<option value="'+esc(f)+'">').join('');if(!$('#folder').value)$('#folder').value=state.meta.defaultCwd;$('#autoName').checked=!!(state.meta.settings&&state.meta.settings.autoName);$('#parallel').value=String((state.meta.settings&&state.meta.settings.parallel)||3);$('#ctxReset').value=String((state.meta.settings&&state.meta.settings.contextResetTokens!=null)?state.meta.settings.contextResetTokens:200000);turnLimitFill();$('#missedRuns').value=(state.meta.settings&&state.meta.settings.missedRuns)||'skip';alFill();fillModels();updateSess();refreshInstrBadge();accessUi();if($('#settingsPanel')&&$('#settingsPanel').style.display!=='none')fillSettings();if(!state.dfApplied){state.dfApplied=true;const d=dfAll();if(d.mode)$('#mode').value=d.mode;if(d.agent&&d.agent!==state.agent&&!state.sel&&!(d.agent==='antigravity'&&state.meta.agy===false))setAgent(d.agent)}keptApply()}catch(e){}}
+async function loadMeta(){try{const r=await fetch('/api/meta');state.meta=await r.json();checkInstalledUpdate();$('#leadBtn').style.display=state.meta.leadMode?'':'none';if(!state.meta.leadMode)leadMode.clear();((state.meta.models&&state.meta.models.claude)||[]).forEach(y=>{if(!y.slug)y.name=T(y.name)});const dl=$('#folders');dl.innerHTML=state.meta.folders.map(f=>'<option value="'+esc(f)+'">').join('');if(!$('#folder').value)$('#folder').value=state.meta.defaultCwd;$('#autoName').checked=!!(state.meta.settings&&state.meta.settings.autoName);$('#parallel').value=String((state.meta.settings&&state.meta.settings.parallel)||3);$('#ctxReset').value=String((state.meta.settings&&state.meta.settings.contextResetTokens!=null)?state.meta.settings.contextResetTokens:200000);turnLimitFill();$('#missedRuns').value=(state.meta.settings&&state.meta.settings.missedRuns)||'skip';alFill();fillModels();updateSess();refreshInstrBadge();accessUi();if($('#settingsPanel')&&$('#settingsPanel').style.display!=='none')fillSettings();if(!state.dfApplied){state.dfApplied=true;const d=dfAll();if(d.mode)$('#mode').value=d.mode;if(d.agent&&d.agent!==state.agent&&!state.sel&&!(d.agent==='antigravity'&&state.meta.agy===false))setAgent(d.agent)}keptApply()}catch(e){}}
 // ---- access from other devices: password, login count and rotation (this PC only); remote users get a logout button ----
 function accessUi(){const m=state.meta;if(!m)return;$('#accessBtn').style.display=((m.local&&(m.lan||m.proxy||m.tunnel))||m.authMode==='hash')?'':'none';$('#logoutBtn').style.display=m.local?'none':''}
 // The access panel can be rebuilt while a live update is in flight.
@@ -960,7 +1029,7 @@ async function applyLive() {
 }
 function openAccess(){const m=state.meta||{};const box=$('#accessPanel');box.style.display='block';
   if(m.authMode==='hash'){
-    box.innerHTML=T('<div class="ph"><b>접속 보안 · 비밀번호 / 복구 코드</b><button class="sm" id="accessClose">닫기</button></div><div class="hint" style="margin:6px 0">인증 방식: <b>scrypt 단방향 해시</b> (비밀번호 원문·복구 코드 원문은 서버 어디에도 저장되지 않습니다). 로그인된 기기: <b>{0}대</b> · 비상 복구 코드: <b>{1}', (m.logins||0), (m.hasRecovery?T('등록됨'):T('미발급')))+'</b></div>'
+    box.innerHTML=T('<div class="ph"><b>접속 보안 · 비밀번호 / 복구 코드</b><button class="sm" id="accessClose">닫기</button></div><div class="hint" style="margin:6px 0">인증 방식: <b>scrypt 단방향 해시</b> (비밀번호 원문·복구 코드 원문은 서버 어디에도 저장되지 않습니다). 로그인된 기기: <b>{0}대</b> · 비상 복구 코드: <b>{1}', esc(m.logins||0), (m.hasRecovery?T('등록됨'):T('미발급')))+'</b></div>'
       +T('<div class="row act" style="margin:6px 0"><button class="sm" id="logoutOthers">다른 기기 모두 로그아웃</button></div>')
       +'<hr style="border:0;border-top:1px solid var(--border);margin:10px 0">'
       +T('<div style="font-weight:700;margin-bottom:4px">비밀번호 변경</div><div class="row" style="gap:6px;flex-wrap:wrap"><input id="pwCur" type="password" placeholder="현재 비밀번호" style="flex:1;min-width:130px"><input id="pwNew1" type="password" placeholder="새 비밀번호 (6자 이상)" style="flex:1;min-width:130px"><input id="pwNew2" type="password" placeholder="새 비밀번호 확인" style="flex:1;min-width:130px"><button class="sm" id="pwSave">변경</button></div>')
@@ -975,7 +1044,7 @@ function openAccess(){const m=state.meta||{};const box=$('#accessPanel');box.sty
     $('#rcIssue').onclick=async()=>{const cur=$('#rcCur').value;if(!cur){alert(T('현재 비밀번호를 먼저 입력하세요.'));return}const r=await fetch('/api/auth/recovery-code',{method:'POST',headers:{'Content-Type':'application/json','X-Agent-Chat':'1'},body:JSON.stringify({currentPassword:cur})}).then(x=>x.json()).catch(()=>({error:T('요청 실패')}));if(r.error){alert(r.error);return}$('#rcCur').value='';$('#rcVal').textContent=r.recoveryCode||'';$('#rcOut').style.display='block';$('#rcCopy').onclick=()=>{copyText(r.recoveryCode||'');$('#rcCopy').textContent=T('복사됨')};await loadMeta()};
     return;
   }
-  box.innerHTML=T('<div class="ph"><b>다른 기기 접속</b><button class="sm" id="accessClose">닫기</button></div><div style="margin:8px 0">비밀번호: <code id="tok" style="font-size:14px">{0}</code> <button class="sm" id="tokCopy">복사</button></div><div class="hint">이 PC에서 여는 창은 비밀번호 없이 열립니다. 다른 기기는 주소를 열고 이 비밀번호를 한 번 넣으면 30일 동안 로그인이 유지됩니다. 지금 로그인된 기기: {1}대. 비밀번호 파일: {2}', esc(m.token||T('(이 PC의 창에서만 보입니다)')), (m.logins||0), esc(m.tokenFile||''))+'</div>'
+  box.innerHTML=T('<div class="ph"><b>다른 기기 접속</b><button class="sm" id="accessClose">닫기</button></div><div style="margin:8px 0">비밀번호: <code id="tok" style="font-size:14px">{0}</code> <button class="sm" id="tokCopy">복사</button></div><div class="hint">이 PC에서 여는 창은 비밀번호 없이 열립니다. 다른 기기는 주소를 열고 이 비밀번호를 한 번 넣으면 30일 동안 로그인이 유지됩니다. 지금 로그인된 기기: {1}대. 비밀번호 파일: {2}', esc(m.token||T('(이 PC의 창에서만 보입니다)')), esc(m.logins||0), esc(m.tokenFile||''))+'</div>'
     +(m.addresses&&m.addresses.length?T('<div style="margin:6px 0">같은 네트워크 주소: {0}', m.addresses.map(a=>'<code>'+esc(a)+'</code>').join(' '))+'</div>':'')
     +T('{0}<div class="row act"><button class="sm" id="tokRotate">비밀번호 새로 만들기 (모든 기기 로그아웃)</button><button class="sm" id="srvRestart" title="코드를 고친 뒤 새로 읽게 할 때. 자동 실행 루프가 10초 안에 다시 띄웁니다">서버 다시 시작</button></div><div class="hint">비밀번호 파일의 첫 줄을 원하는 문자열로 고쳐 저장해도 됩니다. 서버가 바로 다시 읽고, 다른 기기는 다시 로그인하게 됩니다.</div>', (m.proxy?T('<div class="hint">외부 프록시 모드(--proxy): 프록시·터널을 거쳐 온 요청은 이 PC에서 왔더라도 비밀번호를 요구하고, 10회 틀리면 그 주소를 15분 잠급니다. https로 전달되면 Secure 쿠키를 씁니다.</div>'):''));
   $('#accessClose').onclick=()=>{box.style.display='none'};
@@ -1052,7 +1121,7 @@ function mpLabel(w,a,mEl,eEl){const tx=el=>{const o=el.selectedOptions&&el.selec
 function fillMulti(){const box=$('#multiPick');if(!box)return;const list=multiList();
   if(box.contains($('#ultraBtn')))$('#effortWrap').after($('#ultraBtn')); // keep the 울트라코드 button out of what is rebuilt
   box.title=T('{0}에게 함께 보냅니다. 모델 이름을 눌러 받을 모델을 넣고 뺍니다(둘 이상). 모델별 단추를 눌러 모델·강도를 고릅니다.', multiNames());
-  box.innerHTML=list.map(a=>'<span class="menuwrap up left fx mpw" data-a="'+a+'"><button class="tb mpb" type="button" data-menu><i class="mk '+a+'" aria-hidden="true"></i><span class="mn"></span><span class="me"></span><span class="car">▾</span></button><div class="menu mpm"><div class="mh">'+esc(NAME[a])+'</div><label class="mi col">'+T('모델')+'<select data-k="m"></select></label><label class="mi col">'+T('강도')+'<select data-k="e"></select></label></div></span>').join('');
+  box.innerHTML=list.map(a=>'<span class="menuwrap up left fx mpw" data-a="'+esc(a)+'"><button class="tb mpb" type="button" data-menu><i class="mk '+esc(a)+'" aria-hidden="true"></i><span class="mn"></span><span class="me"></span><span class="car">▾</span></button><div class="menu mpm"><div class="mh">'+esc(NAME[a])+'</div><label class="mi col">'+T('모델')+'<select data-k="m"></select></label><label class="mi col">'+T('강도')+'<select data-k="e"></select></label></div></span>').join('');
   for(const a of list){const w=box.querySelector('.mpw[data-a="'+a+'"]'),mEl=w.querySelector('select[data-k="m"]'),eEl=w.querySelector('select[data-k="e"]');fillPair(a,mEl,eEl);mpLabel(w,a,mEl,eEl);
     mEl.onchange=()=>{pairChange(a,mEl,eEl,true);mpLabel(w,a,mEl,eEl);crowSync()};eEl.onchange=()=>{pairChange(a,mEl,eEl,false);mpLabel(w,a,mEl,eEl);crowSync()}}}
 /* 울트라코드 stays beside Claude's effort: after the effort picker, or under 여러 모델 right after Claude's button */
@@ -1098,7 +1167,7 @@ function updateSess(){
   if(!routeViewReady()){$('#sess').textContent=T('대화 확인 후 전송할 수 있습니다');return}
   if(!state.sel&&!state.fresh){$('#sess').textContent=T('대화 목록에서 보낼 대화를 선택하거나 「＋ 새 대화」를 눌러 주세요');return}
   if(state.agent==='both'){const sc=state.sel||state.fresh||!$('#resume').checked?null:sharedConv(),nm=sc?String(sc.name||sc.title||shortId(sc.root)):'';$('#sess').innerHTML=state.sel?T('선택한 대화에 <b>{0}</b> 모두 이어서 답함', esc(multiNames())):sc?T('이 폴더의 마지막 공동 대화 <b title="{0}', esc(nm))+'">'+T('{0}</b>에 이어서', esc(nm.length>18?nm.slice(0,18)+'…':nm)):T('새 공동 대화로 시작 · 답이 한 대화에 모입니다');return}
-  if(state.sel){const mine=state.sel.latest&&state.sel.latest[state.agent];$('#sess').innerHTML=mine?(T('선택한 대화의 {0} 세션 <b>{1}</b>에 이어서', NAME[state.agent], esc(shortId(mine)))):(T('{0}가 이 대화를 읽고 <b>새로 이어 답함</b>', NAME[state.agent]));return}
+  if(state.sel){const mine=state.sel.latest&&state.sel.latest[state.agent];$('#sess').innerHTML=mine?(T('선택한 대화의 {0} 세션 <b>{1}</b>에 이어서', esc(agentName(state.agent)), esc(shortId(mine)))):(T('{0}가 이 대화를 읽고 <b>새로 이어 답함</b>', esc(agentName(state.agent))));return}
   $('#sess').textContent=T('이 폴더에서 새 대화로 시작합니다')}
 // "여러 모델": the same message goes to every model picked. While it is on, the model buttons put a model in or take it out (two at least).
 // With no conversation selected a batch goes on with the conversation that holds this folder's last session of every model picked; the server applies the same rule (sharedConversationOf).
@@ -1128,29 +1197,7 @@ function ultraOn(){return $('#ultraBtn').getAttribute('aria-pressed')==='true'}
 function ultraSet(on){const b=$('#ultraBtn');b.setAttribute('aria-pressed',on?'true':'false');b.classList.toggle('on',!!on)}
 ultraSet(lsGet('agentchat.ultracode')==='1');$('#ultraBtn').addEventListener('click',()=>{ultraSet(!ultraOn());lsSet('agentchat.ultracode',ultraOn()?'1':'0')});
 $('#agClaude').onclick=()=>pickAgent('claude');$('#agCodex').onclick=()=>pickAgent('codex');$('#agAgy').onclick=()=>pickAgent('antigravity');$('#agBoth').onclick=()=>setAgent(state.agent==='both'?multiList()[0]:'both');
-// Keep a retry identity only until every target acknowledges this send. Store
-// a digest and a random number in this tab, never a second copy of the prompt.
-const requestNumber=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
-let pendingRequest=null;
-async function identifySend(bodies,interrupt){
-  const raw=JSON.stringify([bodies,!!interrupt]),key='acc.pendingSend.v1';
-  let digest='';
-  if(crypto.subtle){
-    const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw));
-    digest=Array.from(new Uint8Array(hash)).join('.');
-  }
-  if(!pendingRequest&&digest)try{pendingRequest=JSON.parse(sessionStorage.getItem(key)||'null')}catch{}
-  const same=pendingRequest&&(digest?digest===pendingRequest.digest:pendingRequest.raw===raw);
-  const id=same?pendingRequest.id:requestNumber();
-  pendingRequest={id,digest,raw:digest?'':raw};
-  if(digest)try{sessionStorage.setItem(key,JSON.stringify({id,digest}))}catch{}
-  for(const body of bodies)body.requestId=id+'_'+body.agent;
-  return {group:bodies.length>1?'g'+id:'',finish(){
-    pendingRequest=null;try{sessionStorage.removeItem(key)}catch{}
-  }};
-}
 async function postSend(body){
-  body.requestId ||= requestNumber();
   async function post(url,data){
     const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-Agent-Chat':'1'},body:JSON.stringify(data)});
     if(r.status===401){location.href='/login';return{error:T('로그인이 필요합니다')}}
@@ -1207,8 +1254,6 @@ function waitingForView(){
 // A new conversation waiting for capacity has no earlier turn to interrupt.
 function queuedForView(){return waitingForView().filter(job=>job.reason==='lane')}
 function waitMessage(reason){
-  if(reason==='project')return T('같은 PC 작업 폴더에서 이전 작업이 끝나기를 기다리고 있습니다.');
-  if(reason==='worker')return T('실행 가능한 PC가 연결되면 NAS에서 자동으로 시작합니다.');
   if(reason==='limit')return T('동시 실행 한도에 도달했습니다. 자리가 나면 자동으로 시작합니다.');
   if(reason==='update')return T('Claude CLI 업데이트가 끝나면 자동으로 시작합니다.');
   return T('대기열에 넣었습니다.');
@@ -1216,10 +1261,6 @@ function waitMessage(reason){
 function updateGoBtn(){
   const b=$('#go');if(!b)return;
   b.disabled=!!state.sending||!composerRouteReady();
-  if(state.meta?.central?.standby){
-    b.disabled=true;b.classList.remove('preempt');b.textContent=T('열람 전용');
-    b.title=$('#text').placeholder=T('이전 확인 중인 서버입니다. 원래 서버에서 작업하세요.');return;
-  }
   const target=$('#sendTarget');if(target){const warn=!composerRouteReady();target.style.color=warn?'var(--warn)':'';target.textContent=!routeViewReady()?T('전송 대상 확인 중'):(state.kept&&state.kept.sel&&!state.convsReady)?T('이전 선택 대화 복원 중…'):state.sel?(T('보낼 대화: {0}', (state.sel.name||state.sel.title||state.sel.root))+($('#resume').checked?'':T(' · 새 세션'))):state.fresh?T('보낼 대화: 새 대화'):T('⚠ 대화 미선택 (전체 보기) — 왼쪽 목록에서 보낼 대화를 선택하거나 「＋ 새 대화」를 눌러 주세요')}
   if(draftUploads().length){b.disabled=true;b.classList.remove('preempt');b.textContent=T('업로드 중');b.title=T('첨부 파일이 모두 올라가면 보낼 수 있습니다');return}
   const hasText=!!$('#text').value.trim();
@@ -1256,16 +1297,16 @@ async function preemptJobs(ids){
 }
 async function send(forceInterrupt){
   if(!composerRouteReady()){toast(routeViewReady()?T('왼쪽 목록에서 보낼 대화를 선택하거나 「＋ 새 대화」를 눌러 주세요.'):T('전송 대상 대화를 먼저 선택해 주세요.'),'err');return}
-  if($('#go').disabled||state.meta?.central?.standby)return;
+  if($('#go').disabled)return;
   const text=$('#text').value.trim();
   if(!text){const q=queuedForView();if(q.length)await preemptJobs(q.map(x=>x.jobId));return}
   state.sending=true;$('#go').disabled=true;
   try{
     const targets=state.agent==='both'?multiList():[state.agent];
     // one message to several models is one conversation: the batch token lets the server tie their sessions together
+    const group=targets.length>1?'b'+Date.now().toString(36)+Math.random().toString(36).slice(2,8):'';
     const view=composerView(),freshJobs=state.fresh&&!state.sel?state.freshJobs:null;
     const draftOwner=draftUploadTarget(),attachments=state.attachments.slice(),bodies=targets.map(a=>agentBody(a,text));
-    const receipt=await identifySend(bodies,forceInterrupt),group=receipt.group;
     const stillHere=()=>composerView()===view||!!(freshJobs&&state.sel&&Array.from(freshJobs).some(id=>state.jobs[id]&&jobInConversation(state.jobs[id],state.sel)));
     const queuedNew=[];let preemptErr='';let preemptedAny=false;
     for(const body of bodies){
@@ -1286,7 +1327,6 @@ async function send(forceInterrupt){
         else queuedNew.push(j.jobId);
       }
     }
-    receipt.finish();
     histPush(text);
     const sentPaths=new Set(attachments.map(a=>a.path));
     if(stillHere()){
@@ -1584,15 +1624,15 @@ function attachSteps(div,e){if(!e.session_id)return;div._stepEntry=e;const norm=
     }})}
 function liveCard(j){
   let div=document.getElementById('live-'+j.jobId);
-  if(!div){div=document.createElement('div');div.id='live-'+j.jobId;div.className='card live '+j.agent;
-    div.innerHTML='<div class="meta"><span class="who '+j.agent+'">'+T('{0} · 진행 중</span><span>{1}', NAME[j.agent], kst(j.startedAt||new Date().toISOString()))+'</span><span>⌂ '+esc((j.cwd||'').split(/[\\/]/).pop())+'</span>'+(j.model||j.effort?'<span>'+esc((j.model||T('기본 모델'))+(j.effort?' · '+j.effort:''))+'</span>':'')+(j.instr?T('<span title="고정 지시문이 요청 앞에 붙었습니다">지시문</span>'):'')+(j.review?T('<span title="상대 모델의 답을 자동으로 검토하는 턴">자동 검토</span>'):'')+(j.ultracode?T('<span title="다중 에이전트 워크플로 허용(ultracode)">울트라코드</span>'):'')+(j.forkFrom?T('<span title="원본 대화에서 갈라낸 새 대화의 첫 턴">포크</span>'):'')+(j.relayFrom?T('<span title="다른 대화에서 전달된 요청">{0}', (j.relayBy==='agent'?T('다른 대화의 모델이 보냄'):T('전달됨')))+'</span>':'')+(j.team?T('<span title="팀 작업의 한 단계">팀</span>'):'')+(j.delegateFrom?T('<span title="같은 대화의 다른 모델이 맡긴 하위 작업">{0}가 위임</span>', esc(NAME[j.delegateFrom]||j.delegateFrom)):'')+(j.role?T('<span title="이 대화의 역할">역할: {0}', esc(j.role))+'</span>':'')+'<span class="js">'+(j.cross?T('상대의 대화를 읽고 이어 답하는 중'):'')+'</span><button class="sm" data-stopjob="'+T('{0}" title="이 작업만 중단">중단</button></div><div class="body"></div><div class="tools"></div>', esc(j.jobId));
+  if(!div){div=document.createElement('div');div.id='live-'+j.jobId;div.className='card live '+agentClass(j.agent);
+    div.innerHTML='<div class="meta"><span class="who '+esc(agentClass(j.agent))+'">'+T('{0} · 진행 중</span><span>{1}', esc(agentName(j.agent)), kst(j.startedAt||new Date().toISOString()))+'</span><span>⌂ '+esc((j.cwd||'').split(/[\\/]/).pop())+'</span>'+(j.model||j.effort?'<span>'+esc((j.model||T('기본 모델'))+(j.effort?' · '+j.effort:''))+'</span>':'')+(j.instr?T('<span title="고정 지시문이 요청 앞에 붙었습니다">지시문</span>'):'')+(j.review?T('<span title="상대 모델의 답을 자동으로 검토하는 턴">자동 검토</span>'):'')+(j.ultracode?T('<span title="다중 에이전트 워크플로 허용(ultracode)">울트라코드</span>'):'')+(j.forkFrom?T('<span title="원본 대화에서 갈라낸 새 대화의 첫 턴">포크</span>'):'')+(j.relayFrom?T('<span title="다른 대화에서 전달된 요청">{0}', (j.relayBy==='agent'?T('다른 대화의 모델이 보냄'):T('전달됨')))+'</span>':'')+(j.team?T('<span title="팀 작업의 한 단계">팀</span>'):'')+(j.delegateFrom?T('<span title="같은 대화의 다른 모델이 맡긴 하위 작업">{0}가 위임</span>', esc(agentName(j.delegateFrom))):'')+(j.role?T('<span title="이 대화의 역할">역할: {0}', esc(j.role))+'</span>':'')+'<span class="js">'+(j.cross?T('상대의 대화를 읽고 이어 답하는 중'):'')+'</span><button class="sm" data-stopjob="'+T('{0}" title="이 작업만 중단">중단</button></div><div class="body"></div><div class="tools"></div>', esc(j.jobId));
     div.querySelector('button[data-stopjob]').onclick=ev=>{ev.target.disabled=true;fetch('/api/stop',{method:'POST',headers:{'Content-Type':'application/json','X-Agent-Chat':'1'},body:JSON.stringify({jobId:j.jobId})})};
     renderCommandJob(div,j);
     // a batch sent to several models shows the request once, above the models' cards
     const mate=j.group?[...document.querySelectorAll('#live .card.user')].find(x=>x.dataset.group===j.group):null;
     if(mate){mate.dataset.jobs=(mate.dataset.jobs||'')+' '+j.jobId;whoLabel(mate,j.agent)}
-    else{const u=document.createElement('div');u.className='card user '+j.agent;u.innerHTML='<div class="meta"><span class="who '+T('{0}">사용자 → {1}', j.agent, NAME[j.agent])+'</span><span>'+T('{0}</span><span>보냄</span></div><div class="body">{1}', kst(j.startedAt||new Date().toISOString()), md(userText(j.text)))+'</div>';
-      if(j.worker)u.querySelector('.who').textContent=T('지휘 모델 → {0} #{1}',NAME[j.agent],j.worker.number);
+    else{const u=document.createElement('div');u.className='card user '+agentClass(j.agent);u.innerHTML='<div class="meta"><span class="who '+T('{0}">사용자 → {1}', esc(agentClass(j.agent)), esc(agentName(j.agent)))+'</span><span>'+T('{0}</span><span>보냄</span></div><div class="body">{1}', kst(j.startedAt||new Date().toISOString()), md(userText(j.text)))+'</div>';
+      if(j.worker)u.querySelector('.who').textContent=T('지휘 모델 → {0} #{1}',agentName(j.agent),j.worker.number);
       u.id='liveu-'+j.jobId;u.dataset.jobs=j.jobId;u.dataset.uagents=j.agent;u.dataset.tkey=sendKey(j.text);u.dataset.uts=String(new Date(j.startedAt||Date.now()).getTime());if(j.group)u.dataset.group=j.group;$('#live').appendChild(u)}
     $('#live').appendChild(div);if(state.atBottom&&liveJobVisible(j))scrollBottom()}
   return div;
@@ -1608,11 +1648,11 @@ function onEvent(type,d){
   if(type==='job.start'||type==='job.queued'||type==='job.session'||type==='job.done')setTimeout(()=>{if(type!=='job.done')renderConvs();else settleDone();liveFilter();updateGoBtn()},0); // the list marks what is running; the cards of other conversations stay out of this one
   if(type==='job.session'||type==='job.done')forkSessionSeen(j,d.sessionId);
   if((type==='job.session'||type==='job.done')&&state.fresh&&!state.sel&&state.freshJobs&&state.freshJobs.has(d.jobId)&&d.sessionId)openFresh(d.sessionId);
-  if(type==='job.start'){j.preempting=false;const c=liveCard(j);c.querySelector('.who').textContent=T('{0} · 진행 중', NAME[j.agent]);const pb=c.querySelector('button[data-preempt],button[data-parallel]');if(pb)pb.remove();c.querySelector('.js').textContent=d.fork?T('갈라서 이어가는 중'):d.cross?T('상대의 대화를 읽고 이어 답하는 중'):'';if(d.replay || d.steps || d.textSoFar)restoreLiveSnapshot(j,c,d);$('#stop').style.display='inline-block'}
+  if(type==='job.start'){j.preempting=false;const c=liveCard(j);c.querySelector('.who').textContent=T('{0} · 진행 중', agentName(j.agent));const pb=c.querySelector('button[data-preempt],button[data-parallel]');if(pb)pb.remove();c.querySelector('.js').textContent=d.fork?T('갈라서 이어가는 중'):d.cross?T('상대의 대화를 읽고 이어 답하는 중'):'';if(d.replay || d.steps || d.textSoFar)restoreLiveSnapshot(j,c,d);$('#stop').style.display='inline-block'}
   if(type==='job.queued'){
     if(d.reason!=='lane')j.preempting=false;
     const c=liveCard(j);
-    c.querySelector('.who').textContent=T('{0} · 대기 중', NAME[j.agent]);
+    c.querySelector('.who').textContent=T('{0} · 대기 중', agentName(j.agent));
     const detail=d.reason==='lane'?T(' · 같은 모델의 대화 또는 세션이 끝나면 시작'):' · '+waitMessage(d.reason);
     c.querySelector('.js').textContent=T('대기 {0}번째{1}', d.position, detail);
     c.querySelector('button[data-preempt],button[data-parallel]')?.remove();
@@ -1658,7 +1698,7 @@ function onEvent(type,d){
       if (tool && pending.length > 30) pending.splice(0, pending.length - 30);
     }
   }
-  if(type==='job.done'){const c=liveCard(j);const endCls=endClass(d);c.querySelector('.who').textContent=NAME[j.agent]+(d.ok?T(' · 완료'):'');if(!d.ok)endMark(c,endCls);
+  if(type==='job.done'){const c=liveCard(j);const endCls=endClass(d);c.querySelector('.who').textContent=agentName(j.agent)+(d.ok?T(' · 완료'):'');if(!d.ok)endMark(c,endCls);
     const sb0=c.querySelector('.steps');if(sb0 && !liveJobVisible(j)){j.stepsDirty=true}else if(sb0){sb0.classList.remove('open');stepsPaint(sb0,j.steps||[],false,j.startedAt&&d.finishedAt?new Date(d.finishedAt)-new Date(j.startedAt):0)}
     refreshRecordedSteps(j.root || pageRoot(d.sessionId), d.sessionId);if(!d.ok&&state.sel&&state.stepCache&&liveJobVisible(j))delete state.stepCache[state.sel.root];if(!d.ok)state.endedAll=null; /* its record is new: drawEnded reads it */const pb=c.querySelector('button[data-preempt],button[data-parallel]');if(pb)pb.remove();const sb=c.querySelector('button[data-stopjob]');if(sb)sb.remove();if(!d.ok&&d.error){const t=c.querySelector('.tools');const row=document.createElement('div');row.className='endwhy '+endCls;row.textContent=(endCls==='failed'?'⚠ ':'')+endWhy(d);t.appendChild(row)}
     if(d.finalText&&!j.textAcc){j.textAcc=d.finalText;j.bodyDirty=true;if(liveJobVisible(j))paintPendingLive(j,c)}
@@ -1692,10 +1732,10 @@ function endMark(card,cls){card.classList.add('ended',cls);card.classList.remove
 // of that request arriving later folds into it (endedReq).
 function endedReq(e){const a=state.ucards&&state.ucards.get(sendKey(e.summary));if(!a)return null;const t=new Date(e.ts).getTime(),r=pageRoot(e.session_id);for(const x of a){if(x.el.isConnected&&Math.abs(t-x.t)<=120000&&pageRoot(x.sid)===r&&(x.el.dataset.endagents||'').split(' ').includes(e.agent))return x.el}return null}
 function sendSettled(id){for(const u of document.querySelectorAll('#live .card.user')){const ids=(u.dataset.jobs||'').split(' ').filter(Boolean);if(ids.includes(id)&&ids.some(x=>x!==id&&state.jobs[x]&&state.jobs[x].status!=='done'))return false}return true}
-function endedCard(r,ref){const cls=endClass(r);const div=document.createElement('div');div.className='card ended '+cls+' '+(r.agent||'');
+function endedCard(r,ref){const cls=endClass(r);const div=document.createElement('div');div.className='card ended '+cls+' '+agentClass(r.agent);
   div.dataset.endjob=r.jobId;div.dataset.agent=r.agent||'';div.dataset.sid=r.session_id||'';div.dataset.ts=r.ts||'';
   const proj=!state.sel&&ref&&ref.project?'<span class="ctx">⌂ '+esc(ref.project)+'</span>':''; /* the whole view names the project, as on the other cards */
-  div.innerHTML='<div class="meta"><span class="who '+esc(r.agent||'')+'">'+esc(NAME[r.agent]||r.agent||'')+'</span><span>'+kst(r.ts)+'</span>'+proj+'</div><div class="body"></div><div class="tools"></div>';
+  div.innerHTML='<div class="meta"><span class="who '+esc(agentClass(r.agent))+'">'+esc(agentName(r.agent))+'</span><span>'+kst(r.ts)+'</span>'+proj+'</div><div class="body"></div><div class="tools"></div>';
   div.querySelector('.who').after(endTag(cls));
   renderCommandJob(div,r,true);
   if(r.text)div.querySelector('.body').innerHTML=md(r.text);
@@ -1782,8 +1822,8 @@ function limAge(at){const t=Date.parse(at||'');if(!t)return '';const m=Math.max(
 function limState(x,l){/* gone: the reset time has passed, so the figure belongs to a window that is over; old: recorded more than 26 hours ago; a server without per-window times gives the entry's time */const at=x.at||(l&&l.at)||'';const t=Date.parse(at);const gone=!!(x.stale||(x.resetsAt&&Date.parse(x.resetsAt)<=Date.now()));const old=!gone&&!!t&&Date.now()-t>26*3600000;const when=at?kshort(at)+' ('+limAge(at)+')':T('시각 모름');return {at:at,gone:gone,old:old,tip:gone?T('리셋({0}) 전에 기록한 옛 값 {1}% · 기록 {2}', (x.resetsAt?kshort(x.resetsAt):''), Math.round(x.pct||0), when):old?T('오래된 값 · 기록 {0}', when):T('기록 {0}', when)}}
 function limitBlock(agent,l){
   const none={claude:T('이 창에서 Claude 턴이 한 번 돌거나 claude /usage(모델 호출 없음)로 확인하면 채워집니다.'),antigravity:T('Antigravity 턴이 한 번 돌거나 서버를 다시 띄우면 agy의 /usage 값으로 채워집니다.'),codex:T('Codex가 한 턴 돌고 나면 세션 파일에서 읽어 옵니다.')};
-  if(!l||!l.windows||!Object.keys(l.windows).length)return '<div class="item"><b class="who '+agent+'">'+T('{0}</b><div class="hint">아직 보고된 한도 정보가 없습니다. {1}', NAME[agent], none[agent])+'</div></div>';
-  let h='<div class="item"><div class="it"><b class="who '+agent+'">'+T('{0}</b><span class="is">갱신 {1}', NAME[agent], kshort(l.at))+(l.plan?T(' · 요금제 {0}', esc(l.plan)):'')+(l.credits?T(' · 크레딧 잔액 {0}', esc(Number(l.credits).toFixed(0))):'')+(l.overage?T(' · 초과 사용 중'):'')+(l.refresh&&l.refresh.ok===false?T(' · 마지막 확인 실패({0}', esc(l.refresh.error||''))+')':'')+'</span></div>';
+  if(!l||!l.windows||!Object.keys(l.windows).length)return '<div class="item"><b class="who '+esc(agentClass(agent))+'">'+T('{0}</b><div class="hint">아직 보고된 한도 정보가 없습니다. {1}', esc(agentName(agent)), none[agent])+'</div></div>';
+  let h='<div class="item"><div class="it"><b class="who '+esc(agentClass(agent))+'">'+T('{0}</b><span class="is">갱신 {1}', esc(agentName(agent)), kshort(l.at))+(l.plan?T(' · 요금제 {0}', esc(l.plan)):'')+(l.credits?T(' · 크레딧 잔액 {0}', esc(Number(l.credits).toFixed(0))):'')+(l.overage?T(' · 초과 사용 중'):'')+(l.refresh&&l.refresh.ok===false?T(' · 마지막 확인 실패({0}', esc(l.refresh.error||''))+')':'')+'</span></div>';
   // the 5-hour and weekly rows always come first, in that order; a window the plan does not have is shown as absent
   const w=l.windows||{};const rows=[['five_hour',w.five_hour||{pct:0,missing:true}],['seven_day',w.seven_day||{pct:0,missing:true}]];for(const [k,x] of Object.entries(w))if(k!=='five_hour'&&k!=='seven_day')rows.push([k,x]);
   for(const [k,x] of rows){const p=Math.round(x.pct||0);const s=x.missing?{}:limState(x,l);const val=x.missing?T('이 요금제에는 없음'):s.gone?T('<b>—</b> 리셋이 지난 옛 값({0}%) · 기록 {1}', p, limAge(s.at)):'<b style="color:'+pctColor(p)+'">'+T('{0}%</b> 사용{1}', p, (x.resetsAt?T(' · 리셋 {0}', kshort(x.resetsAt)):''))+(s.old?T(' · 기록 {0}', limAge(s.at)):'');h+='<div class="lrow"'+(s.tip?' title="'+esc(s.tip)+'"':'')+(s.old?' style="opacity:.55"':'')+'><span>'+esc(winName(k))+'</span><span class="lv">'+val+'</span><span class="meter"><i style="width:'+(x.missing||s.gone?0:Math.min(100,p))+'%;background:'+pctColor(p)+'"></i></span></div>'}
@@ -1874,23 +1914,23 @@ async function loadUsage(){
     state.usage = u;
     const tot=u.totals;const Z={turns:0,agents:0,input:0,cached:0,cache_write:0,output:0,ms:0,cost:0,priced:0};
     /* sub rows: what Claude turns used outside their main loop and the threads Codex started itself; their count is agents, not turns */
-    const row=(label,k,sub,tip)=>{const a=tot.today[k]||Z,b=tot.week[k]||Z,c=tot.all[k]||Z,n=x=>sub?(x.agents||0):x.turns;return '<tr'+(sub?' class="usub" title="'+esc(tip)+'"':'')+'><th>'+label+'</th><td>'+n(a)+'</td><td>'+fmtTok(usageInputTokens(a,k))+'</td><td>'+fmtTok(a.output)+'</td><td>'+n(b)+'</td><td>'+fmtTok(usageInputTokens(b,k))+'</td><td>'+fmtTok(b.output)+'</td><td>'+n(c)+'</td><td>'+fmtTok(c.output)+'</td></tr>'};
+    const row=(label,k,sub,tip)=>{const a=tot.today[k]||Z,b=tot.week[k]||Z,c=tot.all[k]||Z,n=x=>esc(sub?(x.agents||0):x.turns);return '<tr'+(sub?' class="usub" title="'+esc(tip)+'"':'')+'><th>'+label+'</th><td>'+n(a)+'</td><td>'+fmtTok(usageInputTokens(a,k))+'</td><td>'+fmtTok(a.output)+'</td><td>'+n(b)+'</td><td>'+fmtTok(usageInputTokens(b,k))+'</td><td>'+fmtTok(b.output)+'</td><td>'+n(c)+'</td><td>'+fmtTok(c.output)+'</td></tr>'};
     const SUB_TIP=T('Claude 턴이 본 대화 밖에서 쓴 토큰입니다: 하위 에이전트, 그리고 있으면 자동 모드 검토나 컨텍스트 압축. 턴 칸은 하위 에이전트 수입니다.'),CSUB_TIP=T('Codex가 이 창의 턴에서 스스로 띄운 스레드가 쓴 토큰입니다. 턴 칸은 스레드 수입니다.');
     const sumB=(...xs)=>xs.reduce((s,x)=>{x=x||Z;for(const f of ['turns','agents','input','cached','cache_write','output','cost','priced'])s[f]+=x[f]||0;return s},{...Z});
     const subTok=(r,w)=>{const s=r.sub;if(!s||s.unknown)return '';const v=w==='in'?(s.input||0)+(s.cached||0)+(s.cache_write||0):(s.output||0);return v?'<br><span class="is" title="'+esc(SUB_TIP)+'">+'+fmtTok(v)+'</span>':''};
     const max=Math.max(1,...u.days.map(d=>d.claude.turns+d.codex.turns+(d.antigravity||{turns:0}).turns+d.helper.turns));
-    const bars=u.days.map(d=>{const t=d.claude.turns+d.codex.turns+(d.antigravity||{turns:0}).turns+d.helper.turns;const px=v=>Math.round(80*v/max);return '<div class="bar" title="'+d.day+': Claude '+d.claude.turns+' · Codex '+d.codex.turns+T(' · Antigravity {0} · 보조 {1}', (d.antigravity||{turns:0}).turns, d.helper.turns)+'"><span>'+(t||'')+'</span><i style="height:'+px(d.helper.turns)+'px;background:var(--muted)"></i><i style="height:'+px((d.antigravity||{turns:0}).turns)+'px;background:var(--agy)"></i><i style="height:'+px(d.codex.turns)+'px;background:var(--codex)"></i><i style="height:'+px(d.claude.turns)+'px;background:var(--claude)"></i><span>'+d.day.slice(5).replace('-','/')+'</span></div>'}).join('');
-    const lvs=m=>{const e=Object.entries(m.levels||{}).sort((a,b)=>b[1]-a[1]);return e.length?' <span style="color:var(--muted)">'+e.map(x=>esc(x[0])+' '+x[1]).join(' · ')+'</span>':''}; /* an Antigravity model is one row; the turns per level are counted beside it */
-    const models=u.models.map(m=>'<tr'+(m.sub?' class="usub" title="'+esc(m.agent==='codex'?CSUB_TIP:SUB_TIP)+'"':'')+'><th><span class="tag '+m.agent+'">'+NAME[m.agent]+'</span> '+esc(m.model)+lvs(m)+(m.sub?' <span style="color:var(--muted)">'+(m.agent==='codex'?T('하위 스레드'):T('하위 에이전트 등'))+'</span>':'')+'</th><td>'+(m.sub?(m.agents||0):m.turns)+'</td><td>'+fmtTok(usageInputTokens(m))+'</td><td>'+fmtTok(m.output)+'</td><td>'+fmtMs(m.ms)+'</td><td>'+fmtApiCost(m)+'</td></tr>').join('');
-    const recent=u.recent.map(r=>'<tr><th>'+kshort(r.ts)+' <span class="tag '+r.agent+'">'+NAME[r.agent]+'</span>'+(r.kind&&r.kind!=='chat'?' <span style="color:var(--muted)">'+esc(r.kind)+'</span>':'')+'</th><td>'+esc(r.model||T('기본'))+'</td><td>'+fmtMs(r.ms)+'</td><td>'+fmtTok(usageInputTokens(r))+subTok(r,'in')+'</td><td>'+fmtTok(r.output)+subTok(r,'out')+'</td></tr>').join('');
-    const subDays=u.days.filter(d=>(d.claude_sub&&d.claude_sub.turns)||(d.codex_sub&&d.codex_sub.turns)).reverse().map(d=>{const b=sumB(d.claude_sub,d.codex_sub);return '<tr><th>'+d.day+'</th><td>'+((d.claude_sub||Z).agents||0)+'</td><td>'+((d.codex_sub||Z).agents||0)+'</td><td>'+fmtTok(usageInputTokens(d.claude_sub||Z,'claude')+usageInputTokens(d.codex_sub||Z,'codex'))+'</td><td>'+fmtTok(b.output)+'</td><td>'+fmtApiCost(b)+'</td></tr>'}).join('');
+    const bars=u.days.map(d=>{const t=d.claude.turns+d.codex.turns+(d.antigravity||{turns:0}).turns+d.helper.turns;const px=v=>Math.round(80*v/max);const title=d.day+': Claude '+d.claude.turns+' · Codex '+d.codex.turns+T(' · Antigravity {0} · 보조 {1}', (d.antigravity||{turns:0}).turns, d.helper.turns);return '<div class="bar" title="'+esc(title)+'"><span>'+esc(t||'')+'</span><i style="height:'+px(d.helper.turns)+'px;background:var(--muted)"></i><i style="height:'+px((d.antigravity||{turns:0}).turns)+'px;background:var(--agy)"></i><i style="height:'+px(d.codex.turns)+'px;background:var(--codex)"></i><i style="height:'+px(d.claude.turns)+'px;background:var(--claude)"></i><span>'+esc(d.day.slice(5).replace('-','/'))+'</span></div>'}).join('');
+    const lvs=m=>{const e=Object.entries(m.levels||{}).sort((a,b)=>b[1]-a[1]);return e.length?' <span style="color:var(--muted)">'+e.map(x=>esc(x[0])+' '+esc(x[1])).join(' · ')+'</span>':''}; /* an Antigravity model is one row; the turns per level are counted beside it */
+    const models=u.models.map(m=>'<tr'+(m.sub?' class="usub" title="'+esc(m.agent==='codex'?CSUB_TIP:SUB_TIP)+'"':'')+'><th>'+agentTag(m.agent)+' '+esc(m.model)+lvs(m)+(m.sub?' <span style="color:var(--muted)">'+(m.agent==='codex'?T('하위 스레드'):T('하위 에이전트 등'))+'</span>':'')+'</th><td>'+esc(m.sub?(m.agents||0):m.turns)+'</td><td>'+fmtTok(usageInputTokens(m))+'</td><td>'+fmtTok(m.output)+'</td><td>'+fmtMs(m.ms)+'</td><td>'+fmtApiCost(m)+'</td></tr>').join('');
+    const recent=u.recent.map(r=>'<tr><th>'+kshort(r.ts)+' '+agentTag(r.agent)+(r.kind&&r.kind!=='chat'?' <span style="color:var(--muted)">'+esc(r.kind)+'</span>':'')+'</th><td>'+esc(r.model||T('기본'))+'</td><td>'+fmtMs(r.ms)+'</td><td>'+fmtTok(usageInputTokens(r))+subTok(r,'in')+'</td><td>'+fmtTok(r.output)+subTok(r,'out')+'</td></tr>').join('');
+    const subDays=u.days.filter(d=>(d.claude_sub&&d.claude_sub.turns)||(d.codex_sub&&d.codex_sub.turns)).reverse().map(d=>{const b=sumB(d.claude_sub,d.codex_sub);return '<tr><th>'+esc(d.day)+'</th><td>'+esc((d.claude_sub||Z).agents||0)+'</td><td>'+esc((d.codex_sub||Z).agents||0)+'</td><td>'+fmtTok(usageInputTokens(d.claude_sub||Z,'claude')+usageInputTokens(d.codex_sub||Z,'codex'))+'</td><td>'+fmtTok(b.output)+'</td><td>'+fmtApiCost(b)+'</td></tr>'}).join('');
     const selected = tot.selected;
     const entries = [
       ['Claude','claude'],[T('└ 하위 에이전트 등'),'claude_sub',SUB_TIP],
       ['Codex','codex'],[T('└ 하위 스레드'),'codex_sub',CSUB_TIP],
       ['Antigravity','antigravity'],[T('보조(Haiku)'),'helper']
     ];
-    const exact = n => n.toLocaleString('en-US');
+    const exact = n => esc(n.toLocaleString('en-US'));
     const combine = day => {
       const total = sumB(...entries.map(([,k]) => day[k]));
       total.input = entries.reduce((v,[,k]) => v + usageInputTokens(day[k] || Z,k),0);
@@ -1900,7 +1940,7 @@ async function loadUsage(){
     const selectedRows = entries.map(([label,k,tip]) => {
       const b = selected[k] || Z;
       return '<tr'+(tip?' class="usub" title="'+esc(tip)+'"':'')+'><th>'+label+'</th><td>'+
-        (tip ? b.agents || 0 : b.turns)+'</td><td>'+exact(usageInputTokens(b,k))+'</td><td>'+exact(b.output)+'</td></tr>';
+        esc(tip ? b.agents || 0 : b.turns)+'</td><td>'+exact(usageInputTokens(b,k))+'</td><td>'+exact(b.output)+'</td></tr>';
     }).join('');
     const prices = group => {
       const claude = sumB(group.claude, group.helper, group.claude_sub), codex = sumB(group.codex, group.codex_sub);
@@ -1909,10 +1949,10 @@ async function loadUsage(){
     };
     const daily = u.days.slice().reverse().map(d => {
       const b = combine(d);
-      return '<tr><th>'+d.day+'</th><td>'+exact(b.input)+'</td><td>'+exact(b.output)+'</td><td>'+exact(b.input+b.output)+'</td><td>'+fmtApiCost(b)+'</td></tr>';
+      return '<tr><th>'+esc(d.day)+'</th><td>'+exact(b.input)+'</td><td>'+exact(b.output)+'</td><td>'+exact(b.input+b.output)+'</td><td>'+fmtApiCost(b)+'</td></tr>';
     }).join('');
     const period = (from === to ? from : from+' – '+to)+' · KST';
-    const summary = '<div class="usageSummary"><div id="usagePeriod">'+period+'</div>'+
+    const summary = '<div class="usageSummary"><div id="usagePeriod">'+esc(period)+'</div>'+
       '<div class="usageFigures">'+[[T('총 토큰'),exact(total.input+total.output)],[T('입력'),exact(total.input)],
       [T('출력'),exact(total.output)],[T('API 환산액 · USD'),fmtApiCost(total)]].map(([label,value]) =>
         '<div><span>'+label+'</span><strong>'+value+'</strong></div>').join('')+'</div></div>';
@@ -1960,7 +2000,7 @@ async function loadUsage(){
     if (request === usageRequest) report.removeAttribute('aria-busy');
   }
 }
-function limitsBadge(L){const parts=[];for(const a of ['claude','codex','antigravity']){const l=L&&L[a];if(!l||!l.windows)continue;const w=l.windows;const cell=k=>{const x=w[k];if(!x)return T('<span title="이 요금제에는 {0} 한도가 없습니다">{1} <span style="font-weight:600">없음</span></span>', winName(k), winName(k));const p=Math.round(x.pct||0);const s=limState(x,l);return '<span title="'+esc(s.tip)+'"'+(s.old?' style="opacity:.55"':'')+'>'+winName(k)+' <span style="font-weight:600;color:'+(s.gone?'var(--muted)':pctColor(p))+'">'+(s.gone?'—':p+'%')+'</span></span>'};parts.push('<span class="lim"><b class="who '+a+'">'+NAME[a]+'</b>'+cell('five_hour')+'<span>·</span>'+cell('seven_day')+'</span>')}$('#limitBadge').innerHTML=parts.join('')}
+function limitsBadge(L){const parts=[];for(const a of ['claude','codex','antigravity']){const l=L&&L[a];if(!l||!l.windows)continue;const w=l.windows;const cell=k=>{const x=w[k];if(!x)return T('<span title="이 요금제에는 {0} 한도가 없습니다">{1} <span style="font-weight:600">없음</span></span>', winName(k), winName(k));const p=Math.round(x.pct||0);const s=limState(x,l);return '<span title="'+esc(s.tip)+'"'+(s.old?' style="opacity:.55"':'')+'>'+winName(k)+' <span style="font-weight:600;color:'+(s.gone?'var(--muted)':pctColor(p))+'">'+(s.gone?'—':p+'%')+'</span></span>'};parts.push('<span class="lim"><b class="who '+esc(a)+'">'+esc(NAME[a])+'</b>'+cell('five_hour')+'<span>·</span>'+cell('seven_day')+'</span>')}$('#limitBadge').innerHTML=parts.join('')}
 function usageHeaders(){return state.sel?.root ? {'X-ACC-Conversation': state.sel.root} : {}}
  let badgeRequest=0;
  async function loadLimitsBadge(){const i=++badgeRequest;try{const r=await fetch('/api/usage?days=1',{headers:usageHeaders()});const u=await r.json();if(i===badgeRequest)limitsBadge(u.limits)}catch(e){}}
@@ -1995,7 +2035,7 @@ async function openSnaps(c){
   const box=$('#snapPanel');box.style.display='block';box.innerHTML=T('<div class="ph"><b>스냅샷</b><button class="sm" data-close>닫기</button></div><div class="hint">불러오는 중…</div>');
   let j;try{j=await snapsFor(c)}catch(e){box.innerHTML=PANEL_FAIL;return}
   const cwd=(c&&c.cwd)||$('#folder').value.trim();
-  const rows=(j.snapshots||[]).map(s=>'<div class="item flex"><span style="flex:1;min-width:0"><b>'+kshort(s.ts)+'</b> '+(s.agent?'<span class="tag '+s.agent+'">'+NAME[s.agent]+'</span> ':'')+'<span style="color:var(--muted)">'+esc(snapKind(s.kind))+' · '+esc(String(s.commit||'').slice(0,7))+(s.same?T(' · 직전과 같은 내용'):'')+(s.restoredAt?T(' · {0}에 이 시점으로 되돌림', kshort(s.restoredAt)):'')+'</span><div style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(s.text||'')+'</div></span><button class="sm" data-restore="'+T('{0}" title="폴더의 파일을 이 스냅샷 시점으로 되돌립니다">되돌리기</button></div>', esc(s.id))).join('');
+  const rows=(j.snapshots||[]).map(s=>'<div class="item flex"><span style="flex:1;min-width:0"><b>'+kshort(s.ts)+'</b> '+(s.agent?agentTag(s.agent)+' ':'')+'<span style="color:var(--muted)">'+esc(snapKind(s.kind))+' · '+esc(String(s.commit||'').slice(0,7))+(s.same?T(' · 직전과 같은 내용'):'')+(s.restoredAt?T(' · {0}에 이 시점으로 되돌림', kshort(s.restoredAt)):'')+'</span><div style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(s.text||'')+'</div></span><button class="sm" data-restore="'+T('{0}" title="폴더의 파일을 이 스냅샷 시점으로 되돌립니다">되돌리기</button></div>', esc(s.id))).join('');
   box.innerHTML=T('<div class="ph"><b>스냅샷</b><button class="sm" id="snapClose">닫기</button></div><div class="hint">⌂ {0}', esc(cwd||T('(폴더 없음)')))+'</div>'
     +'<div class="row" style="margin:8px 0"><label class="f"><input type="checkbox" id="snapAuto"'+T('{0}> 턴 전 자동 스냅샷 (파일을 바꿀 수 있는 권한일 때)</label>{1}', (j.snapshotsOn?' checked':''), (j.git?T('<button class="sm" id="snapNow">지금 스냅샷</button>'):T('<span style="color:var(--muted)">이 폴더는 git 저장소가 아니라 스냅샷을 만들 수 없습니다.</span><button class="sm" id="gitInit">스냅샷용 git 저장소 만들기</button>')))+'</div>'
     +T('<div class="hint">스냅샷은 폴더의 파일 상태(.gitignore 제외)를 git 안에 저장한 것입니다. 되돌리면 파일만 그 시점으로 바뀌고 커밋·브랜치는 건드리지 않으며, 되돌리기 직전 상태도 스냅샷으로 남아 다시 되돌릴 수 있습니다.</div>{0}', (rows||T('<div class="hint">저장된 스냅샷이 없습니다.</div>')));
@@ -2031,8 +2071,8 @@ async function openSched(){
   let j;try{const r=await fetch('/api/schedules');j=await r.json()}catch(e){box.innerHTML=PANEL_FAIL;return}
   const dg=j.schedules.find(s=>s.kind==='digest')||{id:'digest',kind:'digest',time:'08:30',enabled:false};
   const list=j.schedules.filter(s=>s.kind!=='digest');
-  const rows=list.map(s=>'<div class="item"><div class="it"><b>'+(s.enabled?'◷':'⏸')+' '+esc(s.name||T('(이름 없음)'))+'</b><span style="color:var(--muted)">'+esc(s.time)+' · '+fmtDays(s.days)+' · '+NAME[s.agent]+(s.model?' '+esc(s.model):'')+' · ⌂ '+esc(String(s.cwd||'').split(/[\\/]/).pop())+' · '+(s.conv==='same'?T('같은 대화에 이어서'):T('매번 새 대화'))+'</span><span class="ia"><button class="sm" data-sc="toggle" data-id="'+esc(s.id)+'">'+(s.enabled?T('끄기'):T('켜기'))+'</button> <button class="sm" data-sc="run" data-id="'+T('{0}">지금 실행</button> <button class="sm" data-sc="edit" data-id="{1}">편집</button> <button class="sm" data-sc="delete" data-id="{2}">삭제</button></span></div><div class="is">{3}', esc(s.id), esc(s.id), esc(s.id), esc(String(s.text||'').slice(0,120)))+'</div><div class="is">'+(s.next?T('다음: {0}', kshort(new Date(s.next).toISOString())):T('(꺼짐)'))+(s.lastRun?T(' · 마지막: {0}', kshort(s.lastRun))+(s.lastResult?(s.lastResult.ok?T(' 성공'):T(' 실패 · {0}', esc(s.lastResult.error||''))):''):'')+'</div></div>').join('');
-  const digests=(j.digests||[]).slice(0,14).map(d=>'<button class="sm" data-digest="'+d.date+'">'+d.date+'</button>').join(' ');
+  const rows=list.map(s=>'<div class="item"><div class="it"><b>'+(s.enabled?'◷':'⏸')+' '+esc(s.name||T('(이름 없음)'))+'</b><span style="color:var(--muted)">'+esc(s.time)+' · '+fmtDays(s.days)+' · '+esc(agentName(s.agent))+(s.model?' '+esc(s.model):'')+' · ⌂ '+esc(String(s.cwd||'').split(/[\\/]/).pop())+' · '+(s.conv==='same'?T('같은 대화에 이어서'):T('매번 새 대화'))+'</span><span class="ia"><button class="sm" data-sc="toggle" data-id="'+esc(s.id)+'">'+(s.enabled?T('끄기'):T('켜기'))+'</button> <button class="sm" data-sc="run" data-id="'+T('{0}">지금 실행</button> <button class="sm" data-sc="edit" data-id="{1}">편집</button> <button class="sm" data-sc="delete" data-id="{2}">삭제</button></span></div><div class="is">{3}', esc(s.id), esc(s.id), esc(s.id), esc(String(s.text||'').slice(0,120)))+'</div><div class="is">'+(s.next?T('다음: {0}', kshort(new Date(s.next).toISOString())):T('(꺼짐)'))+(s.lastRun?T(' · 마지막: {0}', kshort(s.lastRun))+(s.lastResult?(s.lastResult.ok?T(' 성공'):T(' 실패 · {0}', esc(s.lastResult.error||''))):''):'')+'</div></div>').join('');
+  const digests=(j.digests||[]).slice(0,14).map(d=>'<button class="sm" data-digest="'+esc(d.date)+'">'+esc(d.date)+'</button>').join(' ');
   box.innerHTML=T('<div class="ph"><b>예약 실행 · 일일 다이제스트</b><button class="sm" id="schedClose">닫기</button></div><div class="hint">시각은 한국 시간이며, 이 서버(ACC Studio)가 켜져 있어야 실행됩니다. 실행마다 그 모델의 한도를 씁니다. 결과는 「◷ 이름」 대화로 목록에 쌓입니다.</div><h3>일일 다이제스트</h3><div class="hint">지난 24시간 기록을 Haiku가 요약합니다 · 하루 호출 1번</div><div class="row"><label class="f"><input type="checkbox" id="dgOn"{0}> 매일</label><input type="time" id="dgTime" value="{1}"><button class="sm" id="dgSave">저장</button><button class="sm" id="dgNow">지금 만들기</button>{2}', (dg.enabled?' checked':''), esc(dg.time||'08:30'), (dg.lastRun?T('<span style="color:var(--muted)">마지막: {0}', kshort(dg.lastRun))+(dg.lastResult&&!dg.lastResult.ok?T(' 실패 · {0}', esc(dg.lastResult.error||'')):'')+'</span>':''))+'</div>'
     +T('{0}<h3>예약 목록</h3>{1}<div class="row act"><button class="sm" id="scNew">새 예약</button></div><div id="scForm"></div>', (digests?T('<div style="margin:4px 0">지난 다이제스트: {0}', digests)+'</div>':''), (rows||T('<div class="hint">예약이 없습니다.</div>')));
   $('#schedClose').onclick=()=>{box.style.display='none'};
@@ -2087,7 +2127,7 @@ async function openTeam(){
   let j;try{j=await fetch('/api/teams').then(r=>r.json())}catch(e){box.innerHTML=PANEL_FAIL;return}
   const teams=j.teams||[];
   const rows=teams.map(t=>'<div class="item"><div class="it"><b>'+esc(t.name)+'</b><span style="color:var(--muted)">'+(t.flow==='pipeline'?T('순차(파이프라인)'):T('동시'))+(t.merge?T(' · 정리 단계: {0}', esc(convName(t.mergeRoot))):'')+'</span><span class="ia"><button class="sm" data-tm="run" data-id="'+T('{0}">실행</button> <button class="sm" data-tm="edit" data-id="{1}">편집</button> <button class="sm" data-tm="delete" data-id="{2}">삭제</button></span></div><div class="is">{3}', esc(t.id), esc(t.id), esc(t.id), t.members.map((m,i)=>(t.flow==='pipeline'?(i+1)+'. ':'')+esc(convName(m.root))+((m.role&&m.role.name)?' ('+esc(m.role.name)+')':'')).join(t.flow==='pipeline'?' → ':' · '))+'</div></div>').join('');
-  const runs=(j.runs||[]).map(r=>'<div class="is">'+esc(r.name)+' · '+(r.status==='done'?T('끝남 · {0}', esc(r.why||'')):T('진행 중 {0}', r.k)+'/'+r.total+' <button class="sm" data-tmstop="'+T('{0}">중단</button>', esc(r.id)))+'</div>').join('');
+  const runs=(j.runs||[]).map(r=>'<div class="is">'+esc(r.name)+' · '+(r.status==='done'?T('끝남 · {0}', esc(r.why||'')):T('진행 중 {0}', esc(r.k))+'/'+esc(r.total)+' <button class="sm" data-tmstop="'+T('{0}">중단</button>', esc(r.id)))+'</div>').join('');
   box.innerHTML=T('<div class="ph"><b>팀 협업</b><button class="sm" id="teamClose">닫기</button></div><div class="hint">팀 = 역할을 가진 대화들의 묶음. 작업을 주면 각 대화가 자기 역할로 답합니다. 동시 = 모두 한꺼번에(정리 단계를 켜면 한 대화가 답들을 종합), 순차 = 앞 대화의 답을 다음 대화에 넘겨 가며 진행. 실행마다 대화 수만큼 한도를 씁니다. 대화의 역할은 그 대화를 고른 뒤 「역할」로 정합니다.</div><h3>팀 목록</h3>{0}{1}<div class="row act"><button class="sm" id="teamNew">새 팀</button></div><div id="teamForm"></div><div id="teamRun"></div>', (rows||T('<div class="hint">팀이 없습니다.</div>')), (runs?T('<h3>실행 기록</h3>{0}', runs):''));
   $('#teamClose').onclick=()=>{box.style.display='none'};
   $('#teamNew').onclick=()=>teamForm(null);
@@ -2112,7 +2152,7 @@ function teamRunForm(t){
   const f=$('#teamRun');
   f.innerHTML=T('<h3>실행 · {0}</h3><textarea id="tmTask" style="width:100%;min-height:70px" placeholder="팀에게 줄 작업">{1}</textarea><div class="row act"><label class="f">권한 <select id="tmMode">{2}</select></label><button class="go" id="tmGo">실행 ({3}턴)</button></div>', esc(t.name), esc($('#text').value.trim()), MODES.map(m=>'<option value="'+m+'"'+($('#mode').value===m?' selected':'')+'>'+MODE_NAME[m]+'</option>').join(''), (t.members.length+(t.merge?1:0)));
   $('#tmGo').onclick=async()=>{const task=$('#tmTask').value.trim();if(!task){alert(T('작업 내용을 적어 주세요'));return}$('#tmGo').disabled=true;const r=await teamPost('/api/team/run',{teamId:t.id,task,mode:$('#tmMode').value});if(r.error){alert(r.error);$('#tmGo').disabled=false;return}
-    $('#teamPanel').style.display='none';$('#banner').style.display='flex';$('#banner').innerHTML=T('<span>팀 「{0}」 진행 중 · <span id="tmProg">0/{1}</span></span><button class="sm" id="tmStop">중단</button>', esc(t.name), r.total);$('#tmStop').onclick=()=>teamPost('/api/team/stop',{id:r.teamRun});team.runs[r.teamRun]={name:t.name}};
+    $('#teamPanel').style.display='none';$('#banner').style.display='flex';$('#banner').innerHTML=T('<span>팀 「{0}」 진행 중 · <span id="tmProg">0/{1}</span></span><button class="sm" id="tmStop">중단</button>', esc(t.name), esc(r.total));$('#tmStop').onclick=()=>teamPost('/api/team/stop',{id:r.teamRun});team.runs[r.teamRun]={name:t.name}};
 }
 function onTeam(type,d){
   if(type==='team.progress'){const p=document.getElementById('tmProg');if(p)p.textContent=d.k+'/'+d.total}
@@ -2140,7 +2180,7 @@ $('#dbStart').onclick=async()=>{
   const r=await fetch('/api/debate',{method:'POST',headers:{'Content-Type':'application/json','X-Agent-Chat':'1'},body:JSON.stringify(body)});const j=await r.json();
   if(j.error){alert(j.error);return}
   debate.id=j.id;$('#text').value='';fitText();$('#debatePanel').style.display='none';
-  $('#banner').style.display='flex';$('#banner').innerHTML=T('<span>토론 진행 중{0}', (j.tools==='work'?T(' (작업 허용)'):j.tools==='read'?T(' (읽기 허용)'):''))+' · <b>'+esc(topic.slice(0,60))+'</b> · <span id="dbProg">0/'+T('{0}</span></span><button class="sm" id="dbStop">토론 중단</button>', j.turns);
+  $('#banner').style.display='flex';$('#banner').innerHTML=T('<span>토론 진행 중{0}', (j.tools==='work'?T(' (작업 허용)'):j.tools==='read'?T(' (읽기 허용)'):''))+' · <b>'+esc(topic.slice(0,60))+'</b> · <span id="dbProg">0/'+T('{0}</span></span><button class="sm" id="dbStop">토론 중단</button>', esc(j.turns));
   $('#dbStop').onclick=()=>fetch('/api/debate/stop',{method:'POST',headers:{'Content-Type':'application/json','X-Agent-Chat':'1'},body:JSON.stringify({id:debate.id})});
 };
 function onDebate(type,d){
@@ -2290,13 +2330,13 @@ function apTool(t){const s=String(t||'');return s.startsWith('작업 버전 · '
 function approvalCard(a){
   if(document.getElementById('ap-'+a.id))return;
   const div=document.createElement('div');div.id='ap-'+a.id;div.className='card approval';
-  const full=JSON.stringify(a.input||{},null,1);const who=NAME[a.agent];
+  const full=JSON.stringify(a.input||{},null,1);const who=agentName(a.agent);
   // a.choices: a question that comes with its own answers (Codex through app-server); without it, the Claude allow / remember / deny set
   const lead=a.kind==='question'?T('{0}가 묻습니다.', who):a.kind==='elicitation'?T('{0}가 다음 허락을 요청합니다.', who):a.kind==='fileChange'?T('{0}가 다음 파일 변경의 승인을 요청합니다.', who):a.kind==='permissions'?T('{0}가 추가 권한을 요청합니다.', who):a.kind==='command'?T('{0}가 샌드박스 밖 실행의 승인을 요청합니다.', who):T('{0}가 다음을 실행하려고 합니다.', who);
   const remote=!!(state.meta&&state.meta.local===false); // "always" is given from this PC's own window only (the server refuses it from elsewhere)
   const btns=a.choices&&a.choices.length?a.choices.filter(c=>!(remote&&c.key==='always')).map(c=>'<button class="ap'+(c.style==='allow'?' allow':c.style==='deny'?' deny':'')+'" data-k="'+esc(c.key)+'">'+esc(c.label)+'</button>').join(''):T('<button class="ap allow" data-d="allow">허용</button><button class="ap" data-d="remember">이 작업에서 같은 도구 계속 허용</button><button class="ap deny" data-d="deny">거부</button>');
-  div.innerHTML=T('<div class="meta"><span class="who" style="color:var(--warn)">⚠ 승인 요청 · {0}', who)+'</span><span>'+kst(a.created)+'</span><span>'+(a.choices?T('요청'):T('도구'))+' <b>'+esc(apTool(a.tool))+'</b></span></div>'
-    +'<div>'+lead+'</div><div class="ap-cmd">'+esc(a.summary||T('(내용 없음)'))+'</div>'
+  div.innerHTML=T('<div class="meta"><span class="who" style="color:var(--warn)">⚠ 승인 요청 · {0}', esc(who))+'</span><span>'+kst(a.created)+'</span><span>'+(a.choices?T('요청'):T('도구'))+' <b>'+esc(apTool(a.tool))+'</b></span></div>'
+    +'<div>'+esc(lead)+'</div><div class="ap-cmd">'+esc(a.summary||T('(내용 없음)'))+'</div>'
     +(full.length>2&&full!==JSON.stringify({})?T('<details><summary style="cursor:pointer;color:var(--muted);font-size:12px">전체 입력 보기</summary><pre style="font-size:12px;max-height:50vh;overflow:auto">{0}', esc(full.length>30000?T('{0}\n… (이하 {1}자 생략)', full.slice(0,30000), (full.length-30000)):full))+'</pre></details>':'')
     +'<div class="ap-btns">'+btns+'</div>';
   div.querySelectorAll('button.ap').forEach(b=>b.onclick=async()=>{const d=b.dataset.d,k=b.dataset.k;div.querySelectorAll('button.ap').forEach(x=>{x.disabled=true});const r=await fetch('/api/approval/decide',{method:'POST',headers:{'Content-Type':'application/json','X-Agent-Chat':'1'},body:JSON.stringify(k!==undefined?{id:a.id,choice:k,allow:k!=='decline'}:{id:a.id,allow:d!=='deny',remember:d==='remember'})}).catch(()=>null);if(r&&r.status===403){const j=await r.json().catch(()=>({}));div.querySelectorAll('button.ap').forEach(x=>{x.disabled=false});alert(j.error||T('이 선택은 이 기기에서 할 수 없습니다'))}});
@@ -2455,10 +2495,10 @@ function liveFilter(){const sel=state.sel,fresh=state.fresh&&!sel;
 // turn is reported done; this covers the record arriving first, or coming in through opening the conversation.
 function settleDone(){settleLive(state.entries);drawEnded()}
 // how long a running turn has taken, on its card
-setInterval(()=>{for(const id of Object.keys(state.jobs)){const j=state.jobs[id];if(j.status!=='running'||!j.startedAt)continue;const c=document.getElementById('live-'+id),w=c&&c.querySelector('.who');if(w)w.textContent=T('{0} · 진행 중 {1}', NAME[j.agent], fmtMs(Date.now()-new Date(j.startedAt).getTime()))}},1000);
+setInterval(()=>{for(const id of Object.keys(state.jobs)){const j=state.jobs[id];if(j.status!=='running'||!j.startedAt)continue;const c=document.getElementById('live-'+id),w=c&&c.querySelector('.who');if(w)w.textContent=T('{0} · 진행 중 {1}', agentName(j.agent), fmtMs(Date.now()-new Date(j.startedAt).getTime()))}},1000);
 // the words searched for stand out in the records; a long answer whose first hit lies under the fold opens
 function markHits(){const q=state.f&&state.f.text;if(!q)return;const list=$('#list');let n=0;
-  for(const b of list.querySelectorAll('.body')){const w=document.createTreeWalker(b,NodeFilter.SHOW_TEXT),nodes=[];while(w.nextNode())nodes.push(w.currentNode);
+  for(const b of list.querySelectorAll('.body,.gw-text')){const w=document.createTreeWalker(b,NodeFilter.SHOW_TEXT),nodes=[];while(w.nextNode())nodes.push(w.currentNode);
     for(const t of nodes){const s=t.nodeValue,low=s.toLowerCase();let i=low.indexOf(q);if(i<0||n>3000)continue;const f=document.createDocumentFragment();let p=0;
       while(i>=0){f.appendChild(document.createTextNode(s.slice(p,i)));const m=document.createElement('mark');m.textContent=s.slice(i,i+q.length);f.appendChild(m);n++;p=i+q.length;i=low.indexOf(q,p)}
       f.appendChild(document.createTextNode(s.slice(p)));t.parentNode.replaceChild(f,t)}}

@@ -5,6 +5,22 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+// Validate Git's relative path and every existing component, including the
+// destination. A symlink may have replaced a directory since the snapshot.
+function restorePath(repo, relative) {
+  const parts = relative.split('/');
+  if (path.isAbsolute(relative) || /[:\\]/.test(relative) || parts.some(p => !p || p === '.' || p === '..')) return null;
+  let current = path.resolve(repo);
+  if (fs.lstatSync(current).isSymbolicLink()) return null;
+  for (const part of parts) {
+    current = path.join(current, part);
+    try {
+      if (fs.lstatSync(current).isSymbolicLink()) return null;
+    } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  }
+  return current;
+}
+
 function createSnapshots({ stateDir, git, T, activeJobs, norm, holdWork, rootOf, broadcast }) {
   const SNAP_FILE = path.join(stateDir, 'snapshots.json');
   // ---------- snapshots: before a turn that may edit files, the working folder (a git work tree) is saved as a commit under refs/agent-chat/*;
@@ -60,10 +76,18 @@ function createSnapshots({ stateDir, git, T, activeJobs, norm, holdWork, rootOf,
     if (dry) return { ok: true, dry: true, snapshot: s, changes: changes.slice(0, 500), total: changes.length };
     let restored = 0, deleted = 0; const errors = [];
     for (const c of changes.slice(0, 5000)) {
-      const abs = path.join(s.repo, c.path);
       try {
+        const abs = restorePath(s.repo, c.path);
+        if (!abs) { errors.push(c.path); continue; }
         if (c.status === 'A') { fs.rmSync(abs, { force: true }); deleted++; }
-        else { const blob = await git(['cat-file', 'blob', `${s.commit}:${c.path}`], { cwd: s.repo }); if (blob.code !== 0) { errors.push(c.path); continue; } fs.mkdirSync(path.dirname(abs), { recursive: true }); fs.writeFileSync(abs, blob.out); restored++; }
+        else {
+          const blob = await git(['cat-file', 'blob', `${s.commit}:${c.path}`], { cwd: s.repo });
+          // Git ran asynchronously. Check again immediately before touching the tree.
+          if (blob.code !== 0 || !restorePath(s.repo, c.path)) { errors.push(c.path); continue; }
+          fs.mkdirSync(path.dirname(abs), { recursive: true });
+          fs.writeFileSync(abs, blob.out, { flag: fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | (fs.constants.O_NOFOLLOW || 0) });
+          restored++;
+        }
       } catch (e) { errors.push(`${c.path}: ${e.message}`); }
     }
     s.restoredAt = new Date().toISOString(); saveSnapshots();

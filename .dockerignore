@@ -30,15 +30,3 @@ agentchat-secrets/
 README.md
 *.cmd
 *.bak*
-
-deploy/central/instance/
-deploy/central/*.tar
-deploy/central/*.tar.gz
-deploy/central/*.zip
-**/login-auth.json
-**/webchat-logins.json
-**/password.txt
-**/network-state/
-**/privacy-deny.local.txt
-**/*-local.json
-**/*.local.json

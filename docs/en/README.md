@@ -55,7 +55,6 @@ After that, pick the docs you need from the list below.
 
 - [remote-access.md](remote-access.md) — Access from outside. How to choose between the same network, the Tailscale app, Tailscale Funnel and a NAS reverse proxy, and the setup steps for each. You download connection programs yourself from their official sites.
 - [security.md](security.md) — Login, remote access, secret vault. What counts as this PC, login cookies and failure lockout, the two password methods, `--lan`, `--proxy` and `--tunnel-port`, files never to commit.
-- [nas-central.md](nas-central.md) — Central NAS migration and rollback, Tailscale access, PC storage and recovery after an outage.
 - [cluster.md](cluster.md) — Multi-device cluster and NAS Docker. Connecting workers, how jobs are sent and received, NAS Docker setup, Git Smart HTTP and WebDAV.
 - [operations.md](operations.md) — Operations and troubleshooting. Keeping the server running, **Restart server**, Claude CLI auto-update, billing caution, logs, troubleshooting table, tests.
 

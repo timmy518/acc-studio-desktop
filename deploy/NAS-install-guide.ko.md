@@ -1,8 +1,6 @@
-# NAS 기본 코디네이터와 PC 워커 설치
+# NAS 메인 코디네이터(Docker) + PC 워커(로컬 용량 거의 0) 설치 가이드
 
 [English](NAS-install-guide.md) | **한국어**
-
-> 이 글은 기존 `deploy/docker-compose.yml`용입니다. 새로 설치하려면 [NAS 중앙 서버 설정과 롤백](../docs/ko/nas-central.md)을 확인하세요. 프로젝트 크기와 작업 방식에 따라 PC에 임시 사본과 캐시 공간이 필요합니다.
 
 모든 VCS DB(SQLite WAL)·컨텍스트 FTS5 색인·`jj`·Dolt·자료 목록·백업을 **NAS 컨테이너 내부 로컬 파일시스템**에만 두고, PC·노트북은 구독 CLI 실행 워커로만 연결하는 구성입니다.
 

@@ -6,6 +6,8 @@
 
 Send one goal. The lead splits it into tasks, directs the workers, checks their results and writes the final answer. Each worker starts in its own session, even when several use the same model.
 
+To **let Gemini Web lead**, open [Gemini Web](side-pane.md#gemini-web) and choose **Mode → Gemini leads**. Review and approve each assignment round. Return only the parts that Gemini needs for its synthesis. You may select GPT, Claude and AGY once each in this conversation. If Gemini replies in prose, you can ask the selected models for a read-only review.
+
 ## Getting started
 
 1. Choose a conversation or select **＋ New conversation**. Check the working folder and permission.
@@ -67,7 +69,7 @@ The server checks the list before dispatch and again when a queued job gets a sl
 ## Permissions and capacity
 
 - **Workers share a folder.** Their sessions are independent. Editing the same file can cause conflicts, so the lead is instructed to divide file ownership. Worker permission defaults to read-only. The lead can request Safe or Auto for edits, capped at its own permission.
-- When Antigravity (Gemini) runs in **Bypass**, its Codex assignments with `safe` or `auto` inherit **Bypass**. A new assignment with no permission or with `readonly` stays read-only. A `followup` without a permission keeps the previous request’s permission.
+- When the Antigravity (Gemini) lead runs in **Bypass**, both Codex and Antigravity workers inherit **Bypass** for `safe` or `auto` assignments. The server immediately approves command and file edit requests from these Antigravity workers. A new assignment with no permission or with `readonly` stays read-only. A `followup` without a permission keeps the previous request’s permission.
 - **There is no fixed roster size.** The concurrency setting applies to both leads and workers. Choose at least two slots or Unlimited for a lead and workers on the same provider. Tasks queue when capacity runs out. If leads alone occupy every slot for a provider, the server rejects assignments that cannot make progress.
 - Delegation depth, calls per turn, subscription reserves in Settings and provider limits still apply. Leading requires a local CLI with window tools. Antigravity print mode cannot lead. Regular `delegate`, teams, debates and sending to multiple models work independently.
 

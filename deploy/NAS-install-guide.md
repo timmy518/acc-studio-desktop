@@ -1,8 +1,6 @@
-# Installing the legacy NAS coordinator and PC workers
+# Install guide: NAS main coordinator (Docker) + PC workers (almost no local storage)
 
 **English** | [한국어](NAS-install-guide.ko.md)
-
-> This page covers the original `deploy/docker-compose.yml`. For a new installation see [Central NAS setup and rollback](../docs/en/nas-central.md). Allow space on the PC for temporary copies and caches based on the project and task.
 
 This setup keeps every VCS DB (SQLite WAL), the context FTS5 index, `jj`, Dolt, the material list and backups **only on the local file system inside the NAS container**, and connects PCs and laptops only as workers that run the subscription CLIs.
 

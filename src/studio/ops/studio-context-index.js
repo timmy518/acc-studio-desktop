@@ -510,9 +510,9 @@ class ContextIndex {
     this.db.prepare('UPDATE context_archive SET rev_id=?, task_id=COALESCE(?, task_id) WHERE run_id=?').run(revId, taskId, runId);
   }
 
-  pinEntry(entryUid, { pinned = true, label = null, reason = '', source = 'user' } = {}) {
+  pinEntry(entryUid, { projectId, pinned = true, label = null, reason = '', source = 'user' } = {}) {
     const row = this.db.prepare('SELECT * FROM visible_context_archive WHERE entry_uid=?').get(entryUid);
-    if (!row) throw Error('컨텍스트 항목을 찾을 수 없습니다: ' + entryUid);
+    if (!row || (projectId != null && row.project_id !== projectId)) throw Error('컨텍스트 항목을 찾을 수 없습니다: ' + entryUid);
     const safeReason = verbatim(reason || row.summary).text;
     this.db.prepare('UPDATE context_archive SET pinned=? WHERE id=?').run(pinned ? 1 : 0, row.id);
     if (pinned) {
@@ -526,7 +526,7 @@ class ContextIndex {
         .run(row.id, label.toLowerCase(), safeReason, source);
     }
     this._reindexEntry(row.id);
-    return this.getEntry(entryUid);
+    return this.getEntry(entryUid, { projectId });
   }
 
   supersede(oldUid, newUid, { projectId = null, taskId = null, tipRevId = null } = {}) {
@@ -669,15 +669,15 @@ class ContextIndex {
   }
 
   // Retrieve FULL lossless plaintext of a specific archive entry + optional surrounding conversation turns (`window`)
-  getEntry(entryUid, { window = 0 } = {}) {
+  getEntry(entryUid, { projectId, window = 0 } = {}) {
     const r = this.db.prepare('SELECT * FROM visible_context_archive WHERE entry_uid=?').get(entryUid);
-    if (!r) throw Error('컨텍스트 항목을 찾을 수 없습니다: ' + entryUid);
+    if (!r || (projectId != null && r.project_id !== projectId)) throw Error('컨텍스트 항목을 찾을 수 없습니다: ' + entryUid);
     const main = this._formatRow(r, null, true);
 
     // Resolve active_decisions linked to this entry so caller immediately sees pre-edit decisions!
     if (main.active_decisions.length) {
       main.resolved_decisions = main.active_decisions.map(uid => {
-        const d = this.db.prepare('SELECT entry_uid, conv_root, seq, rev_id, agent, created_at, summary, pinned FROM visible_context_archive WHERE entry_uid=?').get(uid);
+        const d = this.db.prepare('SELECT entry_uid, conv_root, seq, rev_id, agent, created_at, summary, pinned FROM visible_context_archive WHERE entry_uid=? AND project_id=?').get(uid, r.project_id);
         if (!d) return null;
         const lbls = this.db.prepare('SELECT label, reason FROM context_labels WHERE entry_id=(SELECT id FROM visible_context_archive WHERE entry_uid=?)').all(uid);
         return { ...d, pinned: !!d.pinned, labels: lbls };
@@ -736,7 +736,7 @@ class ContextIndex {
     const preEditDecisions = [];
     for (const uid of preEditIds) {
       const r = this.db.prepare('SELECT * FROM visible_context_archive WHERE entry_uid=?').get(uid);
-      if (r && this._entryVisibleInBranch(r, lineage)) preEditDecisions.push(this._formatRow(r, null, false));
+      if (r && r.project_id === projectId && this._entryVisibleInBranch(r, lineage)) preEditDecisions.push(this._formatRow(r, null, false));
     }
     // Also find earlier no-code discussion turns mentioning the same file(s) within this branch lineage
     const mentionedFiles = file ? [file] : [...new Set(direct.flatMap(d => d.files || []))].slice(0, 6);

@@ -34,7 +34,7 @@ namespace AccStudio
                 !Runtime.SameOrigin(address, view.CoreWebView2.Source)) { Decline(e); return; }
             string key = null;
             foreach (var pair in SiteKinds) if (pair.Value == e.PermissionKind) key = pair.Key;
-            if (key == null) return;
+            if (key == null) { Decline(e); return; }
             // Never make a hidden window prompt, or let a second request
             // replace a decision the user has not yet made.
             if (pending || expanded || !view.Visible || question != null) { Decline(e); return; }

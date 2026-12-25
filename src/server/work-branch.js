@@ -7,12 +7,13 @@
 const BRANCH_RANK = { readonly: 0, plan: 0, safe: 1, auto: 2, bypass: 3 };
 
 function createWorkBranch({
-  versions, T, NAME, broadcast, hasAgentAvailable, agentLimitsOf, jobRoot, lastChoiceFor,
+  versions, T, NAME, broadcast, hasAgentAvailable, availability, agentLimitsOf, jobRoot, lastChoiceFor,
   EFFORT_RE, findConversation, byLang, CONTEXT_END, attachToConversation, enqueue, approvalAsk,
   nextJobId,
 }) {
   async function workBranch(me, b) {
     const B = require('../studio/core/studio-branch'), op = String(b.op || 'status');
+    if (me.noRelay && op === 'run') throw Error('이 턴은 다른 모델에 위임할 수 없다.');
     const where = B.projectOf(versions, me.cwd);
     if (['fork', 'run', 'merge', 'close'].includes(op) && !(BRANCH_RANK[me.mode] >= 1))
       throw Error('이 턴은 읽기 전용이라 분기를 만들거나 바꿀 수 없다(status·diff만 된다). 필요하면 사용자에게 안전 이상 권한으로 다시 맡겨 달라고 하라.');
@@ -40,20 +41,25 @@ function createWorkBranch({
     if (t.state !== 'open') throw Error(`열린 분기에만 작업을 맡길 수 있다 (지금 상태: ${t.state})`);
     const target = t.owner;
     if (target !== 'claude' && !hasAgentAvailable(target)) throw Error(`${NAME[target]}가 이 PC에 없다`);
-    const depth = me.relayDepth || 0, maxDepth = agentLimitsOf().depth;
+    const depth = me.relayDepth || 0, { depth: maxDepth, perTurn } = agentLimitsOf?.() || {};
     if (maxDepth && depth >= maxDepth) throw Error(`위임·전달 사슬이 사용자가 정한 ${maxDepth}단계에 닿아 더 맡길 수 없다. 사용자에게 알려라.`);
     const instruction = String(b.instruction || '').trim();
     if (!instruction) throw Error('instruction이 비어 있다.');
-    me.branchRuns = (me.branchRuns || 0) + 1;
-    if (me.branchRuns > 6) throw Error('한 턴에 분기 작업은 6번까지 맡길 수 있다.');
+    if (me.branchRuns >= 6) throw Error('한 턴에 분기 작업은 6번까지 맡길 수 있다.');
+    if (perTurn && (me.agentOut || 0) >= perTurn) throw Error(`한 턴에 다른 모델에게 보내거나 맡기는 일은 사용자가 정한 ${perTurn}번까지다.`);
     const mine = me.mode === 'plan' ? 'readonly' : me.mode;
-    const want = ['readonly', 'safe', 'auto'].includes(b.permission) ? b.permission : mine;
+    const want = ['readonly', 'safe', 'auto'].includes(b.permission) ? b.permission : (mine === 'readonly' ? 'readonly' : 'safe');
     const mode = BRANCH_RANK[want] > BRANCH_RANK[mine] ? mine : want; // never more than the calling turn's own permission
-    const folder = B.ensureCheckout(versions, where.p, t);
     const myRoot = jobRoot(me);
     const lc = myRoot ? lastChoiceFor(myRoot, target) : { model: '', effort: '' };
     const model = /^[a-z0-9.\-]{0,40}$/i.test(String(b.model || '')) ? String(b.model || '') : '';
     const effort = EFFORT_RE.test(String(b.effort || '')) ? String(b.effort || '') : '';
+    if (availability && !availability(target, model || lc.model, myRoot)?.available) {
+      throw Error(`${NAME[target]}의 구독 한도가 남지 않았다. 다른 모델에 맡기거나 직접 하라.`);
+    }
+    const folder = B.ensureCheckout(versions, where.p, t);
+    me.branchRuns = (me.branchRuns || 0) + 1;
+    me.agentOut = (me.agentOut || 0) + 1;
     const conv = myRoot ? findConversation(myRoot) : null;
     const by = byLang(`'${(conv && conv.name) || NAME[me.agent] + ' 대화'}'의 ${NAME[me.agent]}`, `${NAME[me.agent]} in '${(conv && conv.name) || NAME[me.agent] + ' conversation'}'`);
     const text = byLang(`[분기 작업 · ${by}가 맡김] 아래는 사용자가 아니라 같은 대화의 다른 모델이 맡긴 작업이다. 지금 작업 폴더는 이 프로젝트의 분기 사본('${t.title}')이고 담당은 너다. 이 폴더 안에서만 고치고 원래 프로젝트 폴더는 건드리지 마라. 합치기는 맡긴 모델이 한다. 네가 할 일은 아래 [분기 작업] 한 가지뿐이다.\n${CONTEXT_END}\n[분기 작업] ${instruction}\n\n답은 맡긴 쪽이 바로 쓸 수 있게 결과부터 적어라. 바꾼 파일과, 하지 못했거나 확인하지 못한 것이 있으면 덧붙여라.`,
@@ -112,7 +118,7 @@ function createWorkBranch({
     // Project review applies even in auto mode. Bypass and a prior grant skip the
     // approval card. The checks below still run before any change is applied.
     if (prep.changed.length && me.mode !== 'bypass' &&
-        (me.mode !== 'auto' || requireReview) &&
+        (me.mode !== 'auto' || requireReview || hits.length > 0) &&
         !(me.allowTools && me.allowTools.has('분기 합치기'))) {
       const list = prep.changed.slice(0, 40).join(', ') + (prep.changed.length > 40 ? T` 외 ${prep.changed.length - 40}개` : '');
       const summary = [T`${NAME[t.owner]} 분기 '${t.title}'을 이 폴더에 합칩니다: ${where.folder}`, T`바뀌는 파일 ${prep.changed.length}개: ${list}`,
@@ -120,10 +126,11 @@ function createWorkBranch({
         T('허용하면 구문·보안 검사와 (있으면) 시험을 거친 뒤 파일을 씁니다.')].filter(Boolean).join('\n');
       const ans = await approvalAsk(me, { tool: '분기 합치기', summary, input: { branch: t.id, folder: where.folder, files: prep.changed.slice(0, 200) } });
       if (!ans || ans.behavior !== 'allow') return { ok: false, branch: t.id, error: '사용자가 합치기를 허용하지 않았다' + (ans && ans.message ? ` (${ans.message})` : '') + '. 그대로 보고하라.' };
-      if (me.status !== 'running') return { ok: false, branch: t.id, error: '턴이 끝나 합치지 않았다.' };
+      if (me.status !== 'running' || me.stopped) return { ok: false, branch: t.id, error: '턴이 끝나 합치지 않았다.' };
       approvedBy = 'user';
     }
     const evidence = await gate.check(versions, prep.ours, prep.merged, B.gateSpec(spec));
+    if (me.status !== 'running' || me.stopped) return { ok: false, branch: t.id, error: '턴이 끝나 합치지 않았다.' };
     if (!evidence.ok) return { ok: false, branch: t.id, error: '검사를 통과하지 못해 합치지 않았다: ' + evidence.error, checks: evidence.steps };
     const r = B.applyMerge(versions, { ...where, prep, evidence, approvedBy, by: me.version || null });
     broadcast('job.note', { jobId: me.id, note: T`${NAME[t.owner]} 분기를 합쳤다(${t.title}) · 파일 ${r.written.length + r.removed.length}개` });

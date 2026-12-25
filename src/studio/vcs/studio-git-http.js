@@ -4,6 +4,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { Transform } = require('node:stream');
+
+const MAX_BODY_BYTES = 512 * 1024 * 1024;
 
 function serve(s, req, res, url, opts = {}) {
   const fail = code => { if (!res.headersSent) res.writeHead(code, { 'Cache-Control': 'no-store' }); res.end(); };
@@ -32,6 +35,7 @@ function serve(s, req, res, url, opts = {}) {
     return fail(404);
   }
 
+  if (!adv && Number(req.headers['content-length']) > MAX_BODY_BYTES) return fail(413);
   const sub = service.slice(4); // 'upload-pack' or 'receive-pack'
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(SYSTEMROOT|WINDIR|PATH|PATHEXT|TMP|TEMP|COMSPEC)$/i.test(k)));
   if (req.headers['git-protocol'] === 'version=2') env.GIT_PROTOCOL = 'version=2';
@@ -56,11 +60,31 @@ function serve(s, req, res, url, opts = {}) {
     }
     child.stdout.pipe(res, { end: false });
     if (adv) child.stdin.end();
-    else req.pipe(child.stdin);
+    else {
+      let bytes = 0;
+      const limit = new Transform({
+        transform(chunk, encoding, next) {
+          bytes += chunk.length;
+          if (bytes > MAX_BODY_BYTES) return next(Error('Git request body too large'));
+          next(null, chunk);
+        }
+      });
+      limit.on('error', () => {
+        if (ended) return;
+        ended = true;
+        clearTimeout(timer);
+        child.stdin.destroy();
+        child.kill();
+        req.destroy();
+        res.destroy();
+      });
+      req.pipe(limit).pipe(child.stdin);
+    }
   });
   child.on('close', code => {
-    ended = true;
     clearTimeout(timer);
+    if (ended) return;
+    ended = true;
     if (code === 0) {
       res.end();
       if (service === 'git-receive-pack' && typeof opts.onPush === 'function') {

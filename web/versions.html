@@ -137,6 +137,9 @@ header .refresh-icon{display:none}
 const get=id=>document.getElementById(id);
 const base='/api/work-versions';
 const names={claude:'Claude',codex:'Codex',antigravity:'Antigravity'};
+// Only known model IDs are CSS classes. Unknown labels are still readable as text.
+function agentClass(agent){return typeof agent==='string' && Object.hasOwn(names,agent) ? agent : ''}
+function agentName(agent){return names[agentClass(agent)] || (typeof agent==='string' ? agent : '')}
 const date=s=>s ? new Date(s).toLocaleString(I18N.locale) : '';
 const value=v=>typeof v==='string'?v:JSON.stringify(v,null,2);
 // A turn another model handed over carries the prompt that model got: a fixed head the model reads (in the window's language when it
@@ -216,7 +219,7 @@ async function load(more=false,selectMatch=false){
     entry.className='conv';entry.dataset.id=v.id;
     node('span',reqText(v.request),entry,'t');
     const meta=node('span',null,entry,'m');
-    node('span',names[v.agent]||v.agent,meta,'tag '+v.agent);
+    node('span',agentName(v.agent),meta,'tag '+agentClass(v.agent));
     const projLabel=(v.projectName&&v.projectName!==v.project)?v.projectName:(v.folder?v.folder.split(/[\\/]/).filter(Boolean).pop():'');
     if(projLabel)node('span',projLabel,meta,'proj-chip'+(v.captureMode==='touched'?' auto':''));
     if(v.files?.length)node('span',T('파일 {0}개', v.files.length),meta,'chg-pill');
@@ -238,7 +241,7 @@ function timeline(r,parent){
   const d=section(T('실행 이력 ({0}', r.events.length)+')',parent), list=node('ol',null,d,'event-list');
   for(const e of r.events){
     const b=e.body,s=b.step;
-    const title=e.type==='file.edited'?T('{0} 편집 도구 완료 · {1}', (names[b.agent]||b.agent), b.file):
+    const title=e.type==='file.edited'?T('{0} 편집 도구 완료 · {1}', agentName(b.agent), b.file):
       e.type==='job.step'?[s.label||s.tool,s.state].filter(Boolean).join(' · '):
       e.type==='tool.result'?[T('도구 결과'),b.state,b.exitCode!=null?T('종료 코드 {0}', b.exitCode):''].filter(Boolean).join(' · '):
       ({'job.start':T('작업 시작'),'job.session':T('세션 연결'),'job.note':T('실행 알림'),'agent.ready':T('실행 환경'),'approval.ask':T('승인 요청'),'approval.done':T('승인 응답'),'workspace.shared':T('같은 폴더 동시 사용'),'context.followup':T('추가로 전달한 맥락')}[e.type]||e.type);
@@ -507,12 +510,12 @@ async function show(id){
   if(r.parent)linkVersion(T('부모 작업 열기'),r.parent,banner).className='sm';
   const request=node('section',null,article,'card user');
   const requestMeta=node('div',null,request,'meta');
-  node('span',T('사용자 → {0}', (names[i.agent]||i.agent)),requestMeta,'who '+i.agent);
+  node('span',T('사용자 → {0}', agentName(i.agent)),requestMeta,'who '+agentClass(i.agent));
   node('time',date(r.started),requestMeta).dateTime=r.started;
   node('div',null,request,'body').innerHTML=md(reqText(i.request));
-  const result=node('section',null,article,'card '+i.agent);
+  const result=node('section',null,article,'card '+agentClass(i.agent));
   const meta=node('div',null,result,'meta');
-  node('span',names[i.agent]||i.agent,meta,'who '+i.agent);
+  node('span',agentName(i.agent),meta,'who '+agentClass(i.agent));
   const status=node('span',T(r.status),meta,'outcome');
   if(f)status.dataset.ok=String(f.ok);
   if(f?.at)node('time',date(f.at),meta).dateTime=f.at;
@@ -550,10 +553,10 @@ async function show(id){
   });
   if(r.children?.length || r.branches?.length){
     const branches=section(T('후속 작업과 복원 폴더'),p);
-    for(const v of r.children||[])linkVersion((names[v.agent]||v.agent)+' · '+reqText(v.request),v.id,node('p',null,branches));
+    for(const v of r.children||[])linkVersion(agentName(v.agent)+' · '+reqText(v.request),v.id,node('p',null,branches));
     for(const b of r.branches||[]){const line=node('p',null,branches);node('span',(b.point==='before'?T('시작 전'):T('종료 후'))+' · ',line);const a=node('a',b.folder,line);a.href='/?workFolder='+encodeURIComponent(b.folder);}
   }
-  if(r.related?.length){const group=section(T('연결된 위임·검토·팀 작업'),p);for(const v of r.related)linkVersion((names[v.agent]||v.agent)+' · '+reqText(v.request),v.id,node('p',null,group));}
+  if(r.related?.length){const group=section(T('연결된 위임·검토·팀 작업'),p);for(const v of r.related)linkVersion(agentName(v.agent)+' · '+reqText(v.request),v.id,node('p',null,group));}
 }
 const fail=e=>{get('dot').classList.remove('on');get('message').textContent=e.message;};
 let timer;
@@ -716,7 +719,7 @@ function conversationHistory(){
     const end=Math.min(items.length,shown+40);
     for(const {kind,data:r} of items.slice(shown,end)){
       const card=node('section',null,feed,'card'),meta=node('div',null,card,'meta');
-      node('span',names[r.agent]||r.agent||T('기록'),meta,'tag '+r.agent);
+      node('span',agentName(r.agent)||T('기록'),meta,'tag '+agentClass(r.agent));
       const label=kind==='message'?({user:T('사용자 요청'),assistant:T('답변'),note:T('메모')}[r.role]||r.role):
         kind==='files'?T('파일 변경'):(r.status&&T(r.status))||(r.ok===false||r.ok===0?T('실패·중단'):r.ok===true||r.ok===1?T('실행 완료'):T('실행 기록'));
       node('strong',label,meta);

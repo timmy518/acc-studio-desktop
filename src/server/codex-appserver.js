@@ -465,8 +465,9 @@ function createCodexAppServer(deps) {
       const thread = res.thread || {};
       if (!thread.id) throw new Error(T('thread id를 받지 못했습니다'));
       // the reply states what the thread really runs with: never start a turn in a wider sandbox than this mode asked for
-      const got = res.sandbox && res.sandbox.type;
-      if (got && !(SANDBOX_RANK[got] <= SANDBOX_RANK[pol.want])) return finish(false, T`Codex가 요청한 샌드박스(${pol.sandbox})보다 넓은 권한(${got})으로 스레드를 열어 턴을 시작하지 않았습니다. Codex 설정(config.toml이나 관리 정책)을 확인하세요.`);
+      const got = res.sandbox?.type;
+      const network = pol.want === 'readOnly' && res.sandbox?.networkAccess === true;
+      if (network || (got && !(SANDBOX_RANK[got] <= SANDBOX_RANK[pol.want]))) return finish(false, T`Codex가 요청한 샌드박스(${pol.sandbox})보다 넓은 권한(${network ? 'networkAccess' : got})으로 스레드를 열어 턴을 시작하지 않았습니다. Codex 설정(config.toml이나 관리 정책)을 확인하세요.`);
       if (res.approvalsReviewer && res.approvalsReviewer !== 'user' && pol.reviewer === 'user' && !pol.askNothing) deps.onNote(job, T`Codex 설정이 승인 검토를 ${res.approvalsReviewer}에 맡기고 있어 승인 카드가 뜨지 않을 수 있습니다`);
       st.threadId = thread.id; st.model = res.model || thread.model || st.model;
       deps.onSession(job, thread.id, thread,{model:st.model,sandbox:res.sandbox?.type,approvalPolicy:res.approvalPolicy,approvalsReviewer:res.approvalsReviewer});

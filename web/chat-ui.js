@@ -519,7 +519,7 @@ function setupAccounts() {
     el.type = 'button'; el.onclick = click; el.disabled = disabled;
     return el;
   };
-  const name = r => r.id === 'auto' ? T('기존 CLI 로그인') : [r.alias, r.host].filter(Boolean).join(' · ');
+  const name = r => r.id === 'auto' ? T('기존 CLI 로그인') : r.alias;
   const current = () => state.sel?.root || '';
   const visible = () => panel.style.display !== 'none';
   let seq = 0, timer, last, root = '';
@@ -613,7 +613,7 @@ function setupAccounts() {
     function edit(actions, parent, item) {
       actions.append(button(T('별칭 변경'), () => aliasForm(parent, agent, item, shared), busy));
       actions.append(button(T('목록에서 삭제'), () => {
-        if (confirm(T('「{0}」 별칭을 삭제할까요? 로그인과 대화 기록, 사용량은 유지됩니다. 이 별칭을 선택한 NAS 대화는 계정을 다시 지정해야 합니다.', item.alias)))
+        if (confirm(T('「{0}」 별칭을 삭제할까요? 로그인과 대화 기록, 사용량은 유지됩니다.', item.alias)))
           send('forget', item);
       }, busy || shared.blocked));
     }
@@ -629,9 +629,9 @@ function setupAccounts() {
         }, busy || !r.email));
       }
       if (r.signedIn) {
-        actions.append(button(T('다른 계정으로 로그인'), () => switchTo(), busy));
         if (!active && !shared.blocked && r.email)
           actions.append(button(T('현재 계정 저장'), () => aliasForm(row, agent, null, shared), busy));
+        actions.append(button(T('다른 계정으로 로그인'), () => switchTo(), busy));
         actions.append(button(T('로그아웃'), () => {
           if (confirm(T('이 PC의 기존 CLI에서 로그아웃합니다. 같은 로그인을 쓰는 다른 앱에도 영향을 줄 수 있습니다. 계속할까요?'))) send('logout');
         }, busy));
@@ -672,7 +672,6 @@ function setupAccounts() {
     row.append(head);
     const signed = r.pending === 'login' ? T('실행 PC의 브라우저에서 로그인을 마치세요.') :
       r.pending ? T('로그아웃 중…') : r.failed ? T('CLI 상태 확인 실패') :
-      data.central && r.id === 'auto' ? T('배정된 PC의 로그인 사용') :
       r.signedIn == null ? T('상태 미확인') : r.signedIn ? T('로그인됨') : T('로그인 필요');
     row.append(element('div', 'acct-info', [signed, r.email, r.plan].filter(Boolean).join(' · ')));
     const keys = Object.keys(r.windows || {});
@@ -724,8 +723,7 @@ function setupAccounts() {
     content.append(element('div', 'acct-scope', root ? T('이 대화 · {0}', context) : T('전체 기본값')));
     content.append(element('div', 'hint', root ? T('이 대화에서 선택한 계정이 기본 계정보다 우선합니다. 이미 보낸 요청의 계정은 유지됩니다.') :
       T('대화를 선택한 뒤 이 화면을 열면 대화별로 계정을 지정할 수 있습니다.')));
-    if (!data.local) content.append(element('div', 'hint', data.central ? T('로그인과 계정 추가는 각 실행 PC의 로컬 ACC에서 진행하세요.') :
-      T('로그인과 기본 계정 변경은 서버가 실행되는 PC의 로컬 창에서 가능합니다.')));
+    if (!data.local) content.append(element('div', 'hint', T('계정 추가와 로그인은 실행 PC의 로컬 ACC 창에서 하세요. 도메인이나 Tailscale 주소에서는 대화별 Claude·Codex 계정만 선택할 수 있습니다.')));
     const pending = data.accounts.some(r => r.pending || r.checking);
     for (const choice of data.choices) {
       const { agent } = choice, items = data.accounts.filter(r => r.agent === agent);
@@ -736,9 +734,9 @@ function setupAccounts() {
       head.append(title);
       if (agent !== 'antigravity' && data.local) head.append(button(T('＋ 계정 추가'), () => aliasForm(head, agent), pending));
       section.append(head);
-      if (agent !== 'antigravity' || data.central) {
+      if (agent !== 'antigravity') {
         const picks = element('div', 'row');
-        if (data.local || data.central) selector(picks, choice, items, false);
+        if (data.local) selector(picks, choice, items, false);
         if (root) selector(picks, choice, items, true);
         if (picks.childElementCount) section.append(picks);
       } else if (data.local) section.append(element('div', 'hint', T('계정을 별칭으로 저장해 두고 전환할 때 Google에서 다시 로그인하세요. 이 PC에서는 한 번에 한 계정만 사용합니다.')));
@@ -757,6 +755,7 @@ function setupAccounts() {
     if (data?.local && !data.accounts.some(r => r.pending || r.checking)) await request('status');
   }
   $('#accountsBtn').onclick = open;
+  $('#accountsMenuBtn').onclick = open;
   $('#accountsRefresh').onclick = open;
   $('#accountsBack').onclick = openSettings;
   return () => { if (visible() && root !== current()) open(); };

@@ -19,9 +19,23 @@ function eventLine(type, data) {
 function createWindowEvents({ versions, jobs }) {
   const clients = new Set();
 
+  function close(client) {
+    if (!clients.delete(client)) return;
+    try { client.res.end(); } catch { /* already gone */ }
+  }
+
+  function pruneRevoked() {
+    for (const client of clients) {
+      try {
+        if (client.checkAuth && !client.checkAuth()) close(client);
+      } catch { close(client); }
+    }
+  }
+
   function sendAll(message) {
-    for (const res of clients) {
-      try { res.write(message); } catch { clients.delete(res); }
+    pruneRevoked();
+    for (const client of clients) {
+      try { client.res.write(message); } catch { close(client); }
     }
   }
 
@@ -48,20 +62,24 @@ function createWindowEvents({ versions, jobs }) {
     sendAll(eventLine(type, data));
   }
 
-  function connect(req, res, replay) {
+  function connect(req, res, replay, checkAuth = req.checkAuth) {
     res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.write(': connected\n\n');
-    clients.add(res);
-    replay((type, data) => res.write(eventLine(type, data)));
-    req.on('close', () => clients.delete(res));
+    const client = { res, checkAuth };
+    clients.add(client);
+    req.on('close', () => clients.delete(client));
+    try {
+      if (checkAuth && !checkAuth()) return close(client);
+      replay((type, data) => res.write(eventLine(type, data)));
+    } catch { close(client); }
   }
 
-  return { broadcast, ping, connect };
+  return { broadcast, ping, connect, pruneRevoked };
 }
 
 function createWindowStatus({
   json, windowEvents, AGENTS, LOG, LAN, PORT, sessions, norm, defaultCwd, instructionsFor,
-  central, cache, refresh, running, queues, jobRoot, queuedView, pendingApprovals, busyReason,
+  cache, refresh, running, queues, jobRoot, queuedView, pendingApprovals, busyReason,
   bins, leadAvailable,
   refreshCodexModels, modelChoices, claudeCliState, hasAgentAvailable,
   access, terminals, browserPane, reviewDefault, turnTimeoutMs,
@@ -97,7 +115,6 @@ function createWindowStatus({
     await refreshCodexModels();
     refresh();
     return json(res, 200, {
-      ...(central && { central: central.info() }),
       log: LOG, logSize: cache.cur.size, archives: cache.archives.size, total: cache.entries.length,
       host: os.hostname(), lang: { current: i18n.current(), chosen: i18n.chosen(), system: i18n.systemLang() },
       defaultCwd: defaultCwd(), folders: folderList(), sessions: sessions.byFolder,
@@ -133,8 +150,10 @@ function createWindowStatus({
     for (const card of pendingApprovals()) send('approval.ask', card);
   }
 
+  if (windowEvents?.pruneRevoked) access?.onAuthRevoke?.(windowEvents.pruneRevoked);
+
   function events(req, res) {
-    windowEvents.connect(req, res, replay);
+    windowEvents.connect(req, res, replay, access?.authed ? () => access.authed(req) : req.checkAuth);
   }
 
   function approvals(req, res) {

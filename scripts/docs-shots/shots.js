@@ -98,6 +98,7 @@ const sidePane = (type, args, ready, { view, wait = 900, readyJs, ms = 10000 } =
   { pane: type, args, ready, readyJs, ms, wait },
   ...(view ? [{ click: `#sidePanel .sp-host:not([hidden]) .sp-seg button[data-view="${view}"]`, wait: 900 }] : [])
 ];
+const REMOTE_CHROME = { '/api/browser/tabs': async ({ getJ }) => ({ ...await getJ('/api/browser/tabs'), remote: true }) };
 const FILE_READY = '.sp-src, .sp-md, .sp-img, .code-diff-card';
 const paneFile = (p, o = {}) => sidePane('file', { path: p, conv: '@conv', cwd: '@cwd' }, FILE_READY, o);
 // terminal tabs (web/side-terminal.js) draw with xterm.js; what they show is in its rows
@@ -114,6 +115,33 @@ const sectionOf = (card, re) => `[...${card}.querySelectorAll('details.record-se
 module.exports = ({ lang, D, ui, uiRe }) => {
 // /cluster with no workers and no gh login (the project shots are about the registration list below)
 const QUIET_CLUSTER = { coordinator: { hostname: 'DEMO-PC', role: 'coordinator', platform: 'win32', cpus: 8, memFreeMb: 9120, memTotalMb: 16384 }, onlineWorkers: 0, totalCpus: 8, totalMemFreeMb: 9120, capabilities: {}, tailscale: { available: false }, workers: [], tasks: [] };
+const gwQ = lang === 'en' ? 'Which cases should I check when rounding a price?' : '가격을 반올림할 때 어떤 경우를 확인하면 좋을까요?';
+const gwA = lang === 'en' ? 'Try values just below, at and above the midpoint. For two decimal places, compare 1.234, 1.235 and 1.236.' :
+  '반올림 경계 바로 앞과 경계값, 바로 뒤를 비교하세요. 소수 둘째 자리까지 표시한다면 1.234, 1.235, 1.236을 확인하면 됩니다.';
+const gwReady = { '/api/gemini-web': { ok: true, state: 'ready', link: 'sample', mine: true, account: true } };
+const gwCheck = state => ({ '/api/gemini-web': { ...gwReady['/api/gemini-web'], state, sender:true,
+  id:'sample-request', actionId:'sample-action', style:'tools', mode:'safe', folder:'checkout',
+  proposal: { tool:'edit', path:'tests/rounding.js', before:'check(1.235, 1.24);',
+    after:'check(1.234, 1.23);\ncheck(1.235, 1.24);\ncheck(1.236, 1.24);' },
+  result: lang === 'en' ? 'Saved · tests/rounding.js · 184 bytes\n\nAdded cases for 1.234, 1.235 and 1.236.' :
+    '파일 저장 완료 · tests/rounding.js · 184 bytes\n\n1.234, 1.235, 1.236 세 경우를 추가했습니다.' } });
+const gwLead = `(() => {
+  const el = id => document.getElementById(id);
+  el('gwStyle').value = 'lead';
+  for (const box of el('gwPeers').querySelectorAll('input')) box.checked = box.value !== 'antigravity';
+  el('gwShare').checked = true;
+  el('gwContext').value = ${JSON.stringify(lang === 'en' ? 'Checkout · Price rounding\n\nUser · Round the unit price to two decimal places.\nGPT · I will check the midpoint first.' :
+    '결제 · 가격 반올림\n\n사용자 · 단가를 소수점 둘째 자리까지 표시해 주세요.\nGPT · 먼저 경곗값을 확인하겠습니다.')};
+  el('gwStyle').dispatchEvent(new Event('change'));
+})()`;
+const gwFill = `document.querySelector('#gwQuestion').value = ${JSON.stringify(gwQ)}; document.querySelector('#gwQuestion').dispatchEvent(new Event('input'))`;
+const gwPaste = `document.querySelector('#gwReply').value = ${JSON.stringify(gwA)}; document.querySelector('#gwReply').dispatchEvent(new Event('input'))`;
+const gwPrep = [{ click: '#agGeminiWeb' }, { waitFor: '#gwDialog[data-link="ready"]' }, { eval: gwFill }];
+const gwCard = `(() => {
+  const card = GeminiWeb.card({ role: 'note', agent: 'codex', ts: '2026-05-28T06:45:00.000Z', session_id: state.sel.root,
+    summary: ${JSON.stringify(gwQ + gwA)}, geminiWeb: { start: 0, length: ${gwQ.length}, answer: ${gwQ.length} } });
+  document.querySelector('#list').append(card); card.scrollIntoView({block:'center'});
+})()`;
 const NO_GH = { ok: false, error: lang === 'en' ? 'gh CLI is not logged in' : 'gh CLI 로그인 안 됨' };
 const leadSetup = (auto, start = false) => [
   { click: '#agClaude' }, { click: '#optMenu > button' }, { click: '#leadBtn' },
@@ -182,15 +210,7 @@ return [
   { name: 'desktop-start', title: '데스크톱 · 독립 실행', desktop: 'own', width: 1024, height: 740,
     desc: '내장 서버를 시작합니다. 기본 접속 범위는 이 PC입니다.', how: '처음 실행할 때의 한국어 연결 화면' },
   { name: 'desktop-remote', title: '데스크톱 · 원격 서버 연결', desktop: 'remote', width: 1024, height: 740,
-    desc: 'NAS 또는 다른 PC에서 실행 중인 서버의 HTTPS 주소를 입력합니다.', how: '원격 서버 연결을 선택하고 예시 주소를 입력한 화면' },
-  { name: 'desktop-existing-outage', title: '데스크톱 · 기존 로컬 서버 연결 장애', desktop: 'existing-outage', width: 1080, height: 860,
-    desc: '현재 PC에서 시작하던 웹 서버가 멈춘 경우에도 설정에서 비상 독립 실행을 열 수 있습니다.', how: '기존 로컬 서버에 다시 연결하는 상태를 사용' },
-  { name: 'desktop-emergency', title: '데스크톱 · 비상 독립 실행', desktop: 'emergency', width: 1080, height: 780,
-    desc: 'PC의 내장 서버를 사용합니다. 종료하면 원래 연결 설정으로 돌아갑니다.', how: '비상 독립 실행 중 설정을 연 상태를 사용' },
-  { name: 'desktop-nas', title: '데스크톱 · NAS 주소와 최근 기록', desktop: 'remote-nas', width: 1080, height: 1140,
-    desc: 'NAS의 기본 주소와 두 개의 예비 주소를 검사하고 자동 전환과 최근 대화 암호화 보관을 선택합니다.', how: '실제 연결 화면에 시연용 HTTPS 주소 세 개와 검사 결과를 표시' },
-  { name: 'desktop-nas-recovery', title: '데스크톱 · NAS 연결 장애와 비상 독립 실행', desktop: 'remote-recovery', width: 1080, height: 920,
-    desc: '작성 중인 내용을 보호하며 재연결, 최근 대화 열람, 비상 독립 실행을 선택할 수 있습니다.', how: '데스크톱 설정 화면에 시연 서버의 연결 끊김과 저장된 발췌본 유무를 표시' },
+    desc: '다른 PC에서 실행 중인 서버의 HTTPS 주소를 입력합니다.', how: '원격 서버 연결을 선택하고 예시 주소를 입력한 화면' },
   { name: 'desktop-remote-bar', title: '데스크톱 · 원격 로그인 주소', desktop: 'remote-bar', width: 1120, height: 40,
     desc: '비밀번호를 입력하기 전에 도구 모음에서 접속 주소를 확인합니다.', how: '로그인 전의 도구 모음에 예시 주소를 표시' },
   { name: 'desktop-remote-connected', title: '데스크톱 · 원격 연결 상태', desktop: 'remote-connected', width: 1024, height: 740,
@@ -223,13 +243,8 @@ return [
     prep: updateBanner('refresh'), desc: '서버가 새 버전을 적용하면 열린 창에서 새로고침할 수 있습니다. 쓰던 글과 선택한 대화는 유지됩니다.' },
   { name: 'chat-limits', title: '위쪽 줄 · 구독 한도 표시', url: '/', clip: '#limitBadge', pad: 6,
     desc: '모델마다 5시간 창과 주간 창의 사용률을 보여 주는 한도 표시. 시연 값(Claude 42%·18% 등)은 미리 넣어 둔 것입니다.', how: '재현: 한도 값은 시연용 파일(usage-limits.json)에 미리 넣음' },
-  { name: 'chat-nas-standby', title: 'NAS 중앙 서버 · 열람 전용', url: '/#c=@fix', height: 800,
-    intercept: { '/api/meta': async ({ getJ }) => ({ ...await getJ('/api/meta'), central: { role: 'nas-coordinator', protocol: 1, standby: true } }) },
-    prep: openTools,
-    desc: '이전 확인 중인 NAS에서 도구 메뉴와 전송이 잠긴 입력창을 함께 봅니다.',
-    how: '시연 서버의 메타데이터에 열람 전용 NAS 상태를 지정' },
   { name: 'chat-menu-tools', title: '「도구 ▾」 메뉴', url: '/', prep: openTools, clip: '#toolsBtn|#toolsBtn + .menu', pad: 6,
-    desc: '위쪽 줄의 「도구 ▾」를 연 모습. 작업 기록·다기기 클러스터·자동 백업 화면으로 가는 링크와 옆 패널·사용량·예약·팀·프로젝트·Codex 승인·접속 패널, 맨 아래 연결 상태.' },
+    desc: '위쪽 줄의 「도구 ▾」를 연 모습. 작업 기록·다기기 클러스터·자동 백업 화면으로 가는 링크와 옆 패널·사용량·AI 계정 관리·예약·팀·프로젝트·Codex 승인·접속 패널, 맨 아래 연결 상태.' },
   { name: 'chat-menu-filter', title: '「필터」 메뉴', url: '/', prep: [{ click: '#filterBtn' }], clip: 'header .search|#filterBtn + .menu', pad: 6,
     desc: '위쪽 줄의 「필터」를 연 모습. 보이는 항목(모델별 답변, 사용자 입력)과 전체 보기에서 폴더·컴퓨터로 좁히는 선택.' },
   { name: 'chat-conv-list', title: '대화 목록', url: '/#c=@fix', clip: '#side', pad: 0, live: true,
@@ -261,8 +276,39 @@ return [
     how: '재현: 이 대화에서는 메뉴가 높이 제한(560px)보다 길어 안에서 스크롤되므로, 찍을 때만 제한을 풀어 항목 전체를 한 번에 찍음',
     clip: '#banner|#banner .menuwrap .menu', pad: 6,
     desc: '고른 대화 줄의 「대화 메뉴 ▾」를 연 모습. 이름 바꾸기, 작업 기록, 고정, 숨기기, 내보내기(.md), 요약, 스냅샷, 검토 설정, 포크, 전달, 역할, 프로젝트, 「다른 곳에서 열기」(터미널·앱), 맨 아래 구분선 아래의 「대화 삭제」.' },
+  { name: 'chat-gemini-web', title: 'Gemini Web · Chrome 연결 안내', url: '/#c=@fix', height: 1080,
+    prep: [{ click: '#agGeminiWeb' }, { waitFor: '#gwSetup[open]' }], clip: '#gwDialog', pad: 6,
+    desc: 'Chrome에 ACC 주소를 등록하고 모든 대화 또는 한 대화만 연결하는 순서와 확장 프로그램 ZIP.' },
+  { name: 'chat-gemini-ready', title: 'Gemini Web · 질문 보내기', url: '/#c=@fix',
+    intercept: { '/api/gemini-web': {...gwReady['/api/gemini-web'],autoApprove:true} }, prep: gwPrep, clip: '#gwDialog', pad: 6,
+    desc: '다른 기기·모델의 질문 자동 승인 상태를 확인하고 작업 방식과 공유할 맥락을 고릅니다.' },
+  { name: 'chat-gemini-lead', title: 'Gemini Web · 협업 모델과 맥락 선택', url: '/#c=@fix', height: 1080,
+    intercept: gwReady, prep: [...gwPrep, { eval: gwLead }], clip: '#gwDialog', pad: 6,
+    desc: 'Gemini 지휘를 고른 뒤 함께할 모델을 선택하고 전송할 대화 내용을 편집합니다.', how: '예시 대화로 채운 맥락 미리보기' },
+  { name: 'chat-gemini-proposal', title: 'Gemini Web · 도구 요청 확인', url: '/#c=@fix',
+    intercept: gwCheck('proposal'), prep: [{ click: '#agGeminiWeb' }, { waitFor: '#gwDialog[data-link="proposal"]' }],
+    clip: '#gwDialog', pad: 6, desc: '프로젝트 폴더, 대상 파일과 변경 내용을 확인하고 한 번만 허용하거나 거절합니다.' },
+  { name: 'chat-gemini-result', title: 'Gemini Web · 공유할 결과 편집', url: '/#c=@fix',
+    intercept: gwCheck('result'), prep: [{ click: '#agGeminiWeb' }, { waitFor: '#gwDialog[data-link="result"]' }],
+    clip: '#gwDialog', pad: 6, desc: '필요한 내용만 편집해 Gemini에 보내거나 원래 결과를 ACC에만 기록합니다.' },
+  { name: 'chat-gemini-mobile', title: 'Gemini Web · 휴대폰에서 질문 보내기', url: '/#c=@fix',
+    intercept: { '/api/gemini-web': {...gwReady['/api/gemini-web'],mine:false,autoApprove:true} }, prep: gwPrep, width: 390, height: 844,
+    desc: '자동 승인이 켜져 있으면 로그인한 휴대폰에서 직접 보낸 질문이 Chrome에서 추가 확인 없이 전송됩니다.' },
+  { name: 'chat-gemini-manual', title: 'Gemini Web · 직접 기록', url: '/#c=@fix', height: 1040,
+    prep: [{ click: '#agGeminiWeb' }, { waitFor: '#gwSetup[open]' }, { click: '#gwSetup summary' },
+      { click: '#gwManual summary' }, { eval: gwFill + '; ' + gwPaste }], clip: '#gwDialog', pad: 6,
+    desc: '연결 없이도 질문을 복사하고, Gemini에서 받은 답변을 붙여넣어 기록할 수 있습니다.', how: '실제 입력창에 예시 질문과 답변 입력' },
+  { name: 'chat-gemini-answer', title: '대화 기록 · Gemini Web 답변', url: '/#c=@fix',
+    prep: [{ eval: gwCard }], clip: '.gw-card', pad: 6,
+    desc: '한 쌍의 질문과 답변이 출처와 함께 표시됩니다. 답변을 복사하거나 다른 모델의 초안으로 가져올 수 있습니다.', how: '실제 카드에 예시 질문과 답변 표시' },
+  { name: 'chrome-gemini-choose', title: 'Chrome 확장 · Gemini에 연결할 대화', geminiPanel: 'choose', width: 410, height: 920, clip: 'body', pad: 0, settle: 200,
+    desc: '계정 연결 전에 자동 재연결과 다른 기기·모델의 질문 자동 승인을 각각 선택합니다. 대화 하나만 연결할 수도 있습니다.', how: '실제 확장 창에 예시 대화 표시' },
+  { name: 'chrome-gemini-account', title: 'Chrome 확장 · 모든 ACC 대화 연결', geminiPanel: 'account', width: 410, height: 920, clip: 'body', pad: 0, settle: 200,
+    desc: '연결 중에 다른 기기·모델의 질문 자동 승인을 켜거나 끄고, 저장한 대화 연결을 지우거나 연결을 끊습니다.', how: '실제 확장 창에 예시 서버 표시' },
+  { name: 'chrome-gemini-review', title: 'Chrome 확장 · Gemini에 보낼 질문 확인', geminiPanel: 'review', width: 410, height: 920, clip: 'body', pad: 0, settle: 200,
+    desc: '다른 ACC 로그인에서 온 질문을 검토하고 이번 질문만 전송하거나 거절합니다.', how: '실제 확장 창에 예시 질문 표시' },
   { name: 'chat-composer', title: '입력줄', url: '/#c=@fix', clip: '#composer', pad: 0,
-    desc: '입력줄. 위쪽 두 줄: 첫 줄은 받는 모델 탭(Claude·GPT (Codex)·Antigravity·여러 모델)과 권한 선택·「옵션 ▾」, 둘째 줄은 모델·강도 선택과 「↯ 울트라코드」 단추(Claude일 때). 그 아래 보낼 대화, 입력칸과 ＋ 첨부·⇢ 다른 대화로·◉ 음성 입력·컨텍스트 사용률(%)·보내기, 맨 아래 폴더 줄(⌂ 작업 폴더, 이어서, 세션, 새 대화, 지시문). (「권한·폴더 ▾」 단추는 휴대폰 폭에서만 나옵니다.)' },
+    desc: '입력줄. 위쪽 두 줄: 첫 줄은 받는 모델 탭(Claude·GPT (Codex)·Antigravity·Gemini Web·여러 모델)과 권한 선택·「옵션 ▾」, 둘째 줄은 모델·강도 선택과 「↯ 울트라코드」 단추(Claude일 때). 그 아래 보낼 대화, 입력칸과 ＋ 첨부·⇢ 다른 대화로·◉ 음성 입력·컨텍스트 사용률(%)·보내기, 맨 아래 폴더 줄(⌂ 작업 폴더, 이어서, 세션, 새 대화, 지시문). (「권한·폴더 ▾」 단추는 휴대폰 폭에서만 나옵니다.)' },
   { name: 'chat-composer-options', title: '입력줄 · 「옵션 ▾」', url: '/#c=@fix', prep: [{ click: '#optMenu > button' }],
     clip: '#composer|#optMenu.open .menu', pad: 0, desc: '「옵션 ▾」를 연 모습. 스냅샷, 지휘 모드와 토론 모드. (울트라코드는 이 메뉴가 아니라 둘째 줄의 「↯ 울트라코드」 단추입니다.)' },
   { name: 'chat-lead-manual', title: '지휘 모드 · 직접 지정', url: '/#c=@fix', height: 960,
@@ -593,30 +639,35 @@ return [
     clip: '#sidePanel', pad: 0,
     desc: '대화 「README 설치 안내」에서 Codex가 실행하고 있는 npm test의 출력을 연 「실행 출력: …」 탭. 머리에 「● 실행 중 · Codex가 실행한 명령 · 읽기 전용」이 있고, 화면에는 지금까지 온 출력(테스트 이름이 한 줄씩)이 보이며 입력은 받지 않습니다. 작업 과정의 그 명령 줄에 생기는 ▤ 단추로 엽니다.',
     how: '재현: app-server 방식(codexRunner appserver)으로 돈 가짜 Codex가 명령 출력을 조각으로 보내는 동안 찍음' },
-  { name: 'chrome-connect', title: 'Chrome 확장 · 탭 연결', chromePanel: 'connect', width: 442, height: 530, settle: 200,
+  { name: 'chrome-account', title: 'Chrome 확장 · 자동 연결 설정', chromePanel: 'account', width: 410, height: 920, clip: 'body', pad: 0, settle: 200,
+    desc: '로그인한 ACC 주소를 확인하고 이 Chrome 프로필에서 자동 연결을 켭니다.', how: '실제 확장 화면에 예시 주소 표시' },
+  { name: 'chrome-choose', title: 'Chrome 확장 · 대화 선택', chromePanel: 'choose', width: 410, height: 920, clip: 'body', pad: 0, settle: 200,
+    desc: '같은 주소에서 여러 대화가 열려 있을 때 공유할 대화 하나를 고릅니다.', how: '실제 확장 화면에 예시 대화 표시' },
+  { name: 'chrome-connect', title: 'Chrome 확장 · 탭 연결', chromePanel: 'connect', width: 410, height: 920, clip: 'body', pad: 0, settle: 200,
     desc: '확장 아이콘을 누른 탭의 사이트와 코드 입력란.', how: '실제 확장 화면에 예시 사이트 표시' },
-  { name: 'chrome-review', title: 'Chrome 확장 · 요청 확인', chromePanel: 'review', width: 442, height: 711, settle: 200,
+  { name: 'chrome-review', title: 'Chrome 확장 · 요청 확인', chromePanel: 'review', width: 410, height: 920, clip: 'body', pad: 0, settle: 200,
     desc: '안전 모드에서 한 번, 이번 턴, 이 사이트 또는 항상 허용을 고르거나 거절하는 화면.', how: '실제 확장 화면에 모의 요청 표시' },
-  { name: 'chrome-permissions', title: 'Chrome 확장 · 저장한 허용 취소', chromePanel: 'permissions', width: 442, height: 567, settle: 200,
+  { name: 'chrome-permissions', title: 'Chrome 확장 · 저장한 허용 취소', chromePanel: 'permissions', width: 410, height: 920, clip: 'body', pad: 0, settle: 200,
     desc: '연결한 사이트의 허용을 취소하거나 저장한 허용을 모두 지울 수 있습니다.', how: '실제 확장 화면에 예시 사이트 표시' },
   { name: 'side-pane-chrome-menu', title: '옆 패널 · 새 탭 메뉴', url: '/#c=@fix', height: 990,
     prep: [{ waitFor: '#banner .bn', ms: 10000 }, ...paneFile('src/cart.js'), { click: '#sidePaneMenuBtn', wait: 850 }],
     clip: '#sidePaneMenuBtn|#sidePaneMenu', pad: 6,
     desc: '「파일 ▾」 메뉴의 「새 탭」에서 새 브라우저 탭을 열거나 로그인한 Chrome 탭을 연결합니다.' },
-  { name: 'side-pane-chrome', title: '옆 패널 · Chrome 탭 연결', url: '/#c=@fix', height: 680,
+  { name: 'side-pane-chrome-linked', title: '옆 패널 · ACC 로그인으로 연결됨', url: '/#c=@fix', height: 605,
+    intercept: { ...REMOTE_CHROME, '/api/browser/chrome-status': { ok: true, state: 'connected', id: 'demo', account: true, managed: true, origin: 'https://example.com' } },
+    prep: [{ waitFor: '#banner .bn', ms: 10000 }, ...sidePane('chrome', {}, '.sb-chrome.is-linked')],
+    clip: '#sidePanel', pad: 0,
+    desc: '이 대화에 공유한 사이트를 확인하고 연결을 끊을 수 있습니다.', how: '원격 조작이 켜진 상태와 예시 사이트 연결을 재현' },
+  { name: 'side-pane-chrome-ready', title: '옆 패널 · Chrome 자동 연결 준비', url: '/#c=@fix', height: 605,
+    intercept: REMOTE_CHROME,
+    prep: [{ waitFor: '#banner .bn', ms: 10000 }, { eval: "document.documentElement.dataset.accReady='v1'" },
+      ...sidePane('chrome', {}, '.sb-chrome.is-ready')],
+    clip: '#sidePanel', pad: 0,
+    desc: 'ACC 로그인과 확장 등록을 확인하고 탭 선택을 기다립니다.', how: '원격 조작이 켜진 상태와 확장의 준비 신호를 재현하고 실제 탭은 공유하지 않음' },
+  { name: 'side-pane-chrome', title: '옆 패널 · Chrome 탭 연결', url: '/#c=@fix', height: 810,
     prep: [{ waitFor: '#banner .bn', ms: 10000 }, ...sidePane('chrome', {}, '.sb-chrome-actions')],
     clip: '#sidePanel', pad: 0,
-    desc: '선택한 대화에 Chrome 탭을 연결하는 안내와 일회용 코드 발급 버튼입니다.', how: '실제 연결 화면. 코드는 발급하지 않음' },
-  { name: 'side-pane-chrome-worker', title: '옆 패널 · NAS에 연결한 PC의 Chrome', url: '/#c=@fix', height: 780,
-    prep: [{ waitFor: '#banner .bn', ms: 10000 }, { eval: `(async () => {
-      const original = window.fetch;
-      window.fetch = (url, options) => url === '/api/browser/tabs' ?
-        Promise.resolve(new Response(JSON.stringify({ available: false, chrome: true, remote: true,
-          chromeWorkers: [{ id: 'studio', name: 'Studio PC' }] }))) : original(url, options);
-      await SideBrowser.refresh();
-    })()` }, ...sidePane('chrome', {}, '.sb-chrome select')],
-    clip: '#sidePanel', pad: 0,
-    desc: 'NAS에 연결한 실행 PC 중 Chrome 탭을 연결할 PC를 선택합니다.', how: '실제 연결 화면에 예시 PC를 표시. 코드 발급 전' },
+    desc: '확장 다운로드, ACC 로그인으로 연결하는 방법과 서버 PC용 일회용 코드 발급 버튼입니다.', how: '실제 연결 화면. 코드는 발급하지 않음' },
   { name: 'side-pane-browser', title: '옆 패널 · 브라우저', url: '/#c=@fix', height: 780,
     // the tab belongs to the conversation on screen, so the selection from the address has to be there before it opens
     prep: [{ waitFor: '#banner .bn', ms: 10000 }, { browserOpen: '/', wait: 800 },
@@ -766,23 +817,6 @@ return [
     clip: 'main', pad: 0, height: 700,
     desc: '다른 기기(로그인한 휴대폰 등)에서 /backup을 열고 단추를 누른 모습. 「이 설정은 이 PC에서 연 창(http://localhost:서버 포트)에서만 보고 바꿀 수 있습니다. …」 안내가 나오고 상태는 비어 있습니다. 주소의 포트는 서버가 실제로 쓰는 포트입니다(그림은 시연 서버의 47881).',
     how: '실제(X-Forwarded-For 헤더를 붙여 다른 기기로 보이게 하고 시연 비밀번호로 로그인했다가 찍은 뒤 로그아웃)' },
-  { name: 'cluster-nas', title: 'NAS 중앙 서버 · 작업 사본과 예상 용량', url: '/cluster', settle: 1700,
-    width: 1270, height: 1180, clip: '#nasPanel', pad: 10,
-    desc: 'NAS 여유 공간과 연결된 PC를 확인하고 가져올 경로, 제외할 폴더, 캐시 상한을 지정한 뒤 예상 용량을 계산합니다.',
-    intercept: {
-      '/api/cluster/status': { ...QUIET_CLUSTER,
-        coordinator: { ...QUIET_CLUSTER.coordinator, hostname: 'demo-nas', role: 'nas-coordinator', platform: 'linux' },
-        central: { id: 'edcdb954-62b5-41ba-8d27-20c7308b4567', role: 'nas-coordinator', protocol: 1,
-          availableBytes: 2147483648000, queued: 1, projects: [{ cwd: '/data/projects/storefront', mode: 'copy', worker: 'w-main',
-            include: ['src', 'public/icons', 'package.json'], exclude: ['dist', 'build'], cacheGiB: 2, keep: false }] },
-        onlineWorkers: 1, clusterTokenConfigured: true,
-        workers: [{ workerId: 'w-main', hostname: 'demo-pc', protocol: 1, status: 'online', platform: 'win32', cpus: 8,
-          memFreeMb: 8192, memTotalMb: 16384, diskFree: 131 * 1024 ** 3, cacheBytes: 2 * 1024 ** 3, agents: ['codex','claude'], activeJobs: 0, maxJobs: 3 }] },
-      '/api/cluster/estimate': { files: 138, bytes: 536870912 },
-      '/api/work-versions/github-list': NO_GH
-    },
-    prep: [{ click: '#nasEstimate', wait: 600 }],
-    how: '시연용 프로젝트와 PC의 상태 및 예상 용량 응답을 사용' },
   { name: 'cluster-overview', title: '다기기 클러스터 화면', url: '/cluster', settle: 2500, height: 1100,
     desc: '다기기 클러스터 · NAS · 프로젝트 화면. 시연에서는 워커 기기 1대와 Tailscale 피어를 가로채기로 채웠습니다.',
     intercept: {

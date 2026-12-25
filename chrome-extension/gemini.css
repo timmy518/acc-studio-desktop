@@ -1,0 +1,36 @@
+.route{gap:11px;margin-bottom:9px}
+.route i{width:38px;flex:none;font:23px/38px "Segoe UI Symbol",sans-serif;text-align:center;color:#c6daff;background:linear-gradient(135deg,#213f65,#3c2d59);border-radius:12px}
+#scope{padding:10px 12px;border:1px solid var(--edge);border-radius:10px;background:#182231}
+#destination{margin-bottom:10px;padding-bottom:9px;border-bottom:1px solid var(--edge);overflow-wrap:anywhere}
+#destination b{margin-left:4px}
+#destination #conversation:not(:empty){margin-top:2px}
+[data-kind=gemini] main{padding:12px 17px}
+[data-kind=gemini] #choices{max-height:106px}
+[data-kind=gemini] #choices button{padding:6px 10px}
+[data-kind=gemini] #description{font-size:12px}
+#scope{margin-top:11px;background:#132828;border-color:#2a514f}
+#scope button{width:100%;margin-top:10px}
+#scopeInfo{font-size:12px;color:#c8ede6}
+#scope label{display:flex;align-items:flex-start;gap:7px;color:#e1f3ed;cursor:pointer}
+#scopeInfo:not([hidden]) + label,#restoreOption:not([hidden]) + label{margin-top:7px}
+#scope input{margin:3px 0 0;accent-color:var(--accent);flex:none}
+#autoInfo{margin:3px 0 0 20px;color:#b5cfcf;font-size:12px}
+#autoLabel{font-weight:600}
+#autoApprove:checked + span{color:var(--accent)}
+[data-kind=gemini] #choices button{display:flex;justify-content:space-between;align-items:center;gap:12px}
+#choices button span{min-width:0}
+#choices button b{color:var(--accent);flex:none}
+#check{margin:12px 0 0}
+#question{margin:0 0 10px}
+#check button{flex:1}
+#check #approve{flex:1.7}
+#forgetThreads{margin:9px auto 0 0;color:#c7d2df;font-size:12px;background:none;padding:6px 9px}
+#view main>.actions{justify-content:flex-end}
+#end{margin-top:9px}
+#privacy{font-size:12px;margin-top:10px;padding-top:8px;color:var(--muted)}
+footer{position:sticky;bottom:0;border-top:1px solid var(--edge);padding:9px 18px;background:#141d29}
+footer button{font-size:12px;padding:6px 12px}
+#ordinary{color:#b4d7ff;background:none;padding-left:0;border-color:transparent}
+#dismiss{margin-left:auto}
+#retry{margin-left:auto}
+#retry:not([hidden])+#dismiss{margin-left:0}

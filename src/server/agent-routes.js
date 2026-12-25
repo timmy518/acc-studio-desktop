@@ -3,12 +3,87 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { T } = require('./i18n');
+const { secretName } = require('./file-view');
 const { delegatedMode } = require('./command-workers');
 const { byLang, CONTEXT_END } = require('./prompts');
 
 // Only a direct user turn carries instructions from the user or gets the settings tool.
 function settingsToolOn(job) {
-  return !job.kind && !job.debateId && !job.teamRun && !job.branchOf && !job.delegateFrom && !job.review && !job.relayFrom;
+  return !job.kind && !job.studioWorkflow && !job.debateId && !job.teamRun && !job.branchOf && !job.delegateFrom && !job.review && !job.relayFrom;
+}
+
+function within(root, file) {
+  const rel = path.relative(root, file); // case-insensitive on Windows
+  return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
+}
+
+// Missing files inherit the real path of their closest existing parent. A dangling
+// link, an inaccessible segment or a link that leaves the workspace needs a card.
+function canonicalPath(file, root) {
+  let parent = file;
+  while (!fs.lstatSync(parent, { throwIfNoEntry: false })) {
+    const next = path.dirname(parent);
+    if (next === parent) throw Error('Missing path root');
+    parent = next;
+  }
+  if (root) {
+    let cur = root;
+    for (const part of path.relative(root, parent).split(path.sep)) {
+      cur = path.join(cur, part);
+      if (fs.lstatSync(cur).isSymbolicLink() && !within(root, fs.realpathSync.native(cur))) throw Error('External link');
+    }
+  }
+  return path.resolve(fs.realpathSync.native(parent), path.relative(parent, file));
+}
+
+function hiddenConversations(conversationList, myRoot) {
+  const hidden = new Set();
+  for (const c of conversationList(true, Infinity)) {
+    if (!c.hidden || c.root === myRoot) continue;
+    hidden.add(c.root);
+    for (const id of c.members || []) hidden.add(id);
+  }
+  return hidden;
+}
+
+function editPathAllowed(job, input, blockedDirs, versions) {
+  const target = input?.file_path ?? input?.notebook_path;
+  if (!job.cwd || typeof target !== 'string' || !target.trim() || target.includes('\0')) return false;
+  if (input.file_path != null && input.notebook_path != null && input.file_path !== input.notebook_path) return false;
+  try {
+    const cwd = path.resolve(job.cwd), realCwd = fs.realpathSync.native(cwd);
+    if (!fs.statSync(realCwd).isDirectory()) return false;
+    const file = path.resolve(cwd, target);
+    const local = within(cwd, file) ? path.resolve(realCwd, path.relative(cwd, file)) : file;
+    if (!within(realCwd, local) || !path.relative(realCwd, local)) return false;
+    if (process.platform === 'win32' && path.relative(realCwd, local).split(path.sep).some(p => /[ .]$|:/.test(p))) return false;
+    // A parent traversal through a link can resolve differently from path.resolve().
+    if (target.includes('..')) {
+      const { root } = path.parse(target);
+      let current = root || cwd;
+      for (const part of target.slice(root.length).split(path.sep === '/' ? /\// : /[\\/]/)) {
+        if (part === '..' && fs.lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) return false;
+        current = path.join(current, part);
+      }
+    }
+    const real = canonicalPath(local, realCwd);
+    if (!within(realCwd, real) || !path.relative(realCwd, real)) return false;
+    const copy = versions?.isVerifiedCopy?.(realCwd);
+    for (const p of [local, real]) {
+      const rel = path.relative(realCwd, p);
+      if (/(?:^|[\\/])\.git[\\/]hooks(?:[\\/]|$)/i.test(rel)) return false;
+      // Only the verified copy's ancestors may contain the private handoff directory.
+      if (secretName(copy ? path.join(path.parse(realCwd).root, rel) : p)) return false;
+    }
+    const hooks = path.join(realCwd, '.git', 'hooks');
+    if (within(hooks, local) || within(hooks, real) || within(canonicalPath(hooks), real)) return false;
+    return !blockedDirs.some(dir => {
+      if (!dir) return false;
+      const blocked = canonicalPath(path.resolve(dir));
+      if (copy && within(blocked, versions.state)) return false;
+      return within(blocked, local) || within(blocked, real);
+    });
+  } catch { return false; }
 }
 
 function delegateResult(j) {
@@ -39,10 +114,10 @@ function delegateResult(j) {
 }
 
 function createAgentRoutes({
-  command, finishedJob,
+  command, geminiWeb, blockedDirs = [],
   json, readBody, safeEq, isLoopback, validAttachment, broadcast, versions, workBranch, turnQuery,
   jobs, queues, nextJobId, enqueue, finishJob, refresh, findConversation, conversationList,
-  approvals: { askTool, approvalAsk, approvalSummary, approvalDecide },
+  approvals: { askTool, approvalAsk, approvalSummary, approvalDecide, pendingApprovals },
   messaging: {
     jobRoot, lastAgentOf, lastChoiceFor, attachToConversation, agentLimitsOf, overTurnLimit,
     messenger, msgParty, convSummary, refersTo, OWN_CONV_MSG, resolveConversation, turnsOf, noteEntry, relayTurn,
@@ -54,6 +129,7 @@ function createAgentRoutes({
   function match(req, url) {
     if (req.method !== 'POST') return null;
     switch (url.pathname) {
+      case '/api/gemini-web': return geminiWeb || null;
       case '/api/approval/ask': return requestApproval;
       case '/api/approval/decide': return decideApproval;
       case '/api/work-branch': return branch;
@@ -73,19 +149,22 @@ function createAgentRoutes({
     const job = jobs.get(String(b.jobId || ''));
     const tool = String(b.tool_name || '도구');
     // only a running turn's own helper, with that turn's key, may ask: anything else is refused and never becomes a card
-    if (!job || job.status !== 'running' || !keyOk(req, job)) return json(res, 200, { behavior: 'deny', message: '실행 중인 턴의 요청이 아니어서 거부했습니다' });
+    if (!job || job.status !== 'running' || job.stopped || !keyOk(req, job)) return json(res, 200, { behavior: 'deny', message: '실행 중인 턴의 요청이 아니어서 거부했습니다' });
     const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
     // read-only and plan turns: a change, a command or leaving plan mode is refused at once, not asked
     if ((job.mode === 'readonly' || job.mode === 'plan') && (EDIT_TOOLS.has(tool) || tool === 'Bash' || tool === 'PowerShell' || tool === 'ExitPlanMode')) {
       broadcast('job.tool', { jobId: job.id, name: tool, detail: T('{0} (읽기 전용이라 거부)', approvalSummary(tool, b.input, 300)) });
       return json(res, 200, { behavior: 'deny', message: tool === 'ExitPlanMode' ? '이 턴은 계획만 세우는 턴이다. 실행하지 말고 계획을 답으로 보고하라.' : '이 턴은 읽기 전용(읽기만/계획만)이라 파일을 바꾸거나 명령을 실행할 수 없다. 할 수 없는 부분은 그대로 보고하라.' });
     }
-    if ((job.mode === 'safe' || job.mode === 'auto') && EDIT_TOOLS.has(tool)) { broadcast('job.tool', {
-      jobId: job.id,
-      name: tool,
-      detail: T('{0} (편집 자동 허용)', approvalSummary(tool, b.input, 300))
-    });
-    return json(res, 200, { behavior: 'allow', updatedInput: b.input || {} }); }
+    if ((job.mode === 'safe' || job.mode === 'auto') && EDIT_TOOLS.has(tool)) {
+      if (!editPathAllowed(job, b.input, blockedDirs, versions)) return json(res, 200, await askTool(job, tool, b.input));
+      broadcast('job.tool', {
+        jobId: job.id,
+        name: tool,
+        detail: T('{0} (편집 자동 허용)', approvalSummary(tool, b.input, 300))
+      });
+      return json(res, 200, { behavior: 'allow', updatedInput: b.input });
+    }
     // looking at other conversations changes nothing, so it needs no question; sending, notes and stops are asked like any other tool.
     // The settings, terminal and browser tools ask their own question for each change, command or new site (agent-settings.js,
     // terminals.js, browser-pane.js) and refuse those in read-only and plan turns, so the CLI's card would only ask twice.
@@ -115,24 +194,30 @@ function createAgentRoutes({
     let b; try { b = JSON.parse(await readBody(req) || '{}'); } catch (e) { return json(res, 400, { error: 'bad json' }); }
     // a grant that outlives the conversation is given only from this PC's own window, like the other lasting settings here
     if (b.choice === 'always' && !isLoopback(req)) return json(res, 403, { ok: false, error: T('「항상 허용」은 이 PC에서 연 창에서만 누를 수 있습니다. 다른 기기에서는 「이 대화 동안 허용」을 쓰세요.') });
-    const ok = approvalDecide(String(b.id || ''), !!b.allow, !!b.remember, b.allow ? null : '사용자가 거부했습니다', typeof b.choice === 'string' ? b.choice : null);
+    const id = String(b.id || '');
+    if (!isLoopback(req) && pendingApprovals?.().some(card => card.id === id && card.localOnly)) {
+      return json(res, 403, { ok: false, error: byLang('이 승인은 이 PC에서 연 창에서만 결정할 수 있습니다.', 'Decide this request in a window on this PC.') });
+    }
+    const ok = approvalDecide(id, !!b.allow, !!b.remember, b.allow ? null : '사용자가 거부했습니다', typeof b.choice === 'string' ? b.choice : null);
     return json(res, ok ? 200 : 404, { ok });
   }
 
   async function branch(req, res) {
-    if (!versions || (!isLoopback(req) && !req[require('../cluster/central-protocol').privateRelay])) return json(res, 403, { error: '이 PC의 모델 도구 전용입니다' });
+    if (!versions || !isLoopback(req)) return json(res, 403, { error: '이 PC의 모델 도구 전용입니다' });
     let b; try { b = JSON.parse(await readBody(req) || '{}'); } catch (e) { return json(res, 400, { error: 'bad json' }); }
     const me = jobs.get(String(b.jobId || ''));
-    if (!me || me.status !== 'running' || !me.branchKey || !safeEq(String(req.headers['x-work-key'] || ''), me.branchKey)) return json(res, 403, { error: '실행 중인 턴의 분기 열쇠가 필요합니다.' });
+    if (!me || me.status !== 'running' || me.stopped || !me.branchKey || !safeEq(String(req.headers['x-work-key'] || ''), me.branchKey)) return json(res, 403, { error: '실행 중인 턴의 분기 열쇠가 필요합니다.' });
+    if (me.noRelay && String(b.op) === 'run') return json(res, 200, { error: byLang('이 턴은 다른 모델에 위임하거나 대화에 보내거나 중단시킬 수 없다.', 'This turn cannot delegate, send messages or stop conversations.') });
     try { return json(res, 200, await workBranch(me, b)); } catch (e) { return json(res, 200, { error: e.message }); }
   }
 
   async function studio(req, res) {
-    if (!versions || (!isLoopback(req) && !req[require('../cluster/central-protocol').privateRelay])) return json(res, 403, { error: '로컬 시험판 전용' });
+    if (!versions || !isLoopback(req)) return json(res, 403, { error: '로컬 시험판 전용' });
     try {
       const a = JSON.parse(await readBody(req));
       const job = jobs.get(String(a.jobId));
-      if (!job?.studio || job.status !== 'running' || !job.version || req.headers['x-work-cap'] !== job.studio.cap) {
+      if (!job?.studio || job.status !== 'running' || job.stopped || !job.version || !job.studio.cap ||
+          !safeEq(String(req.headers['x-work-cap'] || ''), String(job.studio.cap || ''))) {
         return json(res, 403, { error: '활성 작업 인증이 필요합니다.' });
       }
       return json(res, 200, await require('../studio/core/studio-agent').apply(versions, job, a, card => approvalAsk(job, card)));
@@ -144,7 +229,7 @@ function createAgentRoutes({
     let b; try { b = JSON.parse(await readBody(req) || '{}'); } catch (e) { return json(res, 400, { error: 'bad json' }); }
     // Only a turn's own helpers may call these, with that turn's key. Antigravity's hook may also ask hook_inbox by conversation id.
     const claimed = jobs.get(String(b.jobId || '')) || null;
-    const me = claimed && keyOk(req, claimed) ? claimed : null;
+    const me = claimed?.status === 'running' && !claimed.stopped && keyOk(req, claimed) ? claimed : null;
     const myRoot = me ? jobRoot(me) : '';
     if (!me && url.pathname !== '/api/agent/hook_inbox') return json(res, 403, { error: '실행 중인 턴의 열쇠가 없는 요청이다. 창 도구는 그 턴 안에서만 쓸 수 있다.' });
     refresh();
@@ -153,6 +238,9 @@ function createAgentRoutes({
     const op = url.pathname.slice('/api/agent/'.length);
     const readOnlyTurn = me && (me.mode === 'readonly' || me.mode === 'plan');
     const ctx = { me, myRoot, myConv, myLabel, op, b, readOnlyTurn };
+    if (me?.noRelay && ['delegate', 'send', 'stop'].includes(op)) {
+      return json(res, 200, { error: byLang('이 턴은 다른 모델에 위임하거나 대화에 보내거나 중단시킬 수 없다.', 'This turn cannot delegate, send messages or stop conversations.') });
+    }
     if (op === 'command_workers') {
       try { return json(res, 200, await command.execute(me, b)); }
       catch (e) { return json(res, 200, { error: e.message }); }
@@ -161,6 +249,10 @@ function createAgentRoutes({
       return json(res, 200, { error: T('지휘 모드에서는 command_workers를 사용하세요.') });
     }
     switch (op) {
+      case 'gemini':
+        if (!me || me.status !== 'running' || !myConv || !settingsToolOn(me) || me.worker || readOnlyTurn ||
+            !geminiWeb?.fromAgent) return json(res, 403, { error: 'Gemini Web unavailable for this turn' });
+        return json(res, 200, geminiWeb.fromAgent(me, myRoot, b, overTurnLimit));
       case 'turns': return turns(res, ctx);
       case 'context':
         if (versions) return context(res, ctx);
@@ -188,7 +280,12 @@ function createAgentRoutes({
 
   function turns(res, { me, myRoot, b }) {
     if (!me || me.status !== 'running') return json(res, 200, { error: '실행 중인 턴에서만 쓸 수 있습니다' });
-    try { return json(res, 200, turnQuery(b, { conv: myRoot, cwd: me.cwd, project: me.project || null }) /* the running turn's own project, never one from the request */); } catch (e) { return json(res, 200, { error: e.message }); }
+    try {
+      if (String(b.op) === 'steps') return json(res, 403, { error: 'steps is available only in the window' });
+      const ctx = { conv: myRoot, cwd: me.cwd, project: me.project || null };
+      if (conversationList) ctx.hiddenConvs = hiddenConversations(conversationList, myRoot);
+      return json(res, 200, turnQuery(b, ctx));
+    } catch (e) { return json(res, 200, { error: e.message }); }
   }
 
   async function context(res, { me, myRoot, b }) {
@@ -216,9 +313,9 @@ function createAgentRoutes({
         pinnedOnly: b.pinned === true,
         limit: b.limit || 15
       }) });
-      if (sub === 'get') return json(res, 200, versions.contextIndex.getEntry(String(b.entryUid || ''), { window: b.window || 0 }));
+      if (sub === 'get') return json(res, 200, versions.contextIndex.getEntry(String(b.entryUid || ''), { projectId: projId, window: b.window || 0 }));
       if (sub === 'pin') return json(res, 200, versions.contextIndex.pinEntry(String(b.entryUid || ''), {
-        pinned: b.pinned !== false,
+        projectId: projId, pinned: b.pinned !== false,
         label: b.label || null,
         reason: b.reason || '',
         source: 'agent'
@@ -255,7 +352,7 @@ function createAgentRoutes({
   function hookInbox(req, res, { me, b }) {
     const cid = String(b.conversationId || '');
     const j = me || (cid ? [...jobs.values()].find(x => x.status === 'running' && x.agent === 'antigravity' && x.sessionId === cid && keyOk(req, x)) : null);
-    if (!j || j.agent !== 'antigravity' || j.status !== 'running') return json(res, 200, { text: '' });
+    if (!j || j.agent !== 'antigravity' || j.status !== 'running' || j.stopped) return json(res, 200, { text: '' });
     return json(res, 200, { text: messenger.hookPickup(j) });
   }
 
@@ -323,10 +420,14 @@ function createAgentRoutes({
       if (p.error) return json(res, 200, { error: p.error });
       if (p.same) return json(res, 200, { ok: true, unchanged: true, key: p.key, label: p.label, value: p.shown.after });
       let by = 'auto';
-      if (!(me.mode === 'bypass' || (me.mode === 'auto' && !p.ask)) && !(me.allowTools && me.allowTools.has('설정 변경'))) {
+      const localOnly = me.fromLocal === false && p.after === true &&
+        (p.key === 'sidePane.remoteTerminal' || p.key === 'sidePane.remoteBrowser');
+      const rememberKey = p.ask ? '설정 변경:' + p.key : '설정 변경';
+      const auto = me.mode === 'bypass' || (me.mode === 'auto' && !p.ask) || me.allowTools?.has(rememberKey);
+      if (localOnly || !auto) {
         const wait = Number(b.max_wait) > 0 ? Math.max(20, Number(b.max_wait) - 10) * 1000 : undefined; // a host that cuts tool calls short (Antigravity) gets its answer in time
         const ans = await approvalAsk(me, {
-          tool: '설정 변경',
+          tool: '설정 변경', rememberKey, localOnly,
           summary: p.summary,
           input: { key: p.key, value: p.after, ...(p.conversation ? { conversation: p.conversation.name || p.conversation.id } : {}) },
           timeoutMs: wait
@@ -336,7 +437,7 @@ function createAgentRoutes({
           key: p.key,
           error: '사용자가 설정 변경을 허용하지 않았다' + (ans && ans.message ? ` (${ans.message})` : '') + '. 바꾸지 않았다고 그대로 보고하라.'
         });
-        if (me.status !== 'running') return json(res, 200, { ok: false, key: p.key, error: '턴이 끝나 바꾸지 않았다.' });
+        if (me.status !== 'running' || me.stopped) return json(res, 200, { ok: false, key: p.key, error: '턴이 끝나 바꾸지 않았다.' });
         by = 'user';
       }
       const r = p.apply();
@@ -424,8 +525,7 @@ function createAgentRoutes({
 
   async function delegate(res, { me, myRoot, myLabel, b, op }) {
     if (op === 'delegate_status') {
-      const id = String(b.id || b.child_job_id || '');
-      const j = jobs.get(id) || finishedJob?.(id);
+      const j = jobs.get(String(b.id || b.child_job_id || ''));
       if (!ownJob(me, myRoot, j)) return json(res, 200, { error: 'no such job' });
       if (j.status !== 'done') return json(res, 200, {
         running: true,
@@ -448,12 +548,15 @@ function createAgentRoutes({
     { const over = overTurnLimit(me); if (over) return json(res, 200, { error: over }); }
     const skill = String(b.skill || '').trim().slice(0, 80);
     const mode = delegatedMode(me, target, b.permission);
-    const files = (Array.isArray(b.files) ? b.files : []).map(f => String(f || '').trim()).filter(f => { try { return f && path.isAbsolute(f) && fs.statSync(f).isFile(); } catch (e) { return false; } });
-    const attachments = files.map(f => ({
-      path: path.resolve(f).replace(/\\/g, '/'),
-      name: path.basename(f),
-      type: /\.png$/i.test(f) ? 'image/png' : /\.jpe?g$/i.test(f) ? 'image/jpeg' : /\.gif$/i.test(f) ? 'image/gif' : /\.webp$/i.test(f) ? 'image/webp' : 'application/octet-stream'
-    }));
+    const attachments = [];
+    for (const file of Array.isArray(b.files) ? b.files : []) {
+      if (typeof file !== 'string' || !file.trim()) continue;
+      const f = file.trim();
+      const type = /\.png$/i.test(f) ? 'image/png' : /\.jpe?g$/i.test(f) ? 'image/jpeg' : /\.gif$/i.test(f) ? 'image/gif' : /\.webp$/i.test(f) ? 'image/webp' : 'application/octet-stream';
+      const attachment = validAttachment({ path: f, type });
+      if (attachment === true) attachments.push({ path: f, name: path.basename(f), type });
+      else if (attachment) attachments.push(attachment);
+    }
     const lc = myRoot ? lastChoiceFor(myRoot, target) : { model: '', effort: '' };
     const model = /^[a-z0-9.\-]{0,40}$/i.test(String(b.model || '')) ? String(b.model || '') : '';
     const effort = EFFORT_RE.test(String(b.effort || '')) ? String(b.effort || '') : '';
@@ -538,8 +641,9 @@ function createAgentRoutes({
   }
 
   function jobStatus(res, { me, myRoot, b }) {
-    const id = String(b.id || '');
-    const j = jobs.get(id) || finishedJob?.(id);
+    const targetId = String(b.id || '');
+    if (me.worker && targetId !== me.id) return json(res, 200, { error: 'no such job' });
+    const j = jobs.get(targetId);
     if (!ownJob(me, myRoot, j)) return json(res, 200, { error: 'no such job' });
     return json(res, 200, {
       status: j.status, ok: j.ok,
@@ -571,4 +675,4 @@ function createAgentRoutes({
   return { match };
 }
 
-module.exports = { createAgentRoutes, settingsToolOn };
+module.exports = { createAgentRoutes, settingsToolOn, hiddenConversations };

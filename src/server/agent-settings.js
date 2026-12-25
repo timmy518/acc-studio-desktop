@@ -5,7 +5,7 @@
 // - Allowed values are the ones the screen can show (the screen is the spec): a value the screen cannot display is refused.
 // - Permission, the same rule as work_branch: read-only and plan turns only read; safe turns ask an approval card for each change;
 //   auto turns change at once, except keys marked `ask`, which change what later prompts carry or how turns may act (the default
-//   permission, the Codex runner, fixed instructions, role and review prompts, the delegation limits); 권한 무시 (bypass) asks nothing.
+//   permission, the Codex runner, fixed instructions, role and review prompts, the delegation limits); remote input still needs a local grant for a remote turn.
 //   The caller (live-view.js) asks; this module only describes, checks and applies.
 // - Changes go through the same functions as the page's routes, so a value set here is exactly what the page would have stored.
 
@@ -84,7 +84,7 @@ function createAgentSettings(d) {
   add({ key: 'contextResetTokens', label: '새 세션 기준', type: 'enum', choices: () => [0, 100000, 200000, 400000, 600000],
     labels: () => ({ 0: '끔', 100000: '10만 토큰', 200000: '20만 토큰', 400000: '40만 토큰', 600000: '60만 토큰' }), applies: '다음 턴부터',
     note: '이어가던 세션의 컨텍스트가 이보다 크면 같은 대화 안에서 새 세션으로 시작한다', get: () => d.contextResetLimit(), set: v => d.applySetting({ contextResetTokens: Number(v) }) });
-  add({ key: 'snapshots', label: '턴 전 자동 스냅샷', type: 'bool', applies: '다음 턴부터', note: '파일을 바꿀 수 있는 권한의 턴 전에 작업 폴더를 git 트리로 저장',
+  add({ key: 'snapshots', ask: v => !v, label: '턴 전 자동 스냅샷', type: 'bool', applies: '다음 턴부터', note: '파일을 바꿀 수 있는 권한의 턴 전에 작업 폴더를 git 트리로 저장',
     get: () => d.snapshotsOn(), set: v => d.applySetting({ snapshots: v }) });
   add({ key: 'codexRunner', label: 'Codex가 승인을 물을 때', type: 'enum', choices: () => ['appserver', 'exec'], labels: () => ({ appserver: '이 창의 카드로 받기', exec: '묻지 않고 거부 (예전 방식)' }), ask: true,
     applies: '다음 Codex 턴부터', get: () => (S().codexRunner === 'exec' ? 'exec' : 'appserver'), set: v => d.applySetting({ codexRunner: v }) });
@@ -110,7 +110,7 @@ function createAgentSettings(d) {
     note: '끄면(기본) 다른 기기는 옆 패널의 터미널을 보기만 한다. 켜면 로그인한 어느 기기에서나 이 PC의 터미널에 입력(명령 실행)할 수 있다',
     get: () => !!(S().sidePane && S().sidePane.remoteTerminal === true), set: v => d.applySetting({ sidePane: { remoteTerminal: v } }) });
   add({ key: 'sidePane.remoteBrowser', label: '다른 기기에서 브라우저 조작 허용', type: 'bool', ask: true, applies: '바로',
-    note: '끄면(기본) 다른 기기는 옆 패널의 브라우저를 보기만 한다. 켜면 로그인한 기기에서 이 PC의 전용 브라우저를 조작하고 Chrome 탭 연결 코드를 발급하거나 연결을 끊을 수 있다. 끄면 원격 창에서 발급한 코드와 연결은 종료된다',
+    note: '끄면(기본) 다른 기기는 옆 패널의 브라우저를 보기만 한다. 켜면 로그인한 기기에서 이 PC의 전용 브라우저를 조작하고 각 기기의 Chrome 탭을 직접 연결하고 끊을 수 있다. 끄면 원격 창에서 발급한 코드와 연결은 종료된다',
     get: () => !!(S().sidePane && S().sidePane.remoteBrowser === true), set: v => d.applySetting({ sidePane: { remoteBrowser: v } }) });
   const globalIns = () => ins().global || null;
   add({ key: 'instructions.global', label: '모든 대화 고정 지시', type: 'text', max: 4000, ask: true, applies: '다음 턴부터', note: '모든 대화의 모든 턴 앞에 붙는다. 비우면 지운다',
@@ -142,10 +142,10 @@ function createAgentSettings(d) {
     set: (v, c) => { const f = folderIns(c); if (!f || !f.text) return { error: '이 폴더의 고정 지시가 비어 있다. conversation.instructions부터 정하라' }; return d.setInstructions({ scope: 'folder', cwd: c.conv.cwd, text: f.text, on: f.on !== false, apply: v }); } });
   const review = c => d.sessions.review[c.root] || null;
   const reviewBody = (r, patch) => ({ mode: r.mode, perm: r.perm || 'readonly', models: { ...(r.models || {}) }, efforts: { ...(r.efforts || {}) }, ...patch });
-  conv({ key: 'conversation.review', label: '자동 검토', type: 'enum', choices: () => ['off', 'codex', 'claude', 'antigravity', 'both'],
+  conv({ key: 'conversation.review', ask: (v, c) => v !== 'off' && review(c)?.perm === 'safe', label: '자동 검토', type: 'enum', choices: () => ['off', 'codex', 'claude', 'antigravity', 'both'],
     labels: () => ({ off: '끔', codex: 'Codex가 검토', claude: 'Claude가 검토', antigravity: 'Antigravity가 검토', both: 'Claude·Codex가 서로 검토' }), applies: '다음 답부터', note: '답마다 검토 모델이 1턴 더 돈다(그 모델 한도 소모)',
     get: c => (review(c) || {}).mode || 'off', set: (v, c) => d.setConvReview(c.root, reviewBody(review(c) || {}, { mode: v })) });
-  conv({ key: 'conversation.review.perm', label: '자동 검토 권한', type: 'enum', choices: () => ['readonly', 'safe'], labels: () => ({ readonly: '읽기만', safe: '안전' }), applies: '다음 답부터',
+  conv({ key: 'conversation.review.perm', ask: v => v === 'safe', label: '자동 검토 권한', type: 'enum', choices: () => ['readonly', 'safe'], labels: () => ({ readonly: '읽기만', safe: '안전' }), applies: '다음 답부터',
     get: c => (review(c) || {}).perm || 'readonly',
     set: (v, c) => { const r = review(c); if (!r) return { error: '자동 검토가 꺼져 있다. conversation.review부터 켜라' }; return d.setConvReview(c.root, reviewBody(r, { perm: v })); } });
   for (const a of AGENTS) {
@@ -184,9 +184,13 @@ function createAgentSettings(d) {
     if (!ctx.myRoot) return { error: 'conversation을 정하라(이 턴의 대화를 알 수 없다)' };
     return { root: ctx.myRoot, conv: d.findConversation(ctx.myRoot) || { root: ctx.myRoot, name: '', cwd: ctx.myCwd || '' } };
   }
+  const needsApproval = (k, value, c) => typeof k.ask === 'function' ? k.ask(value, c) : !!k.ask;
   function describe(k, c, full) {
     const v = k.get(c || {});
-    return { key: k.key, label: k.label, value: v, shown: show(k, v), allowed: allowed(k, c), applies: k.applies, ...(k.ask ? { ask: true } : {}), ...(full && k.note ? { note: k.note } : {}), ...(full && k.type === 'text' ? { full: v } : {}) };
+    const ask = typeof k.ask === 'function'
+      ? (k.type === 'bool' ? [!v] : k.choices(c)).some(value => value !== v && needsApproval(k, value, c))
+      : !!k.ask;
+    return { key: k.key, label: k.label, value: v, shown: show(k, v), allowed: allowed(k, c), applies: k.applies, ...(ask ? { ask: true } : {}), ...(full && k.note ? { note: k.note } : {}), ...(full && k.type === 'text' ? { full: v } : {}) };
   }
   function list({ query = '', conversation = '', myRoot = '', myCwd = '' } = {}) {
     const q = String(query || '').trim().toLowerCase();
@@ -195,7 +199,7 @@ function createAgentSettings(d) {
     const win = keys.filter(k => k.scope === 'window' && hit(k)).map(k => describe(k));
     const per = c.error ? [] : keys.filter(k => k.scope === 'conversation' && hit(k)).map(k => describe(k, c));
     return {
-      rule: '사용자가 시킨 설정만 바꿔라. 읽기 전용·계획 턴은 조회만, 안전은 변경마다 사용자 승인, 자동은 바로 바뀐다(ask=true는 자동에서도 승인). 권한 무시는 묻지 않는다.',
+      rule: '사용자가 시킨 설정만 바꿔라. 읽기 전용·계획 턴은 조회만, 안전은 변경마다 사용자 승인, 자동은 바로 바뀐다(ask=true는 자동에서도 승인). 권한 무시도 원격 턴에서 다른 기기의 터미널 입력·브라우저 조작을 켤 때는 이 PC의 승인이 필요하다.',
       window: win, conversation: c.error ? { error: c.error } : { id: c.root, name: (c.conv && c.conv.name) || '', settings: per },
       not_covered: NOT_COVERED,
     };
@@ -251,7 +255,7 @@ function createAgentSettings(d) {
       k.type === 'text' ? T`바꿀 내용: ${after || T('(지움)')}` : '', T`적용: ${T(k.applies)}`].filter(Boolean).join('\n');
     return {
       key: k.key, label: k.label, scope: k.scope, conversation: c ? { id: c.root, name: (c.conv && c.conv.name) || '' } : undefined,
-      before, after, same: String(before) === String(after), ask: !!k.ask, applies: k.applies, summary,
+      before, after, same: String(before) === String(after), ask: needsApproval(k, after, c), applies: k.applies, summary,
       shown: { before: show(k, before), after: show(k, after) },
       apply: () => { const r = k.set(after, c || {}); if (r && r.error) return { error: r.error }; return { ok: true, value: k.get(c || {}) }; },
     };

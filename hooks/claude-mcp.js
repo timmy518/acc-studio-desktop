@@ -11,7 +11,10 @@ const { spawn, execFileSync } = require('child_process');
 const SERVER = { name: 'claude-bridge', version: '0.1.0' };
 const SUPPORTED = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const PROJECTS_DIR = path.join(os.homedir(), '.claude', 'projects');
-const MODES = ['acceptEdits', 'manual', 'plan', 'dontAsk']; // claude 2.1.318: manual = ask-for-everything default
+const MODES = ['default', 'manual', 'acceptEdits', 'plan', 'auto', 'dontAsk'];
+const MODEL = /^[A-Za-z0-9._:-]{1,80}$/;
+const SESSION = /^[A-Za-z0-9._-]{1,128}$/;
+const TOOL = /^[A-Za-z0-9_.*:()-]{1,120}$/;
 const DEFAULT_TIMEOUT = 1500;
 
 const log = (...a) => process.stderr.write('[claude-bridge] ' + a.join(' ') + '\n');
@@ -84,22 +87,45 @@ function findSessionCwd(id) {
 }
 const q = (s) => /[\s"()]/.test(s) ? '"' + String(s).replace(/"/g, '\\"') + '"' : String(s);
 
+// Validate every argument before constructing a command line. The prompt stays on stdin.
+function validArg(value, pattern) {
+  return typeof value === 'string' && !value.startsWith('-') && pattern.test(value);
+}
+function invalidOption(o) {
+  if (o.permission_mode !== undefined && !MODES.includes(o.permission_mode)) return 'permission_mode';
+  if (o.model !== undefined && !validArg(o.model, MODEL)) return 'model';
+  if (o.resume !== undefined && !validArg(o.resume, SESSION)) return 'resume';
+  if (o.max_turns !== undefined && (!Number.isSafeInteger(o.max_turns) || o.max_turns < 1)) return 'max_turns';
+  if (o.allowed_tools !== undefined) {
+    if (!Array.isArray(o.allowed_tools)) return 'allowed_tools';
+    for (const tool of o.allowed_tools) {
+      if (!validArg(tool, TOOL)) return 'allowed_tools';
+      if (o.permission_mode !== 'auto') {
+        const name = tool.split(/[(:]/, 1)[0].toLowerCase();
+        if (path.matchesGlob('bash', name) || path.matchesGlob('powershell', name)) return 'allowed_tools';
+      }
+    }
+  }
+}
+
 function runClaude(o) {
   return new Promise((resolve) => {
+    const invalid = invalidOption(o);
+    if (invalid) return resolve({ isError: true, text: '허용되지 않는 인수입니다. ' + invalid });
     const bin = findClaude();
     if (!bin) return resolve({ isError: true, text: 'claude 실행 파일을 찾지 못했습니다. Claude Code CLI를 설치하고 `claude auth login`으로 로그인하세요.' });
     const mode = (o.permission_mode === 'default' ? 'manual' : o.permission_mode) || 'acceptEdits';
-    if (!MODES.includes(mode)) return resolve({ isError: true, text: 'permission_mode는 ' + MODES.join(' | ') + ' 중 하나여야 합니다. bypassPermissions는 이 브리지에서 허용하지 않습니다.' });
     const args = ['-p', '--output-format', 'json', '--permission-mode', mode];
-    if (o.resume) args.push('--resume', String(o.resume));
+    if (o.resume) args.push('--resume', o.resume);
     if (o.max_turns) args.push('--max-turns', String(o.max_turns));
-    if (o.model) args.push('--model', String(o.model));
-    if (Array.isArray(o.allowed_tools) && o.allowed_tools.length) args.push('--allowedTools', ...o.allowed_tools.map(String));
+    if (o.model) args.push('--model', o.model);
+    if (o.allowed_tools?.length) args.push('--allowedTools', ...o.allowed_tools);
     const workdir = o.cwd && fs.existsSync(o.cwd) ? o.cwd : os.homedir();
     const env = { ...process.env }; delete env.CLAUDECODE; delete env.CLAUDE_CODE_ENTRYPOINT;
     const isCmd = /\.(cmd|bat)$/i.test(bin);
+    if (isCmd && /["%!\r\n]/.test(bin)) return resolve({ isError: true, text: '허용되지 않는 Claude 실행 경로입니다.' });
     const child = isCmd
-      ? spawn('cmd.exe', ['/d', '/s', '/c', '"' + bin + '" ' + args.map(q).join(' ')], { cwd: workdir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+      ? spawn('cmd.exe', ['/d', '/s', '/c', '""' + bin + '" ' + args.map(q).join(' ') + '"'], { cwd: workdir, env, windowsVerbatimArguments: true, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
       : spawn(bin, args, { cwd: workdir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '', err = '';
     child.stdout.on('data', d => { out += d; });
@@ -135,8 +161,8 @@ const TOOLS = [
     inputSchema: { type: 'object', required: ['prompt'], properties: {
       prompt: { type: 'string' },
       cwd: { type: 'string', description: '작업 폴더(절대경로). 생략하면 홈 폴더' },
-      permission_mode: { type: 'string', enum: MODES, description: 'acceptEdits=파일 편집 허용(기본), manual=편집·명령 등 승인이 필요한 작업은 거부, plan=계획만, dontAsk=묻는 작업은 모두 거부' },
-      allowed_tools: { type: 'array', items: { type: 'string' }, description: '추가 허용 도구 패턴. 예: "Bash(npm test:*)"' },
+      permission_mode: { type: 'string', enum: MODES, description: 'acceptEdits=파일 편집 허용(기본), default=수동 승인, plan=계획만, auto=자동 검토' },
+      allowed_tools: { type: 'array', items: { type: 'string' }, description: '추가 허용 도구 패턴. Bash와 PowerShell은 auto에서만 허용' },
       max_turns: { type: 'integer', description: '최대 에이전트 턴 수' },
       model: { type: 'string', description: '모델 별칭(sonnet, opus 등). 생략 시 사용자 기본값' },
       timeout_sec: { type: 'integer', description: '기본 1500, 최대 3000' } } } },
@@ -157,7 +183,8 @@ async function callTool(name, a) {
   }
   if (name === 'claude_ask') return runClaude(a);
   if (name === 'claude_resume') {
-    const cwd = a.cwd || findSessionCwd(String(a.session_id));
+    if (!validArg(a.session_id, SESSION)) return { isError: true, text: '허용되지 않는 인수입니다. session_id' };
+    const cwd = a.cwd || findSessionCwd(a.session_id);
     return runClaude({ ...a, cwd, resume: a.session_id });
   }
   return { isError: true, text: 'unknown tool: ' + name };

@@ -1,5 +1,5 @@
 
-:root{color-scheme:dark;--bg:#0b0d10;--panel:#111418;--panel2:#171b21;--hover:#1d2229;--line:#272c34;--line2:#3b424d;--text:#d4d9e0;--bright:#f3f5f8;--muted:#8b94a3;--faint:#5f6875;--accent:#9bd35a;--on-accent:#0b0d10;--sel:#1b2518;--live:#9bd35a;--danger:#ff6b77;--warn:#e8bf45;--claude:#f29a6b;--codex:#4fd1c5;--agy:#a99bff;--claude-bg:#271e1b;--codex-bg:#132526;--agy-bg:#1e1e2d;--user-bg:#171c24;--ins-bg:#14261a;--del-bg:#2c1519;--shadow:0 6px 20px rgba(0,0,0,.5);--scrim:rgba(0,0,0,.6);--font:Consolas,"Cascadia Mono",ui-monospace,"SF Mono",Menlo,"Roboto Mono","Noto Sans Mono","Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",monospace;--hh:34px;--read:900px}
+:root{color-scheme:dark;--bg:#0b0d10;--panel:#111418;--panel2:#171b21;--hover:#1d2229;--line:#272c34;--line2:#3b424d;--text:#d4d9e0;--bright:#f3f5f8;--muted:#8b94a3;--faint:#5f6875;--accent:#9bd35a;--on-accent:#0b0d10;--sel:#1b2518;--live:#9bd35a;--danger:#ff6b77;--warn:#e8bf45;--claude:#f29a6b;--codex:#4fd1c5;--agy:#a99bff;--gemini-web:#a9caff;--claude-bg:#271e1b;--codex-bg:#132526;--agy-bg:#1e1e2d;--user-bg:#171c24;--ins-bg:#14261a;--del-bg:#2c1519;--shadow:0 6px 20px rgba(0,0,0,.5);--scrim:rgba(0,0,0,.6);--font:Consolas,"Cascadia Mono",ui-monospace,"SF Mono",Menlo,"Roboto Mono","Noto Sans Mono","Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",monospace;--hh:34px;--read:900px}
 /* One terminal-style theme: dark neutrals, one accent (header, picked tabs and chips, panel titles, main buttons, focus, links),
    colour only where it means something (accent, state, the three models). Square corners; only status dots and spinners are round. */
 ::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--line2)}
@@ -608,3 +608,85 @@ mark{background:color-mix(in srgb,var(--warn) 35%,transparent);color:var(--brigh
 .acct-metric small{color:var(--muted);font-size:11px}
 .acct-meter{width:100%;background:var(--line2);height:3px}
 .acct-meter>i{display:block;height:100%;background:var(--accent)}
+
+/* Gemini Web has a separate composer. The current CLI model and draft stay selected. */
+#agGeminiWeb { color: var(--gemini-web); border-left: 1px solid var(--line); border-right: 1px solid var(--line) }
+#agGeminiWeb:hover, #agGeminiWeb:focus-visible { background: var(--user-bg); color: var(--bright) }
+#composer > .in { container-type: inline-size; container-name: composebar }
+.cbar .ag-short { display: none }
+@container composebar (max-width: 650px) {
+  .cbar .ag-full { display: none }
+  .cbar .ag-short { display: inline }
+  .cbar .seg button { padding: 0 5px; font-size: 12px }
+}
+@container composebar (max-width: 350px) {
+  .cbar .seg button { padding: 0 3px; font-size: 11px }
+}
+#gwDialog { padding: 0; background: var(--panel); color: var(--text); border: 1px solid var(--line2); width: min(568px, calc(100vw - 22px)); max-width: none; max-height: calc(100dvh - 26px); box-shadow: var(--shadow); margin: auto; border-radius: 0 }
+#gwDialog[open] { display: flex; flex-direction: column }
+#gwDialog::backdrop { background: var(--scrim) }
+#gwDialog [hidden] { display: none !important }
+#gwDialog .gw-top, .gw-actions, .gw-route, .gw-label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px }
+#gwDialog .gw-top { padding: 12px 18px; border-bottom: 1px solid var(--line) }
+#gwDialog h2 { font-size: 17px; margin: 0; color: var(--bright) }
+#gwDialog h2 span, .gw-card .who { color: var(--gemini-web) }
+#gwDialog .gw-scroll { padding: 15px 18px; overflow: auto; overscroll-behavior: contain; font: 13px/1.55 var(--font); word-break: keep-all; overflow-wrap: anywhere }
+#gwConversation { flex: 1; min-width: 92px; text-overflow: ellipsis; overflow: hidden; white-space: nowrap }
+#gwStatus { display: inline-flex; gap: 6px; align-items: center; color: var(--gemini-web) }
+#gwStatus::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor }
+#gwDialog[data-link="ready"] #gwStatus { color: var(--accent) }
+#gwDialog:is([data-link="offline"],[data-link="blocked"]) #gwStatus { color: var(--muted) }
+#gwDialog p { margin: 6px 0 12px; color: var(--muted); font-size: 12px }
+.gw-label { margin: 15px 0 7px; min-height: 24px }
+#gwDialog details { border-top: 1px solid var(--line); padding: 10px 0 0 }
+#gwSetup[open] { padding-bottom: 12px; border-bottom: 1px solid var(--line) }
+#gwDialog summary { cursor: pointer; color: var(--gemini-web); width: fit-content }
+#gwDialog ol { padding-left: 22px; margin: 8px 0 12px }
+#gwDialog li + li { margin-top: 5px }
+#gwDialog .gw-actions { justify-content: flex-start }
+.gw-space { flex: 1 }
+#gwDialog a.tb { display: inline-flex; align-items: center; text-decoration: none; color: var(--gemini-web); padding: 0 9px; border: 1px solid var(--line2) }
+#gwDialog textarea { width: 100%; border: 1px solid var(--line2); border-radius: 0; background: var(--bg); padding: 10px 12px; color: var(--bright); font: 14px/1.55 var(--font); display: block; min-height: 92px; resize: vertical; box-sizing: border-box }
+#gwDialog textarea:focus { outline: 1px solid var(--gemini-web) }
+#gwDialog button:disabled { opacity: .5; cursor: default }
+#gwDialog .go { height: 34px; padding: 0 14px; font-size: 13px }
+#gwDialog #gwNotice { margin: 12px 0 0; color: var(--warn) }
+#gwManual { margin-top: 14px }
+#gwManual label { display: block; margin: 12px 0 6px }
+#gwReply { margin-bottom: 10px }
+.card.gw-card { border-left: 3px solid var(--gemini-web) }
+.gw-card .gw-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; font-size: 14px }
+.gw-card .gw-prompt { padding: 8px 12px; background: var(--user-bg); margin: 6px 0 10px; color: var(--bright) }
+@media (max-width:640px) {
+  #gwDialog .gw-scroll, #gwDialog .gw-top { padding: 12px }
+  #gwDialog textarea { font-size: 16px }
+}
+#gwOptions { display: grid; gap: 10px; margin: 14px 0 0 }
+#gwOptions .gw-line, #gwPeers, #gwOptions label { display: flex; gap: 7px; align-items: center; flex-wrap: wrap }
+#gwOptions label { cursor: pointer; color: var(--bright) }
+#gwOptions input { margin: 0; accent-color: var(--accent); width: 14px; height: 14px }
+#gwDialog #gwStyle { color: var(--bright); background: var(--panel); font: inherit; padding: 5px 9px; border: 1px solid var(--line2); max-width: 100% }
+#gwOptions .gw-line, #gwPeers { gap: 8px 14px }
+#gwFreshBox { margin-left: auto }
+#gwDialog #gwPolicy, #gwPreview p { margin: 0; line-height: 1.5 }
+#gwDialog #gwContext { margin-top: 7px }
+#gwReview { border: 1px solid var(--gemini-web); background: var(--user-bg); margin: 12px 0 10px; padding: 12px }
+#gwReview h3 { margin: 0; font-size: 14px; color: var(--bright) }
+#gwDialog #gwReviewHelp { color: var(--bright); white-space: pre-line }
+#gwReview pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 230px; overflow-y: auto; padding: 10px; background: var(--bg); font-size: 12px; line-height: 1.55; margin: 10px 0 }
+#gwProposal { display: grid; grid-template-columns: minmax(80px, max-content) minmax(0, 1fr); gap: 5px 10px; align-items: baseline; margin: 12px 0 }
+#gwProposal strong { font-size: 12px; color: var(--bright); max-width: 120px; word-break: normal }
+#gwProposal pre { margin: 0; padding: 6px 10px; min-width: 0; word-break: break-word; border-inline-start: 2px solid var(--line2) }
+#gwProposal .gw-before { border-color: var(--warn) }
+#gwProposal .gw-after { border-color: var(--accent) }
+#gwDialog #gwResult { margin: 0 0 10px; min-height: 152px }
+#gwDialog:is([data-link="proposal"],[data-link="result"]) #gwStatus { color: var(--warn) }
+#gwDialog:is([data-link="proposal"],[data-link="result"],[data-link="running"]) :is(#gwOptions,.gw-label,#gwQuestion,.gw-hint,#gwSend,#gwManual) { display: none }
+#gwDialog :is(#gwOptions,#gwReview,#gwPreview) { min-width: 0 }
+@media (max-width: 470px) {
+  #gwOptions #gwFreshBox { margin-left: 0 }
+  #gwProposal { grid-template-columns: minmax(0, 1fr) }
+  #gwProposal strong { max-width: none }
+  #gwDialog #gwReview .gw-actions { gap: 6px }
+  #gwReview .gw-space { display: none }
+}

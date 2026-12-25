@@ -17,7 +17,7 @@ test('each extracted server module is checked once before restarting', () => {
   assert.ok(!CHECKED_MODULES.includes('live-view.js')); // The entry is checked first, separately.
   for (const name of CHECKED_MODULES) assert.ok(files.includes(name), 'missing module ' + name);
   // Keep coverage independent of the list shared by the guard and its HTTP test.
-  const required = new Set(['codex-models.js']);
+  const required = new Set(['codex-models.js', 'browser-pane.js', 'chrome-channel.js', 'chrome-extension-zip.js']);
   for (const name of fs.readdirSync(__dirname)) {
     if (!name.endsWith('-module-test.js')) continue;
     const stem = name.slice(0, -'-module-test.js'.length);

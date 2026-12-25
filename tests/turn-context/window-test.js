@@ -38,10 +38,14 @@ function listen() {
 }
 const until = async (pred, ms) => { const t0 = Date.now(); while (Date.now() - t0 < (ms || 30000)) { const hit = pred(); if (hit) return hit; await sleep(50); } return null; };
 const argsOf = (jobId, who = 'claude') => fs.readFileSync(path.join(ST, 'fake-args.jsonl'), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(x => x.job === jobId && x.who === who).map(x => x.args).pop() || [];
-async function send(body) {
+async function send(body, whileRunning) {
   const from = events.length;
   const r = await call('POST', '/api/send', { agent: 'claude', cwd: WORK, mode: 'readonly', ...body });
   const id = r.json && r.json.jobId;
+  if (whileRunning) {
+    if (!id || !await AK.agentKeyWait(ST, id)) throw Error('missing live helper key');
+    await whileRunning(id);
+  }
   const done = await until(() => events.slice(from).find(e => e.ev === 'job.done' && e.d.jobId === id), 30000);
   await sleep(300);
   return { id, done: done && done.d, notes: events.slice(from).filter(e => e.ev === 'job.note' && e.d.jobId === id).map(e => String(e.d.note)), evs: events.slice(from).filter(e => e.d.jobId === id) };
@@ -125,15 +129,19 @@ async function send(body) {
   const long = Array.from({ length: 6 }, (_, i) => ({ ts: new Date(t0 + i * 1000).toISOString(), ...base, role: i % 2 ? 'assistant' : 'user', summary: `긴 기록 ${i} ` + '가나다라마바사 '.repeat(400) }));
   fs.appendFileSync(path.join(ST, 'handoff.jsonl'), long.map(e => JSON.stringify(e)).join('\n') + '\n');
   await call('GET', '/api/sessions'); await sleep(300);
-  fake({ args: true });
-  const t6 = await send({ agent: 'codex', text: '여섯째: 코덱스가 이어받아 줘', sessionId: s1 });
+  fake({ args: true, delay: { codex: 1500 } });
+  const readEarlier = jobId => call('POST', '/api/agent/read', { jobId, conversation: s1, turns: 30, before: long[3].ts });
+  let rd;
+  const t6 = await send({ agent: 'codex', text: '여섯째: 코덱스가 이어받아 줘', sessionId: s1 }, async id => {
+    rd = await readEarlier(id);
+  });
   const toc6 = await turns({ op: 'toc', conv: s1, limit: 50 });
   const ref6 = toc6.lines && ((toc6.lines.filter(l => /Codex/.test(l)).pop() || '').match(/^v([0-9a-f]{8})/) || [])[0];
   const p6 = ref6 ? await turns({ op: 'open', ref: ref6, part: 'prompt', max_tokens: 30000 }) : {};
   const txt6 = String(p6.text || '');
   check('the joining model gets the older part as a table of contents with the way to open it', !!t6.done && /\[교차 대화 맥락\]/.test(txt6) && /\[앞부분 목차 · \d+개/.test(txt6) && /첫 요청: a\.js의 alpha를 확인해 줘/.test(txt6) && /read_conversation/.test(txt6) && /before/.test(txt6) && /--- 최근 대화 기록 시작 ---/.test(txt6), txt6.slice(0, 900));
   check('and the version record (table of contents) with turn_context switched on for it', /\[버전 목차/.test(txt6) && /turn_context/.test(txt6) && argsOf(t6.id, 'codex').join(' ').includes('AGENT_CHAT_TURN_CONTEXT'), JSON.stringify(argsOf(t6.id, 'codex')).slice(0, 400));
-  const rd = await call('POST', '/api/agent/read', { jobId: t6.id, conversation: s1, turns: 30, before: long[3].ts });
+  check('read_conversation refuses the same key after the turn ends', (await readEarlier(t6.id)).status === 403);
   const rt = (rd.json && rd.json.turns) || [];
   check('read_conversation with before reads only what came earlier', rt.length > 0 && rt.every(x => String(x.ts) < long[3].ts) && rt.some(x => /긴 기록 2/.test(x.text)), JSON.stringify(rt.map(x => x.ts)).slice(0, 300));
 

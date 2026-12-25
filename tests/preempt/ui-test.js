@@ -27,7 +27,7 @@ function deferred() {
 const state = { jobs: {}, agent: 'codex', attachments: [], sel: { root: 'fork', members: ['fork-session'] } };
 const identityT = (s, ...v) => s && s.raw ? s.reduce((a, x, i) => a + (i ? String(v[i - 1]) : '') + x, '') : String(s).replace(/\{(\d+)\}/g, (m, i) => (i < v.length ? String(v[i]) : m)); // the pages' T (web/i18n.js) with no dictionary
 const ui = vm.createContext({
-  T: identityT, crypto: require('node:crypto').webcrypto, TextEncoder,
+  T: identityT,
   state,
   $: selector => controls[selector.slice(1)],
   composerRouteReady: () => true, draftUploadTarget: () => state.sel.root, draftTargetKey: x => x,
@@ -37,7 +37,6 @@ const ui = vm.createContext({
   setTimeout() {}, draftSave() {}, fitText() {}, histPush() {}, renderChips() {},
   alert(message) { throw Error(message); },
 });
-vm.runInContext(section('const requestNumber=', 'async function postSend('), ui);
 vm.runInContext(section('function draftUploads()', 'function attachmentSize('), ui);
 vm.runInContext(section('function jobInConversation(', "$('#stop').onclick="), ui);
 const toast = page.slice(page.indexOf('function toast('));
@@ -94,27 +93,14 @@ async function run() {
   controls.text.keydown({ key: 'Enter', repeat: true, preventDefault() { prevented = true; } });
   assert.ok(prevented);
   const response = deferred();
-  const requests = [], posted = deferred();
-  const messages = () => [{ agent: 'claude', text: 'one' }, { agent: 'codex', text: 'one' }];
-  const one = messages(), retry = messages(), after = messages();
-  const firstSend = await ui.identifySend(one, false);
-  const nextSend = await ui.identifySend(retry, false);
-  assert.equal(firstSend.group, nextSend.group);
-  assert.equal(one[0].requestId, retry[0].requestId);
-  assert.notEqual(one[0].requestId, one[1].requestId);
-  nextSend.finish();
-  const newSend = await ui.identifySend(after, false);
-  assert.notEqual(one[0].requestId, after[0].requestId);
-  newSend.finish();
+  const requests = [];
   ui.agentBody = (agent, text) => ({ agent, text, root: state.sel.root });
   ui.postSend = async body => {
     requests.push(body);
-    posted.resolve();
     return requests.length === 1 ? response.promise : { status: 'running' };
   };
   const sending = ui.send(false);
   await ui.send(true);
-  await posted.promise;
   assert.equal(requests.length, 1);
   state.sel = { root: 'other', members: [] };
   controls.text.value = '다른 대화 초안';

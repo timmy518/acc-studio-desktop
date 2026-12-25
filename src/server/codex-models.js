@@ -2,6 +2,7 @@
 const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const { cliCommand } = require('./cli-command');
+const { cleanChildEnv } = require('./cli-runtime');
 const { createCatalogCache, effortNames, MODEL_TOKEN } = require('./model-choices');
 const { killTree } = require('./kill-tree');
 
@@ -10,7 +11,7 @@ function queryCodexModels(bin) {
   return new Promise((resolve, reject) => {
     const child = spawn(...cliCommand(bin, ['app-server']), {
       stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true,
-      env: { ...process.env, AGENTS_HANDOFF_SKIP: '1' },
+      env: cleanChildEnv({ AGENTS_HANDOFF_SKIP: '1' }),
     });
     const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
     let requestId = 1;

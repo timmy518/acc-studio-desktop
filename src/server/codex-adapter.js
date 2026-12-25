@@ -70,7 +70,7 @@ function createCodexAdapter({
     },
     onFile: (job, file, kind) => addFile(job, file, kind, true),
     onContext: (job, c) => ctxCodex(job, c),
-    onLimits: (rl, job) => job?.account ? noteCodexLive(rl, require('./ai-accounts').slot(job.account)) : noteCodexLive(rl),
+    onLimits: (rl, job) => job?.account ? noteCodexLive(rl, job.account.id) : noteCodexLive(rl),
     ask: (job, card) => approvalAsk(job, card),
     cancelAsk,
     recall: (job, key) => codexAllowed(job, key),

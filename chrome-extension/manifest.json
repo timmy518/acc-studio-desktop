@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
-  "minimum_chrome_version": "106",
+  "minimum_chrome_version": "116",
   "name": "ACC Studio for Chrome",
-  "version": "1.1.0",
+  "version": "1.5.2",
   "default_locale": "en",
   "description": "__MSG_description__",
-  "permissions": ["activeTab", "scripting"],
+  "permissions": ["activeTab", "scripting", "storage"],
+  "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
   "background": {"service_worker": "worker.js"},
-  "action": {"default_title": "__MSG_action__"},
+  "action": {"default_popup": "panel.html", "default_title": "__MSG_action__"},
   "icons": {"16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png"},
   "content_security_policy": {
     "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src ws://127.0.0.1:*; form-action 'none'; frame-ancestors 'none'; base-uri 'none'"

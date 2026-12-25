@@ -2,6 +2,8 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { blockedFolder, canonicalPath, insideFolder, isUnc } = require('./request-trust');
+const { secretName } = require('./file-view');
 const { T } = require('./i18n');
 
 const versionAssets = new Map([
@@ -14,7 +16,7 @@ const versionAssets = new Map([
 
 function createVersionRoutes({
   WEB_DIR, PORT, STUDIO_PAGE, versions, fileJournal, nasBackups, cluster,
-  workRemoteOk, isLoopback, authed, isHttps, json, readBody, holdWork,
+  workRemoteOk, isLoopback, fileView, authed, isHttps, json, readBody, holdWork,
   membersOf, rootOf, jobs, nextJobId, enqueue,
 }) {
   function match(req, url) {
@@ -52,6 +54,8 @@ function createVersionRoutes({
 
   function unknown(res) { return json(res, 404, { error: T('작업 버전 경로 오류') }); }
 
+  const denied = res => json(res, 403, { error: T('제외된 경로의 파일입니다') });
+
   async function api(req, res, url) {
     try {
       if (req.method === 'GET' && url.pathname === '/api/work-versions/file-journal') {
@@ -70,8 +74,15 @@ function createVersionRoutes({
       const journalDownload = /^\/api\/work-versions\/file-journal\/(\d+)\/(before|after)$/.exec(url.pathname);
       if (req.method === 'GET' && journalDownload) {
         if (!fileJournal) return json(res, 404, { error: T('개별 저장 이력이 비활성화되어 있습니다') });
-        const saved = fileJournal.download(Number(journalDownload[1]), journalDownload[2]);
+        const id = Number(journalDownload[1]), remote = !isLoopback(req);
+        if (remote) {
+          // download() returns only the basename. Check the recorded path before loading any bytes.
+          const entry = fileJournal.db?.prepare('SELECT file FROM file_journal_entries WHERE id=?').get(id);
+          if ([url.searchParams.get('path'), entry?.file].some(p => p && secretName(p))) return denied(res);
+        }
+        const saved = fileJournal.download(id, journalDownload[2]);
         if (!saved) return json(res, 404, { error: T('이 시점의 파일 본문이 없습니다') });
+        if (remote && [saved.name, saved.path, saved.file].some(p => p && secretName(p))) return denied(res);
         res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store',
           'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(saved.name).replace(/'/g, '%27'), 'Content-Length': saved.body.length });
         return res.end(saved.body);
@@ -97,7 +108,11 @@ function createVersionRoutes({
       if (req.method === 'POST' && url.pathname === '/api/work-versions/analyze') {
         if (req.headers['x-agent-chat'] !== '1') return json(res, 403, { error: T('요청 헤더가 필요합니다') });
         const b = JSON.parse(await readBody(req) || '{}');
-        return json(res, 200, versions.studio.catalog.analyzeProject(b.folder, b));
+        const folder = String(b.folder || '').trim();
+        if (!folder) return json(res, 400, { error: T('폴더가 없습니다') });
+        const privateDirs = /(?:^|[\\/])(?:state|token)[. ]*(?:[\\/]|$)/i;
+        if (blockedFolder(folder, !isLoopback(req), fileView, versions.state, privateDirs)) return denied(res);
+        return json(res, 200, versions.studio.catalog.analyzeProject(path.resolve(folder), b));
       }
       if (req.method === 'GET' && url.pathname === '/api/work-versions/catalog') {
         const pid = url.searchParams.get('projectId') || '';
@@ -141,6 +156,36 @@ function createVersionRoutes({
     } catch (e) { return json(res, 400, { error: e.message }); }
   }
 
+  function backupPathsAllowed(b) {
+    const files = [b.outputFile, b.backupFile, b.restoreDir].filter(p => p != null);
+    const dirs = [b.directory, b.local?.directory, b.extra?.directory].filter(p => p != null && p !== '');
+    if (!files.length && !dirs.length) return true;
+    if ([...files, ...dirs].some(p => typeof p !== 'string' || !p.trim() || isUnc(p.trim()))) return false;
+    const status = nasBackups.status();
+    // A remote config update must not move the boundary to an arbitrary new root.
+    const configured = (status.destinations || []).map(d => d.directory).filter(Boolean);
+    if (status.directory) configured.push(status.directory);
+    function allowed(root, value, allowRoot) {
+      if (!root || isUnc(root) || !path.isAbsolute(root)) return false;
+      const base = path.resolve(root), target = path.resolve(value);
+      if (isUnc(target) || !insideFolder(base, target, allowRoot)) return false;
+      try {
+        const realBase = canonicalPath(base), realTarget = canonicalPath(target);
+        return !isUnc(realBase) && !isUnc(realTarget) && insideFolder(realBase, realTarget, allowRoot);
+      } catch { return false; }
+    }
+    if (!files.every(p => allowed(status.directory, p, false)) ||
+        !dirs.every(p => path.isAbsolute(p.trim()) && configured.some(root => allowed(root, p.trim(), true)))) return false;
+    // Pass exactly the normalized paths that were checked to the backup worker.
+    for (const key of ['outputFile', 'backupFile', 'restoreDir']) {
+      if (b[key] != null) b[key] = path.resolve(b[key]);
+    }
+    for (const slot of [b, b.local, b.extra]) {
+      if (slot?.directory) slot.directory = path.resolve(slot.directory.trim());
+    }
+    return true;
+  }
+
   async function backup(req, res, url) {
     const backupAdminOk = () => isLoopback(req) || (process.env.CLUSTER_ROLE === 'nas-coordinator' && process.env.WORK_ALLOW_REMOTE === '1' && authed(req));
     if (url.pathname === '/api/work-versions/backup/status' && req.method === 'GET') {
@@ -151,6 +196,7 @@ function createVersionRoutes({
       if (!backupAdminOk()) return json(res, 403, { error: T('백업 설정은 이 PC 또는 인증된 NAS 관리자 세션에서만 변경할 수 있습니다.') });
       if (req.headers['x-agent-chat'] !== '1') return json(res, 403, { error: T('요청 헤더가 필요합니다') });
       const b = JSON.parse(await readBody(req) || '{}');
+      if (!isLoopback(req) && !backupPathsAllowed(b)) return json(res, 403, { error: T('백업 경로에 접근할 수 없습니다.') });
       const where = v => (v && typeof v === 'object') ? { enabled: v.enabled, directory: v.directory } : undefined;
       return json(res, 200, nasBackups.reconfigure({
         local: where(b.local),
@@ -181,6 +227,7 @@ function createVersionRoutes({
       if (!backupAdminOk()) return json(res, 403, { error: T('백업 관리는 이 PC 또는 인증된 NAS 관리자 세션에서만 가능합니다.') });
       if (req.headers['x-agent-chat'] !== '1') return json(res, 403, { error: T('요청 헤더가 필요합니다') });
       const b = JSON.parse(await readBody(req) || '{}');
+      if (!isLoopback(req) && !backupPathsAllowed(b)) return json(res, 403, { error: T('백업 경로에 접근할 수 없습니다.') });
       const bk = require('../backup/backup-state');
       if (!['create', 'verify', 'restore'].includes(b.op)) return json(res, 400, { error: T('백업 작업을 지정하세요.') });
       const release = holdWork(T('백업·복원 진행 중'));
@@ -265,7 +312,11 @@ function createVersionRoutes({
     if (req.method === 'GET' && !m[2]) return json(res, 200, versions.record(m[1]));
     if (req.method === 'GET' && m[2] === 'material') return json(res, 200, versions.material(m[1], url.searchParams.get('id')));
     if (req.method === 'GET' && m[2] === 'diff') return json(res, 200, await versions.compareFiles(m[1], url.searchParams));
-    if (req.method === 'GET' && m[2] === 'file') return json(res, 200, versions.file(m[1], url.searchParams.get('path')));
+    if (req.method === 'GET' && m[2] === 'file') {
+      const reqPath = url.searchParams.get('path');
+      if (!isLoopback(req) && reqPath && secretName(reqPath)) return denied(res);
+      return json(res, 200, versions.file(m[1], reqPath));
+    }
     if (req.method === 'POST' && m[2] === 'fork') {
       const body = JSON.parse(await readBody(req)); return json(res, 201, versions.fork(m[1], body.point, body.definition));
     }
@@ -312,6 +363,7 @@ function createVersionRoutes({
       });
       const checkout = s.v.tx(() => s.checkout(created));
       const job = {
+        kind: 'studio',
         id,
         agent: route.agent,
         text: input.request,
@@ -408,6 +460,7 @@ function createVersionRoutes({
         const checkout = s.v.tx(() => s.checkout(sub));
         const id = nextJobId();
         const job = {
+          kind: 'studio',
           id,
           agent: node.agent,
           text: prompt,
@@ -440,6 +493,7 @@ function createVersionRoutes({
         const checkout = s.v.tx(() => s.checkout(forkTask));
         const id = nextJobId();
         const job = {
+          kind: 'studio',
           id,
           agent,
           text: request,

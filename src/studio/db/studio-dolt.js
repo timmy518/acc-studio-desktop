@@ -7,11 +7,42 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { findBin } = require('../ops/studio-bins');
+const { quietEnv } = require('../ops/studio-gate');
 const T = require('../core/studio-tree');
 
 const execFileAsync = promisify(execFile);
 const VALID_DB = /^[a-zA-Z][a-zA-Z0-9_-]{0,48}$/;
 const VALID_BRANCH = /^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,80}$/;
+
+const WRITE_SQL = /\b(?:insert|update|delete|create|alter|drop|truncate|replace|merge|rename|grant|revoke|set|use|load\s+data|load_file|into\s+(?:outfile|dumpfile)|call|dolt_(?:commit|checkout|reset|merge|branch|tag|clean|cherry_pick|revert|rebase|gc|purge|pull|push|fetch|clone|backup))\b/i;
+
+function readonlySql(sql) {
+  const deny = () => { throw Error('읽기 전용 모드에서는 조회 SQL 한 문장만 실행할 수 있습니다.'); };
+  // Keep comment markers inside strings intact. Run the same comment-free
+  // statement that was checked, and never accept executable MySQL comments.
+  const token = /'(?:''|\\[\s\S]|[^'\\])*'|"(?:""|\\[\s\S]|[^"\\])*"|\x60(?:\x60\x60|[^\x60])*\x60|\/\*[\s\S]*?\*\/|(?:--|#)[^\r\n]*|[^'"\x60#/-]+|-(?!-)|\/(?!\*)/gy;
+  let statement = '', code = '', offset = 0;
+  while (offset < sql.length) {
+    const match = token.exec(sql);
+    if (!match) deny();
+    const part = match[0];
+    offset = token.lastIndex;
+    if (/^\/\*(?:M)?!/i.test(part)) deny();
+    if (/^(?:\/\*|--|#)/.test(part)) {
+      statement += ' ';
+      code += ' ';
+    } else {
+      statement += part;
+      // Quoted names and strings are data. Still recognize a quoted function call.
+      if (/^\x60(?:dolt_\w+|load_file)\x60$/i.test(part)) code += '\x00';
+      else code += /^['"\x60]/.test(part) ? '?' : part;
+    }
+  }
+  code = code.trim().replace(/;$/, '');
+  if (!/^(select|show|describe|desc|explain|with)\b/i.test(code) || code.includes(';') || WRITE_SQL.test(code) ||
+      /(?:\bdolt_\w+|\x00)\s*\(/i.test(code)) deny();
+  return statement;
+}
 
 function doltBin() {
   const bin = findBin('dolt');
@@ -26,7 +57,10 @@ function dbDir(s, p, dbName = 'maindb') {
 
 async function runDolt(cwd, args, timeout = 30000) {
   const bin = doltBin();
-  const env = { ...process.env, DOLT_CLI_NO_PAGER: '1', NO_COLOR: '1' };
+  const env = { ...quietEnv(), DOLT_CLI_NO_PAGER: '1', NO_COLOR: '1' };
+  for (const k of ['HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'DOLT_ROOT_PATH']) {
+    if (process.env[k]) env[k] = process.env[k];
+  }
   const r = await execFileAsync(bin, args, {
     cwd, env, encoding: 'utf8', windowsHide: true, timeout, maxBuffer: 32 * 1024 * 1024
   });
@@ -94,14 +128,14 @@ class DoltBridge {
     return parseDoltJson(stdout).rows || [];
   }
 
-  async checkoutBranch(dir, branch, baseBranch = 'main') {
+  async checkoutBranch(dir, branch, baseBranch = 'main', create = true) {
     if (!VALID_BRANCH.test(branch)) throw Error('잘못된 Dolt 브랜치 이름입니다.');
     const branches = await this.listBranchesRaw(dir);
     if (branches.some(b => b.name === branch)) {
       await runDolt(dir, ['checkout', branch]);
       return { created: false, branch };
     }
-    if (!branches.some(b => b.name === baseBranch)) throw Error('기준 Dolt 브랜치를 찾을 수 없습니다: ' + baseBranch);
+    if (!create || !VALID_BRANCH.test(baseBranch) || !branches.some(b => b.name === baseBranch)) throw Error('기준 Dolt 브랜치를 찾을 수 없습니다: ' + baseBranch);
     await runDolt(dir, ['checkout', '-b', branch, baseBranch]);
     return { created: true, branch };
   }
@@ -119,14 +153,12 @@ class DoltBridge {
     });
   }
 
-  async query(p, { db = 'maindb', branch = 'main', baseBranch = 'main', sql, readonly = false, commitMessage = '' }) {
+  async query(p, { db = 'maindb', branch = 'main', baseBranch = 'main', sql, readonly = false, commitMessage = '', createBranch = true }) {
     if (typeof sql !== 'string' || !sql.trim() || sql.length > 200000) throw Error('실행할 SQL을 입력하세요.');
-    if (readonly && /\b(insert|update|delete|create|alter|drop|truncate|replace|merge|call\s+dolt_)/i.test(sql)) {
-      throw Error('읽기 전용 모드에서는 쓰기 SQL을 실행할 수 없습니다.');
-    }
+    if (readonly) sql = readonlySql(sql);
     return this.withLock(p, db, async () => {
       const dir = await this.ensureDb(p, db);
-      const bc = await this.checkoutBranch(dir, branch, baseBranch);
+      const bc = await this.checkoutBranch(dir, branch, baseBranch, createBranch);
       const { stdout } = await runDolt(dir, ['sql', '-r', 'json', '-q', sql]);
       const parsed = parseDoltJson(stdout);
       let committed = false, commitHash = null;
@@ -185,8 +217,12 @@ class DoltBridge {
           conflicts = parseDoltJson(c.stdout).rows || [];
         } catch { /* ignore */ }
 
+        const tbls = conflicts.map(x => x.table);
+        if (tbls.some(name => typeof name !== 'string' || !/^[A-Za-z0-9_.-]+$/.test(name) || name.startsWith('-'))) {
+          await runDolt(dir, ['merge', '--abort']);
+          throw Error('잘못된 Dolt 충돌 테이블 이름입니다.');
+        }
         if (conflicts.length && (resolve === 'ours' || resolve === 'theirs')) {
-          const tbls = conflicts.map(x => x.table).filter(Boolean);
           await runDolt(dir, ['conflicts', 'resolve', resolve === 'ours' ? '--ours' : '--theirs', ...tbls]);
           await runDolt(dir, ['add', '-A']);
           await runDolt(dir, ['commit', '-m', message || `Merge ${source} into ${target} (resolved ${resolve})`]);
@@ -195,9 +231,8 @@ class DoltBridge {
 
         const details = {};
         for (const c of conflicts) {
-          if (!c.table || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(c.table)) continue;
           try {
-            const rows = await runDolt(dir, ['sql', '-r', 'json', '-q', `SELECT * FROM dolt_conflicts_${c.table} LIMIT 100`]);
+            const rows = await runDolt(dir, ['sql', '-r', 'json', '-q', `SELECT * FROM \`dolt_conflicts_${c.table}\` LIMIT 100`]);
             details[c.table] = parseDoltJson(rows.stdout).rows || [];
           } catch { /* ignore */ }
         }

@@ -10,7 +10,7 @@ const { createPageAssets } = require('../src/server/page-assets');
 
 const files = [
   'chat-ui.css', 'chat-ui.js', 'context-usage.js', 'side-pane.css', 'side-pane.js',
-  'side-browser.css', 'side-browser.js', 'code-diff.css', 'code-diff.js',
+  'side-browser.css', 'side-browser.js', 'gemini-web.js', 'code-diff.css', 'code-diff.js',
   'side-terminal.css', 'side-terminal.js', 'vendor/xterm/xterm.css',
   'vendor/xterm/xterm.js', 'vendor/xterm/addon-fit.js',
 ];

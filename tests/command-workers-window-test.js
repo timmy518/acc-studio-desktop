@@ -131,7 +131,7 @@ async function run() {
     const conv = (await api('/api/sessions')).sessions.find(c => c.root === root);
     assert.equal(conv.latest.claude, root);
     assert.ok(ids.every(id => conv.members.includes(id)));
-    assert.ok((await control(lead, 'status')).error);
+    assert.ok((await api('/api/agent/command_workers', { jobId: lead, op: 'status' }, 403)).error);
     const saved = (await api('/api/steps?view=summary&session=' + root)).records;
     assert.equal(saved.find(r => r.jobId === lead).command.count, 2);
     assert.equal(saved.find(r => r.jobId === b).worker.role, 'Review');
@@ -163,14 +163,19 @@ async function run() {
     assert.equal(evidence(acpLead, 'session/new').role, 'lead');
     const choices = (await control(acpLead, 'status')).catalog;
     assert.ok(choices.some(c => c.agent === 'antigravity' && c.model === 'fake-model'));
-    fake({ delay: { codex: 2500, antigravity: 2500 } });
+    fake({ delay: { codex: 2500, antigravity: 2500 }, acpAsks: [
+      { kind: 'execute', name: 'run_command', rawInput: { CommandLine: 'echo test' } },
+      { kind: 'edit', name: 'write_file', rawInput: { TargetFile: path.join(work, 'demo.txt') } },
+    ] });
     const wave = await control(acpLead, 'run', { wait: false, tasks: [
       ...Array.from({ length: 10 }, (_, i) => ({ ...autoTask, instruction: 'case-' + i,
         permission: ['safe', 'auto', 'readonly'][i] })),
-      { ...autoTask, agent: 'antigravity', model: 'fake-model', effort: '' },
+      { ...autoTask, agent: 'antigravity', model: 'fake-model', effort: '', permission: 'auto' },
     ] });
     assert.equal(wave.workers?.length, 11, wave.error);
     const ids2 = wave.workers.map(w => w.id);
+    assert.equal(wave.workers[10].permission, 'bypass');
+    assert.equal((await details(ids2[10])).mode, 'bypass');
     await until(() => ids2.slice(0, 10).every(id => evidence(id, 'turn/start')));
     for (const [i, id] of ids2.slice(0, 10).entries()) {
       const start = evidence(id, 'thread/start');
@@ -181,7 +186,9 @@ async function run() {
     const busy = (await api('/api/meta')).running;
     assert.equal(busy.codex.length, 10);
     assert.equal(busy.antigravity.length, 2);
-    const complete = await control(acpLead, 'wait');
+    assert.deepEqual((await api('/api/approval/list')).pending, []);
+    const complete = await control(acpLead, 'wait', { timeout_sec: 7 });
+    assert.match(complete.workers[10].answer || '', /execute:allow edit:allow/);
     assert.equal(new Set(complete.workers.map(w => w.sessionId)).size, 11);
     assert.ok(complete.workers.every(w => w.ok && w.answer));
     for (const id of ids2.slice(0, 10)) {

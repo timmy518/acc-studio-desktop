@@ -122,7 +122,6 @@ function createConversationMessaging({
     jobById: id => jobs.get(id) || null,
     isRunning: j => !!j && j.status === 'running',
     deliver: async (j, text) => {
-      if (j.child?.remote && j.agent !== 'antigravity') return j.child.steer(text);
       if (j.agent === 'claude') return j.child && j.child.pid ? claudeInbox.post(j.child.pid, j.sessionId || '', text, j.accountEnv?.CLAUDE_CONFIG_DIR) : { ok: false, error: 'Claude 턴의 프로세스를 찾지 못했다' };
       if (j.agent === 'codex') return j.child && typeof j.child.steer === 'function' ? j.child.steer(text) : { ok: false, error: '이 Codex 턴은 실행 중에 메시지를 받을 수 없다(exec 방식)' };
       if (j.agent === 'antigravity') return { ok: true, pickup: true, via: 'hook' }; // its PreInvocation hook takes it before the next model call
@@ -175,7 +174,8 @@ function createConversationMessaging({
     const head = quote ? `${byLang('--- 보낸 대화의 최근 내용 ---', '--- Latest exchanges of the sending conversation ---')}\n${quote}\n${byLang('--- 끝 ---', '--- End ---')}\n${CONTEXT_END}\n` : '';
     const same = me && me.agent === agent; const lc = lastChoiceFor(c.root, agent);
     const label = asUser ? byLang(`[사용자 지시 전달 · ${myLabel}가 옮김] ${msg}`, `[User instruction passed on · carried by ${myLabel}] ${msg}`) : byLang(`[다른 대화의 모델이 보냄: ${myLabel}] ${msg}`, `[Sent by a model of another conversation: ${myLabel}] ${msg}`);
-    const job = { id: nextJobId(), agent, text: `${head}${label}`, cwd: c.cwd && fs.existsSync(c.cwd) ? c.cwd : defaultCwd(), mode: me ? me.mode : 'safe', model: (same && me.model) || lc.model || '', effort: (same && me.effort) || lc.effort || '', attachments: [], resumeId: null, fork: false, status: 'new', createdAt: new Date().toISOString(), relayFrom: myRoot || 'agent', relayBy: 'agent', relayKind: asUser ? 'instruction' : 'peer', relayDepth: ((me && me.relayDepth) || 0) + 1, kind: 'relay' };
+    const mode = agent === 'claude' && me?.mode === 'bypass' ? 'auto' : (me?.mode || 'safe');
+    const job = { id: nextJobId(), agent, text: `${head}${label}`, cwd: c.cwd && fs.existsSync(c.cwd) ? c.cwd : defaultCwd(), mode, model: (same && me.model) || lc.model || '', effort: (same && me.effort) || lc.effort || '', attachments: [], resumeId: null, fork: false, status: 'new', createdAt: new Date().toISOString(), relayFrom: myRoot || 'agent', relayBy: 'agent', relayKind: asUser ? 'instruction' : 'peer', relayDepth: ((me && me.relayDepth) || 0) + 1, kind: 'relay' };
     attachToConversation(job, c.root, false); enqueue(job);
     return job;
   }

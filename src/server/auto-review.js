@@ -9,7 +9,7 @@ function createAutoReview({
 }) {
   const reviewDefault = () => byLang(REVIEW_DEFAULT, REVIEW_DEFAULT_EN); // the review panel shows it too (/api/meta reviewDefault)
   function maybeAutoReview(job) {
-    if (!job.ok || job.review || job.debateId || job.kind === 'team' || !job.sessionId) return;
+    if (!job.ok || job.review || job.debateId || job.kind === 'team' || job.kind === 'schedule' || job.branchOf || !job.sessionId) return;
     const root = rootOf(job.root || job.sessionId);
     const cfg = sessions.review[root];
     if (!cfg || !cfg.mode || cfg.mode === 'off') return;

@@ -78,10 +78,7 @@ function fitBudget(entries, head, kind) {
 }
 
 const input = readInput();
-if (process.env.AGENTS_HANDOFF_SKIP === '1' &&
-    !(process.env.AGENT_CHAT_REMOTE === '1' && EVENT === 'pre-invocation' && Number(input.invocationNum) > 0)) {
-  out({}); process.exit(0);
-}
+if (process.env.AGENTS_HANDOFF_SKIP === '1') { out({}); process.exit(0); }
 const convId = input.conversationId || null;
 const cwd = (Array.isArray(input.workspacePaths) && input.workspacePaths[0]) || input.cwd || process.cwd();
 // Messages the other models put into this running window turn (agent-messages.js in the unified chat): before each later model call the

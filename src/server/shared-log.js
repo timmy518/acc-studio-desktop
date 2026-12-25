@@ -9,7 +9,19 @@ function createSharedLog({ LOG, T, getDeleted }) {
   const LOG_BASE = path.basename(LOG, '.jsonl');
   const ROTATE_BYTES = 30 * 1024 * 1024;
   const cache = { entries: [], error: null, archives: new Map(), cur: { size: 0, rest: '', entries: [] }, lastScan: 0 };
-  function parseLines(text) { const out = []; for (const line of text.split('\n')) { const l = line.trim(); if (!l) continue; try { const e = JSON.parse(l); if (e && e.ts) out.push(e); } catch (e) { /* skip */ } } return out; }
+  function parseLines(text) {
+    const out = [];
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue;
+      try {
+        const e = JSON.parse(line);
+        if (!e?.ts) continue;
+        if (Object.hasOwn(e, 'agent') && (typeof e.agent !== 'string' || !/^[a-z0-9_.-]{1,40}$/i.test(e.agent))) e.agent = 'unknown';
+        out.push(e);
+      } catch { /* skip malformed records */ }
+    }
+    return out;
+  }
   function rebuild() {
     const all = [];
     for (const k of [...cache.archives.keys()].sort()) all.push(...cache.archives.get(k));

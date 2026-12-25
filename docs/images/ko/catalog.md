@@ -11,11 +11,7 @@
 | **desktop-setup-ready**<br>[그림](dark/desktop-setup-ready.png) | **데스크톱 · 설치 완료** · 1366px<br>설치를 마친 뒤 프로그램을 바로 실행할 수 있습니다. | 실제 설치 창의 완료 화면 |
 | **desktop-connect**<br>[그림](dark/desktop-connect.png) | **데스크톱 · 기존 로컬 서버 연결** · 1024px<br>기존 서버의 포트와 다음 실행 때 자동으로 연결할지 선택합니다. | 실제 프로그램에 내장하는 한국어 연결 화면 |
 | **desktop-start**<br>[그림](dark/desktop-start.png) | **데스크톱 · 독립 실행** · 1024px<br>내장 서버를 시작합니다. 기본 접속 범위는 이 PC입니다. | 처음 실행할 때의 한국어 연결 화면 |
-| **desktop-remote**<br>[그림](dark/desktop-remote.png) | **데스크톱 · 원격 서버 연결** · 1024px<br>NAS 또는 다른 PC에서 실행 중인 서버의 HTTPS 주소를 입력합니다. | 원격 서버 연결을 선택하고 예시 주소를 입력한 화면 |
-| **desktop-existing-outage**<br>[그림](dark/desktop-existing-outage.png) | **데스크톱 · 기존 로컬 서버 연결 장애** · 1080px<br>현재 PC에서 시작하던 웹 서버가 멈춘 경우에도 설정에서 비상 독립 실행을 열 수 있습니다. | 기존 로컬 서버에 다시 연결하는 상태를 사용 |
-| **desktop-emergency**<br>[그림](dark/desktop-emergency.png) | **데스크톱 · 비상 독립 실행** · 1080px<br>PC의 내장 서버를 사용합니다. 종료하면 원래 연결 설정으로 돌아갑니다. | 비상 독립 실행 중 설정을 연 상태를 사용 |
-| **desktop-nas**<br>[그림](dark/desktop-nas.png) | **데스크톱 · NAS 주소와 최근 기록** · 1080px<br>NAS의 기본 주소와 두 개의 예비 주소를 검사하고 자동 전환과 최근 대화 암호화 보관을 선택합니다. | 실제 연결 화면에 시연용 HTTPS 주소 세 개와 검사 결과를 표시 |
-| **desktop-nas-recovery**<br>[그림](dark/desktop-nas-recovery.png) | **데스크톱 · NAS 연결 장애와 비상 독립 실행** · 1080px<br>작성 중인 내용을 보호하며 재연결, 최근 대화 열람, 비상 독립 실행을 선택할 수 있습니다. | 데스크톱 설정 화면에 시연 서버의 연결 끊김과 저장된 발췌본 유무를 표시 |
+| **desktop-remote**<br>[그림](dark/desktop-remote.png) | **데스크톱 · 원격 서버 연결** · 1024px<br>다른 PC에서 실행 중인 서버의 HTTPS 주소를 입력합니다. | 원격 서버 연결을 선택하고 예시 주소를 입력한 화면 |
 | **desktop-remote-bar**<br>[그림](dark/desktop-remote-bar.png) | **데스크톱 · 원격 로그인 주소** · 1120px<br>비밀번호를 입력하기 전에 도구 모음에서 접속 주소를 확인합니다. | 로그인 전의 도구 모음에 예시 주소를 표시 |
 | **desktop-remote-connected**<br>[그림](dark/desktop-remote-connected.png) | **데스크톱 · 원격 연결 상태** · 1024px<br>로그인한 서버의 주소와 상태를 확인하고 연결을 끊을 수 있습니다. | 시연용 원격 연결 정보가 있는 데스크톱 설정 |
 | **desktop-account**<br>[그림](dark/desktop-account.png) | **데스크톱 · CLI 세션 표시** · 1024px<br>Windows 계정의 세션을 전용 서버에 표시할 때 볼 수 있는 사람을 확인합니다. | 전용 서버에서 CLI 세션 표시를 선택 |
@@ -31,8 +27,7 @@
 | **chat-update-retry**<br>[그림](dark/chat-update-retry.png) | **상단 업데이트 안내 · 적용 실패** · 1366px<br>파일 검사에 실패하면 기존 코드로 작업을 계속합니다. 오류는 버튼 아래에 보이고, 새 파일을 확인한 뒤 다시 적용할 수 있습니다. | 실제 |
 | **chat-update-ready**<br>[그림](dark/chat-update-ready.png) | **상단 업데이트 안내 · 새로고침** · 1366px<br>서버가 새 버전을 적용하면 열린 창에서 새로고침할 수 있습니다. 쓰던 글과 선택한 대화는 유지됩니다. | 실제 |
 | **chat-limits**<br>[그림](dark/chat-limits.png) | **위쪽 줄 · 구독 한도 표시** · 1366px<br>모델마다 5시간 창과 주간 창의 사용률을 보여 주는 한도 표시. 시연 값(Claude 42%·18% 등)은 미리 넣어 둔 것입니다. | 재현: 한도 값은 시연용 파일(usage-limits.json)에 미리 넣음 |
-| **chat-nas-standby**<br>[그림](dark/chat-nas-standby.png) | **NAS 중앙 서버 · 열람 전용** · 1366px<br>이전 확인 중인 NAS에서 도구 메뉴와 전송이 잠긴 입력창을 함께 봅니다. | 시연 서버의 메타데이터에 열람 전용 NAS 상태를 지정 |
-| **chat-menu-tools**<br>[그림](dark/chat-menu-tools.png) | **「도구 ▾」 메뉴** · 1366px<br>위쪽 줄의 「도구 ▾」를 연 모습. 작업 기록·다기기 클러스터·자동 백업 화면으로 가는 링크와 옆 패널·사용량·예약·팀·프로젝트·Codex 승인·접속 패널, 맨 아래 연결 상태. | 실제 |
+| **chat-menu-tools**<br>[그림](dark/chat-menu-tools.png) | **「도구 ▾」 메뉴** · 1366px<br>위쪽 줄의 「도구 ▾」를 연 모습. 작업 기록·다기기 클러스터·자동 백업 화면으로 가는 링크와 옆 패널·사용량·AI 계정 관리·예약·팀·프로젝트·Codex 승인·접속 패널, 맨 아래 연결 상태. | 실제 |
 | **chat-menu-filter**<br>[그림](dark/chat-menu-filter.png) | **「필터」 메뉴** · 1366px<br>위쪽 줄의 「필터」를 연 모습. 보이는 항목(모델별 답변, 사용자 입력)과 전체 보기에서 폴더·컴퓨터로 좁히는 선택. | 실제 |
 | **chat-conv-list**<br>[그림](dark/chat-conv-list.png) | **대화 목록** · 1366px<br>왼쪽 대화 목록. 「고정」 묶음(⤒), 「오늘」 묶음, 모델 꼬리표, 폴더·시각·기록 수, 「교차 대화」·「이 창에서 만듦」 표시, 역할. 답을 만드는 중인 대화에는 움직이는 점이 붙습니다. | 실제 |
 | **chat-conv-list-search**<br>[그림](dark/chat-conv-list-search.png) | **대화 목록 · 찾기와 숨긴 대화** · 1366px<br>「대화 찾기」에 「메모」를 넣고 「숨긴 대화」를 켠 모습. 숨긴 대화가 「(숨김)」 표시와 함께 보입니다. | 실제 |
@@ -41,7 +36,18 @@
 | **chat-child-log**<br>[그림](dark/chat-child-log.png) | **보조 세션 작업 로그 패널** · 1366px<br>보조 세션 「설치절-검토」를 눌러 연 오른쪽 패널. 머리의 「설치절-검토 · 작업 로그」와 「닫기」, 안내 「README 설치 안내의 보조 세션」, 그 아래 「Codex 하위 스레드 · gpt-6.2-sol」과 그 스레드의 누적 토큰(「토큰 · 입력 … · 캐시 읽기 … · 출력 …」), 답변 카드의 작업 과정과 같은 단계 줄(작업 시작, 위임받은 작업, 에이전트 메시지, 도구 호출, 명령 실행과 종료 코드(실패는 ✕), 에이전트 간 메시지, 최종 답변, 작업 완료)과 줄마다 시각, 맨 아래 「작업 기록 N건」과 「새로고침」. 열려 있는 동안 5초마다 다시 읽습니다. | 재현: 보조 세션의 Codex 세션 파일(rollout)을 시연 홈 폴더에 찍기 직전에 만들고 찍은 뒤 지움 |
 | **chat-banner**<br>[그림](dark/chat-banner.png) | **고른 대화의 줄** · 1366px<br>대화를 고르면 대화 영역 위에 뜨는 줄. 모델 꼬리표와 이름, 폴더·세션 수·첫 요청, 자동 검토 선택, 「대화 메뉴 ▾」, 「전체 보기」. | 실제 |
 | **chat-banner-menu**<br>[그림](dark/chat-banner-menu.png) | **「대화 메뉴 ▾」** · 1366px<br>고른 대화 줄의 「대화 메뉴 ▾」를 연 모습. 이름 바꾸기, 작업 기록, 고정, 숨기기, 내보내기(.md), 요약, 스냅샷, 검토 설정, 포크, 전달, 역할, 프로젝트, 「다른 곳에서 열기」(터미널·앱), 맨 아래 구분선 아래의 「대화 삭제」. | 재현: 이 대화에서는 메뉴가 높이 제한(560px)보다 길어 안에서 스크롤되므로, 찍을 때만 제한을 풀어 항목 전체를 한 번에 찍음 |
-| **chat-composer**<br>[그림](dark/chat-composer.png) | **입력줄** · 1366px<br>입력줄. 위쪽 두 줄: 첫 줄은 받는 모델 탭(Claude·GPT (Codex)·Antigravity·여러 모델)과 권한 선택·「옵션 ▾」, 둘째 줄은 모델·강도 선택과 「↯ 울트라코드」 단추(Claude일 때). 그 아래 보낼 대화, 입력칸과 ＋ 첨부·⇢ 다른 대화로·◉ 음성 입력·컨텍스트 사용률(%)·보내기, 맨 아래 폴더 줄(⌂ 작업 폴더, 이어서, 세션, 새 대화, 지시문). (「권한·폴더 ▾」 단추는 휴대폰 폭에서만 나옵니다.) | 실제 |
+| **chat-gemini-web**<br>[그림](dark/chat-gemini-web.png) | **Gemini Web · Chrome 연결 안내** · 1366px<br>Chrome에 ACC 주소를 등록하고 모든 대화 또는 한 대화만 연결하는 순서와 확장 프로그램 ZIP. | 실제 |
+| **chat-gemini-ready**<br>[그림](dark/chat-gemini-ready.png) | **Gemini Web · 질문 보내기** · 1366px<br>다른 기기·모델의 질문 자동 승인 상태를 확인하고 작업 방식과 공유할 맥락을 고릅니다. | 가로채기: /api/gemini-web |
+| **chat-gemini-lead**<br>[그림](dark/chat-gemini-lead.png) | **Gemini Web · 협업 모델과 맥락 선택** · 1366px<br>Gemini 지휘를 고른 뒤 함께할 모델을 선택하고 전송할 대화 내용을 편집합니다. | 예시 대화로 채운 맥락 미리보기 |
+| **chat-gemini-proposal**<br>[그림](dark/chat-gemini-proposal.png) | **Gemini Web · 도구 요청 확인** · 1366px<br>프로젝트 폴더, 대상 파일과 변경 내용을 확인하고 한 번만 허용하거나 거절합니다. | 가로채기: /api/gemini-web |
+| **chat-gemini-result**<br>[그림](dark/chat-gemini-result.png) | **Gemini Web · 공유할 결과 편집** · 1366px<br>필요한 내용만 편집해 Gemini에 보내거나 원래 결과를 ACC에만 기록합니다. | 가로채기: /api/gemini-web |
+| **chat-gemini-mobile**<br>[그림](dark/chat-gemini-mobile.png) | **Gemini Web · 휴대폰에서 질문 보내기** · 390px<br>자동 승인이 켜져 있으면 로그인한 휴대폰에서 직접 보낸 질문이 Chrome에서 추가 확인 없이 전송됩니다. | 가로채기: /api/gemini-web |
+| **chat-gemini-manual**<br>[그림](dark/chat-gemini-manual.png) | **Gemini Web · 직접 기록** · 1366px<br>연결 없이도 질문을 복사하고, Gemini에서 받은 답변을 붙여넣어 기록할 수 있습니다. | 실제 입력창에 예시 질문과 답변 입력 |
+| **chat-gemini-answer**<br>[그림](dark/chat-gemini-answer.png) | **대화 기록 · Gemini Web 답변** · 1366px<br>한 쌍의 질문과 답변이 출처와 함께 표시됩니다. 답변을 복사하거나 다른 모델의 초안으로 가져올 수 있습니다. | 실제 카드에 예시 질문과 답변 표시 |
+| **chrome-gemini-choose**<br>[그림](dark/chrome-gemini-choose.png) | **Chrome 확장 · Gemini에 연결할 대화** · 410px<br>계정 연결 전에 자동 재연결과 다른 기기·모델의 질문 자동 승인을 각각 선택합니다. 대화 하나만 연결할 수도 있습니다. | 실제 확장 창에 예시 대화 표시 |
+| **chrome-gemini-account**<br>[그림](dark/chrome-gemini-account.png) | **Chrome 확장 · 모든 ACC 대화 연결** · 410px<br>연결 중에 다른 기기·모델의 질문 자동 승인을 켜거나 끄고, 저장한 대화 연결을 지우거나 연결을 끊습니다. | 실제 확장 창에 예시 서버 표시 |
+| **chrome-gemini-review**<br>[그림](dark/chrome-gemini-review.png) | **Chrome 확장 · Gemini에 보낼 질문 확인** · 410px<br>다른 ACC 로그인에서 온 질문을 검토하고 이번 질문만 전송하거나 거절합니다. | 실제 확장 창에 예시 질문 표시 |
+| **chat-composer**<br>[그림](dark/chat-composer.png) | **입력줄** · 1366px<br>입력줄. 위쪽 두 줄: 첫 줄은 받는 모델 탭(Claude·GPT (Codex)·Antigravity·Gemini Web·여러 모델)과 권한 선택·「옵션 ▾」, 둘째 줄은 모델·강도 선택과 「↯ 울트라코드」 단추(Claude일 때). 그 아래 보낼 대화, 입력칸과 ＋ 첨부·⇢ 다른 대화로·◉ 음성 입력·컨텍스트 사용률(%)·보내기, 맨 아래 폴더 줄(⌂ 작업 폴더, 이어서, 세션, 새 대화, 지시문). (「권한·폴더 ▾」 단추는 휴대폰 폭에서만 나옵니다.) | 실제 |
 | **chat-composer-options**<br>[그림](dark/chat-composer-options.png) | **입력줄 · 「옵션 ▾」** · 1366px<br>「옵션 ▾」를 연 모습. 스냅샷, 지휘 모드와 토론 모드. (울트라코드는 이 메뉴가 아니라 둘째 줄의 「↯ 울트라코드」 단추입니다.) | 실제 |
 | **chat-lead-manual**<br>[그림](dark/chat-lead-manual.png) | **지휘 모드 · 직접 지정** · 1366px<br>지휘 모델은 Claude, 두 하위 작업은 같은 GPT 모델에 서로 다른 강도와 역할을 지정합니다. | 실제 |
 | **chat-lead-auto**<br>[그림](dark/chat-lead-auto.png) | **지휘 모드 · 자동 선택** · 1366px<br>지휘 모델이 각 작업의 난이도에 맞게 하위 모델과 강도를 고르는 설정입니다. | 실제 |
@@ -108,12 +114,15 @@
 | **side-pane-terminal-ask**<br>[그림](dark/side-pane-terminal-ask.png) | **옆 패널 · 터미널 입력 요청** · 1366px<br>Claude가 창의 터미널 도구로 실행한 git push가 사용자 이름을 묻는 장면. 모델이 사용자에게 입력을 맡기자(ask_user) 옆 패널이 저절로 열리고 그 탭이 앞으로 나왔습니다. 머리에 「● 실행 중 · 모델이 실행한 명령」, 그 아래 「입력이 필요합니다」와 모델의 안내문, 「아래 터미널을 눌러 입력하세요. 다 했으면 「입력 끝」을 누릅니다.」와 「입력 끝」 단추. 화면에는 git의 Username 프롬프트가 보입니다. | 재현: 가짜 Claude의 권한 무시 턴이 터미널 도구(/api/agent/terminal의 run과 ask_user)를 실제 경로로 부름. 터미널은 정해진 출력을 내는 가짜 터미널(demo-pty.js) |
 | **side-pane-waiting**<br>[그림](dark/side-pane-waiting.png) | **옆 패널 · 다른 대화의 입력 대기** · 1366px<br>대화 「README 설치 안내」를 보고 있는 동안, 다른 대화 「장바구니 합계 버그 수정」에서 Claude가 창의 터미널 도구로 실행한 git push가 사용자 입력을 기다리는 장면. 옆 패널은 지금 대화의 것이라 그대로 두고, 왼쪽 목록의 그 대화 줄에 「❯ 입력 대기」가 붙었습니다(턴이 아직 돌고 있어 움직이는 점도 붙어 있습니다). 그 줄을 누르면 그 대화로 바뀌면서 옆 패널이 열리고 기다리는 터미널 탭이 앞으로 옵니다. | 재현: 가짜 Claude의 권한 무시 턴이 터미널 도구(/api/agent/terminal의 run과 ask_user)를 실제 경로로 부름. 터미널은 정해진 출력을 내는 가짜 터미널(demo-pty.js) |
 | **side-pane-terminal-output**<br>[그림](dark/side-pane-terminal-output.png) | **옆 패널 · Codex 실행 출력** · 1366px<br>대화 「README 설치 안내」에서 Codex가 실행하고 있는 npm test의 출력을 연 「실행 출력: …」 탭. 머리에 「● 실행 중 · Codex가 실행한 명령 · 읽기 전용」이 있고, 화면에는 지금까지 온 출력(테스트 이름이 한 줄씩)이 보이며 입력은 받지 않습니다. 작업 과정의 그 명령 줄에 생기는 ▤ 단추로 엽니다. | 재현: app-server 방식(codexRunner appserver)으로 돈 가짜 Codex가 명령 출력을 조각으로 보내는 동안 찍음 |
-| **chrome-connect**<br>[그림](dark/chrome-connect.png) | **Chrome 확장 · 탭 연결** · 442px<br>확장 아이콘을 누른 탭의 사이트와 코드 입력란. | 실제 확장 화면에 예시 사이트 표시 |
-| **chrome-review**<br>[그림](dark/chrome-review.png) | **Chrome 확장 · 요청 확인** · 442px<br>안전 모드에서 한 번, 이번 턴, 이 사이트 또는 항상 허용을 고르거나 거절하는 화면. | 실제 확장 화면에 모의 요청 표시 |
-| **chrome-permissions**<br>[그림](dark/chrome-permissions.png) | **Chrome 확장 · 저장한 허용 취소** · 442px<br>연결한 사이트의 허용을 취소하거나 저장한 허용을 모두 지울 수 있습니다. | 실제 확장 화면에 예시 사이트 표시 |
+| **chrome-account**<br>[그림](dark/chrome-account.png) | **Chrome 확장 · 자동 연결 설정** · 410px<br>로그인한 ACC 주소를 확인하고 이 Chrome 프로필에서 자동 연결을 켭니다. | 실제 확장 화면에 예시 주소 표시 |
+| **chrome-choose**<br>[그림](dark/chrome-choose.png) | **Chrome 확장 · 대화 선택** · 410px<br>같은 주소에서 여러 대화가 열려 있을 때 공유할 대화 하나를 고릅니다. | 실제 확장 화면에 예시 대화 표시 |
+| **chrome-connect**<br>[그림](dark/chrome-connect.png) | **Chrome 확장 · 탭 연결** · 410px<br>확장 아이콘을 누른 탭의 사이트와 코드 입력란. | 실제 확장 화면에 예시 사이트 표시 |
+| **chrome-review**<br>[그림](dark/chrome-review.png) | **Chrome 확장 · 요청 확인** · 410px<br>안전 모드에서 한 번, 이번 턴, 이 사이트 또는 항상 허용을 고르거나 거절하는 화면. | 실제 확장 화면에 모의 요청 표시 |
+| **chrome-permissions**<br>[그림](dark/chrome-permissions.png) | **Chrome 확장 · 저장한 허용 취소** · 410px<br>연결한 사이트의 허용을 취소하거나 저장한 허용을 모두 지울 수 있습니다. | 실제 확장 화면에 예시 사이트 표시 |
 | **side-pane-chrome-menu**<br>[그림](dark/side-pane-chrome-menu.png) | **옆 패널 · 새 탭 메뉴** · 1366px<br>「파일 ▾」 메뉴의 「새 탭」에서 새 브라우저 탭을 열거나 로그인한 Chrome 탭을 연결합니다. | 실제 |
-| **side-pane-chrome**<br>[그림](dark/side-pane-chrome.png) | **옆 패널 · Chrome 탭 연결** · 1366px<br>선택한 대화에 Chrome 탭을 연결하는 안내와 일회용 코드 발급 버튼입니다. | 실제 연결 화면. 코드는 발급하지 않음 |
-| **side-pane-chrome-worker**<br>[그림](dark/side-pane-chrome-worker.png) | **옆 패널 · NAS에 연결한 PC의 Chrome** · 1366px<br>NAS에 연결한 실행 PC 중 Chrome 탭을 연결할 PC를 선택합니다. | 실제 연결 화면에 예시 PC를 표시. 코드 발급 전 |
+| **side-pane-chrome-linked**<br>[그림](dark/side-pane-chrome-linked.png) | **옆 패널 · ACC 로그인으로 연결됨** · 1366px<br>이 대화에 공유한 사이트를 확인하고 연결을 끊을 수 있습니다. | 원격 조작이 켜진 상태와 예시 사이트 연결을 재현 |
+| **side-pane-chrome-ready**<br>[그림](dark/side-pane-chrome-ready.png) | **옆 패널 · Chrome 자동 연결 준비** · 1366px<br>ACC 로그인과 확장 등록을 확인하고 탭 선택을 기다립니다. | 원격 조작이 켜진 상태와 확장의 준비 신호를 재현하고 실제 탭은 공유하지 않음 |
+| **side-pane-chrome**<br>[그림](dark/side-pane-chrome.png) | **옆 패널 · Chrome 탭 연결** · 1366px<br>확장 다운로드, ACC 로그인으로 연결하는 방법과 서버 PC용 일회용 코드 발급 버튼입니다. | 실제 연결 화면. 코드는 발급하지 않음 |
 | **side-pane-browser**<br>[그림](dark/side-pane-browser.png) | **옆 패널 · 브라우저** · 1366px<br>「파일 ▾ → 새 탭 → 새 브라우저 탭」의 브라우저 탭에 시연 프로젝트의 개발 서버 미리보기(http://localhost:5173/, 장바구니 페이지)를 연 모습. 탭 이름은 페이지 제목이고, 위에 ←·→·⟳ 단추와 주소창, 아래에 서버가 이 PC의 Chrome으로 그린 페이지 화면이 있습니다. 이 화면을 눌러 클릭·스크롤·입력합니다. | 실제(서버가 띄운 Chrome이 그린 화면. 페이지는 그림 도구가 이 PC 안에서 낸 시연 페이지) |
 | **chat-mobile**<br>[그림](dark/chat-mobile.png) | **휴대폰 폭 대화창** · 375px<br>폭 375px. 대화 목록은 ☰로 여닫습니다. 입력줄은 모델 탭 줄과 모델 줄(모델·강도·↯ 울트라코드, 좁아서 「↯」만)이 보이고, 권한·옵션과 폴더 줄은 「권한·폴더 ▾」 뒤에 접혀 있습니다. | 실제 |
 | **chat-mobile-config**<br>[그림](dark/chat-mobile-config.png) | **휴대폰 폭 · 「권한·폴더 ▾」** · 375px<br>휴대폰 폭에서 「권한·폴더 ▾」를 눌러 권한·「옵션 ▾」 줄과 폴더 줄을 펼친 모습. | 실제 |
@@ -149,7 +158,6 @@
 | **backup-settings**<br>[그림](dark/backup-settings.png) | **자동 백업 · 설정 바꾸기** · 1366px<br>「설정 바꾸기」를 펼친 모습. 이 PC(폴더에 백업 켜기·폴더), 추가 위치(NAS·외장 디스크 폴더, NAS 로그인 계정·암호), 보존 규칙(최근 시점 개수, 하루 1개씩 남길 날 수, 전체 백업 주기·개수), 암호화(백업 파일 암호화·암호), 「설정 저장」·「자동 백업 끄기」. | 실제 |
 | **backup-run-done**<br>[그림](dark/backup-run-done.png) | **자동 백업 · 「지금 즉시 백업+검증」 뒤** · 1366px<br>「지금 즉시 백업+검증」을 누른 뒤의 상태 상자. 맨 위에 백업과 복원 검사를 마쳤다는 줄과 위치별 결과, 그 아래 평소의 상태(저장 위치, 되돌릴 시점 수, 보존 규칙, 최근 작업). | 실제 |
 | **backup-remote**<br>[그림](dark/backup-remote.png) | **자동 백업 · 다른 기기에서 연 창** · 1366px<br>다른 기기(로그인한 휴대폰 등)에서 /backup을 열고 단추를 누른 모습. 「이 설정은 이 PC에서 연 창(http://localhost:서버 포트)에서만 보고 바꿀 수 있습니다. …」 안내가 나오고 상태는 비어 있습니다. 주소의 포트는 서버가 실제로 쓰는 포트입니다(그림은 시연 서버의 47881). | 실제(X-Forwarded-For 헤더를 붙여 다른 기기로 보이게 하고 시연 비밀번호로 로그인했다가 찍은 뒤 로그아웃) |
-| **cluster-nas**<br>[그림](dark/cluster-nas.png) | **NAS 중앙 서버 · 작업 사본과 예상 용량** · 1270px<br>NAS 여유 공간과 연결된 PC를 확인하고 가져올 경로, 제외할 폴더, 캐시 상한을 지정한 뒤 예상 용량을 계산합니다. | 시연용 프로젝트와 PC의 상태 및 예상 용량 응답을 사용 |
 | **cluster-overview**<br>[그림](dark/cluster-overview.png) | **다기기 클러스터 화면** · 1366px<br>다기기 클러스터 · NAS · 프로젝트 화면. 시연에서는 워커 기기 1대와 Tailscale 피어를 가로채기로 채웠습니다. | 가로채기: /api/cluster/status(코디네이터·엔진·Tailscale·워커), /api/work-versions/github-list(GitHub 계정) |
 | **cluster-projects**<br>[그림](dark/cluster-projects.png) | **다기기 클러스터 · 프로젝트 등록** · 1366px<br>「실제 프로젝트 등록」 영역. 폴더·이름·project_id·자료 폴더·GitHub 저장소 입력과 아래 등록 목록(시연: shop-cart). 프로젝트마다 「GitHub 자동 푸시: 꺼짐」·「켜기」, 「공개 저장소에도 푸시: 막음 (비공개 저장소에만 푸시)」·「허용」, 「등록 해제」. | 가로채기: /api/cluster/status, /api/work-versions/github-list (프로젝트 목록은 실제) |
 | **cluster-project-autopush**<br>[그림](dark/cluster-project-autopush.png) | **다기기 클러스터 · 프로젝트의 자동 푸시** · 1366px<br>등록 목록의 프로젝트 줄(shop-cart). 「GitHub 자동 푸시: 켜짐」·「끄기」, 「공개 저장소에도 푸시: 허용」·「막기」, 허용했을 때만 나오는 금지어 칸과 「금지어 저장」, 「마지막 자동 푸시: 성공 · 시각」, 「등록 해제」. (켜기·허용을 누를 때 뜨는 확인 창은 브라우저 기본 창이라 그림에 없습니다.) | 가로채기: /api/work-versions/projects(자동 푸시 켜짐·공개 저장소 허용·금지어), /api/work-versions/autopush/status(마지막 푸시 기록), /api/cluster/status, /api/work-versions/github-list. 시연 서버는 실제로 푸시하지 않음 |

@@ -4,33 +4,44 @@
 
 The server version is in `package.json` and the Windows app version is in `desktop/release.json`. The newest changes appear first.
 
-## Desktop 0.5.3 / ACC Studio 1.11.3 — 2026-12-23
+## Desktop 0.5.6 / ACC Studio 1.9.18 — 2026-12-26
 
-- **[NAS coordinator](docs/en/nas-central.md)** users can select a worker PC for Chrome pairing. Allow remote control and add `--chrome-tabs` when starting the worker. The NAS can run without Chrome.
-- The Tailscale container now waits up to 30 minutes for startup so it can stay up during the first sign-in. Recreate existing containers with the updated Compose file to apply this change.
+- Aligned the bundled desktop server with the direct PC edition **ACC Studio 1.9.18** and **ACC Studio for Chrome 1.5.2**, and updated the [desktop window](docs/en/desktop.md#notifications-microphone-and-clipboard-permissions) to deny unlisted WebView2 permission requests by default.
+- Tightened [permission checks](docs/en/permissions.md) without changing the layout or workflow. Claude edits outside the working folder or in protected paths require approval in Safe and Auto. Auto also requires approval for branch merges that change protected files.
+- Extended [security checks](docs/en/security.md) across model environments, work records, browser navigation, Gemini Web, clusters and backups. Revoking a session also closes its event and browser screen streams.
+- Added regression coverage in `tests/sandbox-hardening-test.js` for edit paths, turn access, secret handling and backup restoration.
 
-## Desktop 0.5.2 / ACC Studio 1.11.2 — 2026-12-23
+## 1.9.15 — 2026-12-25
 
-- **[Connect a Chrome tab](docs/en/side-pane.md#connect-a-chrome-tab)** follows the remote browser control setting. Turning it off ends remote codes and connections.
-- **ACC Studio for Chrome 1.1.0** runs Auto and Bypass requests immediately. Safe offers one-time, turn, site and global permissions with revocation. Read only and Plan block clicks and typing.
-- NAS migration now preserves each conversation’s CLI selection and account usage under the correct execution PC.
+- Chrome extension 1.5.0 opens a [toolbar popup](docs/en/side-pane.md#connect-a-chrome-tab) in Chrome 116 or later. Shared tabs and Gemini Web stay connected when you close it.
+- **ON** on the icon indicates an active link. A number shows how many requests need review. Click the icon to review them. Optional reconnection restores the same account without opening a window.
 
-## Desktop 0.5.1 / ACC Studio 1.11.1 — 2026-12-23
+## 1.9.14 — 2026-12-25
 
-- **[AI accounts](docs/en/settings.md#ai-accounts)** now remembers multiple Antigravity accounts by name. Sign in with Google to switch. If the login differs from the selected account, requests stay blocked until you confirm or switch again.
-- Switching preserves usage for each account. A central NAS can select the active account on a particular PC for each chat.
+- [Gemini Web](docs/en/side-pane.md#gemini-web) account connections now offer **Auto-approve questions from other devices** in Chrome extension 1.4.1. It starts off. Turn it on to send questions and results you explicitly share from any HTTPS sign-in to the same ACC server without a second prompt.
+- Change the setting in Chrome while connected. Enabling it leaves pending questions, model requests, individual tab links and tool permissions unchanged.
 
-## Desktop 0.5.0 / ACC Studio 1.11.0 — 2026-12-23
+## 1.9.13 — 2026-12-25
 
-- **[AI accounts](docs/en/settings.md#ai-accounts)** lets you add Claude and Codex logins and choose one for each conversation. Antigravity can switch the shared sign-in on the execution PC. Existing CLI logins still work.
-- Requests keep the account selected at submission. Switching starts a new CLI session inside the same chat. Each account shows its own limits and usage.
+- [Gemini Web](docs/en/side-pane.md#gemini-web) now connects one account across conversations with Chrome extension 1.4.0. Resume each chat, opt into reconnection, preview recent context, review tool requests and share results. Gemini can lead assignments, debate or compare answers.
+- Direct CLI turns can use [ask_gemini_web](docs/en/agent-tools.md#ask_gemini_web) to consult the matching Gemini chat. Each question requires approval in Chrome.
 
-## Desktop 0.4.0 / ACC Studio 1.10.0 — 2026-12-22
+## 1.9.12 — 2026-12-24
 
-- The optional [central NAS server](docs/en/nas-central.md) supports LAN HTTPS and Tailscale independently of WebDAV, mapped drives and the existing reverse proxy. Rehearse migration in read-only mode, verify backups before activation, roll back or restore to a new directory.
-- The NAS keeps shared conversations, queued work and usage. PC workers can resume sessions, relay approvals and conversation tools, transfer attachments and deliver results after an outage. A disconnect leaves accepted work with its original worker. You can look up completed jobs and answers by job ID after a restart.
-- Compare selected project files with free space on the PC. Concurrent edits to the same file preserve the NAS original and the unmerged copy on the worker.
-- Windows Desktop can check and switch between three HTTPS addresses for the same NAS. During an outage you can open opted-in encrypted excerpts or start an emergency standalone workspace. Its history stays separate.
+- Added [Gemini Web](docs/en/side-pane.md#gemini-web) to the PC composer. Chrome extension 1.3.0 sends each question to the Gemini tab you select and saves the new reply in the same conversation. Review requests from another ACC sign-in individually in Chrome, or save a pasted reply manually.
+
+## 1.9.11 — 2026-12-24
+
+- Fixed approval prompts for Antigravity workers assigned Safe or Auto by an Antigravity lead running in Bypass. Read-only assignments stay read-only.
+
+## 1.9.10 — 2026-12-24
+
+- Download extension 1.2.0 from [Connect a Chrome tab](docs/en/side-pane.md#connect-a-chrome-tab). Enable auto-connect in a signed-in ACC window to connect a tab from that device without a code. Choose a conversation if several are open.
+- Safe can approve one request, a turn, a site or all connected sites. Auto and Bypass run immediately. Read only and Plan are limited to reading.
+
+## 1.9.9 — 2026-12-23
+
+- In [AI accounts](docs/en/settings.md#ai-accounts) on the PC server, choose default and per-chat Claude and Codex accounts. Antigravity checks the Google login when you switch to a saved name.
 
 ## Desktop 0.3.8 / ACC Studio 1.9.8 — 2026-12-22
 

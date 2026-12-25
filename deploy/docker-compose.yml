@@ -5,13 +5,16 @@ services:
       dockerfile: deploy/Dockerfile
     container_name: agentchat-vcs
     restart: always
+    security_opt: ["no-new-privileges:true"]
     ports:
       - "47862:47862"
     environment:
       - TZ=Asia/Seoul
       - PORT=47862
       - LIVE_VIEW_HOST=0.0.0.0
+      # With LIVE_VIEW_PROXY=1, set AGENTCHAT_TRUSTED_PROXIES to the reverse proxy IP.
       - LIVE_VIEW_PROXY=1
+      - AGENTCHAT_TRUSTED_PROXIES=${AGENTCHAT_TRUSTED_PROXIES:-}
       - CLUSTER_ROLE=nas-coordinator
       - NAS_DATA_DIR=/data
       - NAS_DEFAULT_BACKUP_MOUNT=/backups

@@ -1,5 +1,6 @@
 'use strict';
 
+const os = require('node:os');
 const path = require('node:path');
 
 // The sign-in store uses STATE_DIR. Backups and the file journal can use a different
@@ -8,6 +9,7 @@ function vaultFiles(STATE_DIR, WORK_STATE_DIR) {
   const vault = require('../auth/secret-vault');
   const out = [];
   for (const dir of new Set([STATE_DIR, WORK_STATE_DIR])) {
+    if (!dir) continue;
     const key = vault.masterKeyPath(dir);
     out.push(key, vault.vaultPath(dir), vault.backupSettingsPath(dir));
     if (!(process.env.AGENTCHAT_MASTER_KEY_FILE || '').trim()) out.push(path.dirname(key));
@@ -62,7 +64,10 @@ function createFileScope({
 
   function never() {
     return [
-      STATE_DIR, TOKEN_DIR, path.dirname(TOKEN_FILE), tokenFiles.legacyDirFor(TOKEN_DIR),
+      STATE_DIR, ...(WORK_STATE_DIR ? [WORK_STATE_DIR] : []),
+      path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), '.local', 'share'), '.acc-studio', 'cli-accounts'),
+      path.join(os.homedir(), '.acc-studio', 'cli-accounts'),
+      TOKEN_DIR, path.dirname(TOKEN_FILE), tokenFiles.legacyDirFor(TOKEN_DIR),
       path.join(APP_ROOT, '접속용 비밀번호'), path.join(APP_ROOT, 'option-a.local.json'),
       ...vaultFiles(STATE_DIR, WORK_STATE_DIR),
     ];

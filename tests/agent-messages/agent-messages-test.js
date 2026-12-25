@@ -205,17 +205,18 @@ async function partC() {
     check('C6 with nobody waiting the answer arrives in the asker\'s running turn', !!back, JSON.stringify(inboxLines().filter(x => x.job === B)));
     // one question at a time
     fake({ args: true, inbox: { claude: 9000 }, inboxReply: true, inboxReplyDelay: 1200, delay: { antigravity: 9000 } });
-    const A2 = await longTurn('claude', dA, sidA);
+    // Both initial inbox turns expire together. Ask with a live key in the next exchange.
+    const A2 = await longTurn('claude', dA, sidA), B2 = await longTurn('claude', dB, sidB);
     await sleep(300);
-    const q3 = await agent('send', { jobId: B, conversation: sidA, agent: 'claude', message: '셋째' });
-    const q4 = await agent('send', { jobId: B, conversation: sidA, agent: 'claude', message: '넷째' });
+    const q3 = await agent('send', { jobId: B2, conversation: sidA, agent: 'claude', message: '셋째' });
+    const q4 = await agent('send', { jobId: B2, conversation: sidA, agent: 'claude', message: '넷째' });
     const both = await until(() => { const l = inboxLines(); const x = l.findIndex(e => e.text.startsWith(`[질문 #${q3.messageId} `)), y = l.findIndex(e => e.text.startsWith(`[질문 #${q4.messageId} `)); return x >= 0 && y >= 0 ? { x, y } : null; }, 12000);
-    const answered3 = await agent('msg_wait', { jobId: B, id: q3.messageId, timeout_sec: 1 }, 5000);
+    const answered3 = await agent('msg_wait', { jobId: B2, id: q3.messageId, timeout_sec: 1 }, 5000);
     check('C7 questions to one turn go one at a time, in order', !!A2 && !!both && both.x < both.y, JSON.stringify({ both, q3, q4 }));
     check('C8 the second question went out only after the first was answered', !!both && answered3.state === 'answered', JSON.stringify(answered3));
 
     // ---- the models list shows who is working and what is left ----
-    const lc = await agent('conversations', { jobId: B });
+    const lc = await agent('conversations', { jobId: B2 });
     const mc = (lc.models || []).find(x => x.agent === 'claude'), mx = (lc.models || []).find(x => x.agent === 'codex');
     check('C9 list_conversations shows the models: working turns and the 5-hour and weekly windows', !!mc && mc.working >= 1 && mc.left.seven_day === '40%' && mc.left.five_hour === '90%', JSON.stringify(lc.models));
     check('C10 a model with no weekly quota left shows as not available', !!mx && mx.available === false, JSON.stringify(mx));
@@ -267,7 +268,7 @@ async function partC() {
     await call('POST', '/api/setting', { agentLimits: { depth: 3 } });
     const m2 = await call('GET', '/api/meta');
     check('C25 a chain limit can be set', m2.json && m2.json.settings && m2.json.settings.agentLimits && m2.json.settings.agentLimits.depth === 3, JSON.stringify(m2.json && m2.json.settings));
-    const own = await agent('send', { jobId: B, conversation: sidB, agent: 'codex', message: 'x' });
+    const own = await agent('send', { jobId: fresh, conversation: sidG, agent: 'codex', message: 'x' });
     check('C26 asking a model of one\'s own conversation that is not working says what to use instead', !!own.error && /작업 중이 아니다/.test(own.error), JSON.stringify(own));
 
     // ---- the user's instruction carried to a working model, and notes (2026-12-10) ----

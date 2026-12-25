@@ -14,6 +14,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { T } = require('../server/i18n');
 const crypto = require('node:crypto');
+const { inflateRawSync } = require('node:zlib');
+const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const { DatabaseSync } = require('node:sqlite');
 const { normalizeRetention } = require('../auth/secret-vault');
 
@@ -154,7 +156,7 @@ function rebuildSearchIndexes(db, list) {
   if (!Array.isArray(list)) return 0;
   for (const f of list) {
     const m = f && FTS_DDL.exec(String(f.sql || ''));
-    if (!m || m[1] !== f.name || !IDENT.test(f.name) || f.plain !== f.name + '__fts_rows' || !Array.isArray(f.columns) ||
+    if (!m || m[1] !== f.name || !IDENT.test(f.name) || /\bcontent\s*=/i.test(m[2]) || f.plain !== f.name + '__fts_rows' || !Array.isArray(f.columns) ||
         !f.columns.length || !f.columns.every(c => IDENT.test(c) && c !== 'fts_rowid')) throw Error(T('검색 색인 정보가 올바르지 않습니다.'));
     const cols = f.columns.map(quoteId).join(', ');
     db.exec(String(f.sql));
@@ -169,9 +171,10 @@ function contentRows(db) {
   const rows = [], counts = {};
   for (const [table, prefix] of CONTENT_TABLES) {
     if (!present.has(table)) continue;
-    const list = db.prepare(`SELECT hash, length(body) AS size FROM ${table}`).all();
+    const columns = table === 'content_chunks' ? 'hash, size AS plainSize' : 'hash';
+    const list = db.prepare(`SELECT ${columns}, length(body) AS size FROM ${table}`).all();
     counts[table] = list.length;
-    for (const r of list) rows.push({ table, hash: r.hash, size: Number(r.size) || 0, key: rowKey(prefix, r.hash) });
+    for (const r of list) rows.push({ table, hash: r.hash, plainSize: r.plainSize, size: Number(r.size) || 0, key: rowKey(prefix, r.hash) });
   }
   return { rows, counts, present };
 }
@@ -203,7 +206,7 @@ function createPoint({ stateDir, areaDir, libraryDir, catalogDir, records = null
   try {
     const staged = stageBackup({ stateDir, stageDir, outputFiles: ready.map(d => d.L.root), catalogDir, libraryDir, areaDir, records, deferDb: true });
     const db = new DatabaseSync(staged.dbFile);
-    let counts, fts = [];
+    let counts, fts = [], rawChunkHashes;
     try {
       const content = contentRows(db);
       counts = content.counts;
@@ -215,6 +218,16 @@ function createPoint({ stateDir, areaDir, libraryDir, catalogDir, records = null
         if (!found) throw Error(T('작업 기록의 조각을 찾을 수 없습니다: {0}', row.key));
         return found.body;
       };
+      // Standalone chunk tables without Studio's object_parts can contain raw
+      // bytes under opaque IDs. Bind those bytes to the point independently of the pack.
+      if (counts.content_chunks && !content.present.has('object_parts')) {
+        rawChunkHashes = {};
+        for (const row of content.rows) {
+          if (row.table !== 'content_chunks' || row.size !== row.plainSize) continue;
+          const digest = sha256(loader(row)());
+          if (digest !== row.hash) rawChunkHashes[row.key] = digest;
+        }
+      }
       for (const d of ready) {
         try {
           const km = keyMode(d.L.store, passphrase, encrypt);
@@ -233,7 +246,7 @@ function createPoint({ stateDir, areaDir, libraryDir, catalogDir, records = null
       db.exec('VACUUM');
     } finally { db.close(); }
     staged.inv.addFile('work-versions.sqlite', staged.dbFile);
-    const scope = { ...staged.scope, trigger, incremental: { version: 1, tables: counts, keys: encrypt ? 'hmac' : 'plain', fts } };
+    const scope = { ...staged.scope, trigger, incremental: { version: 1, tables: counts, keys: encrypt ? 'hmac' : 'plain', fts, rawChunkHashes } };
     const local = path.join(stageDir, 'point.agbackup');
     const created = writeArchive(local, passphrase, staged.inv.entries, staged.doltRepos, scope, staged.inv.validateSources, { encrypt });
     const name = 'point-' + stamp() + '-' + safeId(trigger && trigger.runId) + '-' + rand() + '.agbackup';
@@ -400,7 +413,18 @@ function fillIncremental({ dbFile, storeDir, passphrase = '', incremental }) {
           const body = a.extractBuffer(item);
           const want = need.get(item.path);
           if (!want || want.done) continue;
-          if (want.table === 'objects' && crypto.createHash('sha256').update(body).digest('hex') !== want.hash) throw Error(T('조각 해시가 맞지 않습니다: {0}', item.path));
+          let bytes = body, expected = want.hash;
+          if (want.table === 'content_chunks') {
+            if (!present.has('object_parts') && body.length === want.plainSize) {
+              expected = incremental.rawChunkHashes?.[want.key] ?? want.hash;
+            } else {
+              // Studio hashes the original bytes before raw DEFLATE (studio-objects.js).
+              try { bytes = inflateRawSync(body, { maxOutputLength: 512 * 1024 }); }
+              catch { throw Error(T('조각 해시가 맞지 않습니다: {0}', item.path)); }
+            }
+            if (bytes.length !== want.plainSize) throw Error(T('조각 해시가 맞지 않습니다: {0}', item.path));
+          }
+          if (sha256(bytes) !== expected) throw Error(T('조각 해시가 맞지 않습니다: {0}', item.path));
           update.get(want.table).run(body, want.hash);
           want.done = true; filled++; hits++;
         }

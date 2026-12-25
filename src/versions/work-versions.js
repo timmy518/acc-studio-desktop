@@ -10,6 +10,8 @@ const hash = data => crypto.createHash('sha256').update(data).digest('hex');
 const id = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
 const { captureMaterials, gitHead, configFiles, sensitive, utf8 } = require('./version-inputs');
+const { privateFile, secretDir } = require('./file-journal');
+const privateName = name => sensitive(name) || secretDir.test(name) || privateFile.test(name);
 const ignore = new Set(['.git', '.jj', '.dolt', 'node_modules', '.venv', 'venv', '__pycache__', '.ssh', '.aws', '.gnupg', '.gradle', '.next', 'dist', 'build', 'target']);
 const MAX_FILE_BYTES = Number(process.env.WORK_MAX_FILE_BYTES) || 512 * 1024 * 1024;
 const MAX_TOTAL_BYTES = Number(process.env.WORK_MAX_TOTAL_BYTES) || 2 * 1024 * 1024 * 1024;
@@ -52,6 +54,29 @@ const porcelainPaths = out => {
 const autoPushReason = (runId, conv, agent) => ['auto-push turn ' + String(runId).slice(0, 8), conv ? 'conv ' + String(conv).slice(0, 8) : '', agent || ''].filter(Boolean).join(' · ');
 // the turn's model rides along so the commit credits it by name ("Claude Opus 5.5"), see studio/vcs/coauthors.js
 const turnAgent = (job, result) => ({ agent: job.agent, model: (result && result.model) || job.model || null });
+function snapshotFilter(store, root) {
+  // By default the server creates branch copies under handoff/state/projects.
+  // Only a recorded copy can use that parent. Keep exclusions inside the copy.
+  const copy = store.isVerifiedCopy(root);
+  const excluded = [store.state, ...(store.autoExcludes || [])].filter(Boolean).map(p => path.resolve(p))
+    .filter(dir => !copy || !inside(dir, store.state));
+  const privateRoot = root.split(path.sep).some(p => secretDir.test(p) && !(copy && /^handoff$/i.test(p)));
+  return (full, parts) => privateRoot || parts.some(privateName) || excluded.some(dir => inside(dir, full));
+}
+
+// Check from the root down, before resolving a file through any of its parents.
+// Missing directories are legitimate for a newly created file.
+function safeParents(file, root = path.parse(file).root) {
+  let dir = root;
+  for (const part of path.relative(root, file).split(path.sep).slice(0, -1)) {
+    dir = path.join(dir, part);
+    try {
+      const st = fs.lstatSync(dir);
+      if (st.isSymbolicLink() || !st.isDirectory()) return false;
+    } catch (e) { return e.code === 'ENOENT'; }
+  }
+  return true;
+}
 function isExcludedAutoPath(absPath, extraExcludes = [], registered = false) {
   if (!absPath || typeof absPath !== 'string' || absPath.includes('\0')) return true;
   const resolved = path.resolve(absPath);
@@ -64,9 +89,9 @@ function isExcludedAutoPath(absPath, extraExcludes = [], registered = false) {
     if (!registered && process.env.WORK_ALLOW_TEMP_AUTO !== '1' && /^\/tmp(\/|$)/.test(low)) return true;
   }
   const parts = low.split('/').filter(Boolean);
-  if (parts.some(p => /^(?:\.git|\.jj|\.dolt|node_modules|\.venv|venv|__pycache__|\.ssh|\.aws|\.gnupg|\.codex|\.claude|\.gemini|agentchat-secrets|agentchat-backup|handoff|접속용 비밀번호)$/.test(p))) return true;
+  if (parts.some(p => secretDir.test(p) || /^(?:\.git|\.jj|\.dolt|node_modules|\.venv|venv|__pycache__|agentchat-backup)$/.test(p))) return true;
   const base = path.basename(resolved);
-  if (sensitive(base) || /^(?:password\.txt|비밀번호\.txt|login-auth\.json|webchat-logins\.json|secrets\.enc\.json|backup-settings\.json|option-a\.local\.json|master\.key)$/i.test(base) || /\.(?:sqlite|sqlite3|sqlite-wal|sqlite-shm|agbackup|agpack)$/i.test(base)) return true;
+  if (privateName(base) || /^backup-settings\.json$/i.test(base) || /\.(?:agbackup|agpack)$/i.test(base)) return true;
   for (const ex of extraExcludes) {
     if (!ex) continue;
     try { if (inside(path.resolve(ex), resolved)) return true; } catch {}
@@ -76,9 +101,9 @@ function isExcludedAutoPath(absPath, extraExcludes = [], registered = false) {
 // Full-mode registrations already allow explicit projects under a temp folder.
 // Keep the same exclusions when an out-of-project edit uses per-file capture.
 function editTarget(store, job, file, excludes) {
-  if (coveredBySnapshot(store, job, file)) return null;
+  if (!safeParents(file) || coveredBySnapshot(store, job, file)) return null;
   const root = store.recordScopes?.get(job)?.managed(normDir(file));
-  if (isExcludedAutoPath(file, excludes, !!root)) return null;
+  if (isExcludedAutoPath(file, [...excludes, ...(store.autoExcludes || [])], !!root)) return null;
   if (root && !inside(realish(root), realish(file))) return null;
   return { git: root && fs.existsSync(path.join(root, '.git')) ? root : null };
 }
@@ -141,6 +166,12 @@ class WorkVersions {
     require('../studio/core/studio-operations').start(this.studio);
   }
   tx(fn) { this.db.exec('BEGIN IMMEDIATE'); try {const result=fn(); this.db.exec('COMMIT'); return result;} catch(e){this.db.exec('ROLLBACK'); throw e;} }
+  isVerifiedCopy(dir) {
+    if (!dir || normDir(path.dirname(dir)) !== normDir(this.area) || !inside(this.state, this.area)) return false;
+    if (!fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() || normDir(fs.realpathSync(dir)) !== normDir(dir)) return false;
+    return !!this.db.prepare(`SELECT 1 FROM studio_checkouts c JOIN studio_tasks t ON t.id=c.task AND t.folder=c.folder WHERE c.folder=?
+      UNION ALL SELECT 1 FROM forks f JOIN spaces s ON s.folder=f.folder WHERE f.folder=?`).get(dir, dir);
+  }
   put(buffer) { return objects.put(this.db,buffer); }
   // ---- turn watch registry: which running turn watched which folder and claimed which file ----
   _pruneWatch() {
@@ -324,13 +355,14 @@ class WorkVersions {
     const prevCache = incremental ? this._snapCache.get(normDir(real)) : null;
     const nextCache = new Map();
     const freshCutoff = Date.now() - 2000;
+    const excluded = snapshotFilter(this, real);
     for (const rawRel of list) {
       const rel = rawRel.split('\\').join('/');
       const parts = rel.split('/');
       if (parts.some(p => ignore.has(p))) continue;
       if (++count > MAX_ENTRIES) throw Error(T`작업 폴더 항목 한도(${MAX_ENTRIES}) 초과`);
-      if (parts.some(p => sensitive(p))) { skipped.push(rel); continue; }
       const full = path.join(real, ...parts);
+      if (parts.includes('..') || !inside(real, full) || excluded(full, parts) || !safeParents(full, real)) { skipped.push(rel); continue; }
       let stat;
       try { stat = fs.lstatSync(full); } catch { continue; }
       if (stat.isSymbolicLink() || !stat.isFile()) { if (stat.isSymbolicLink()) skipped.push(rel); continue; }
@@ -371,12 +403,13 @@ class WorkVersions {
     const prevCache = incremental ? this._snapCache.get(normDir(real)) : null;
     const nextCache = new Map();
     const freshCutoff = Date.now() - 2000;
+    const excluded = snapshotFilter(this, real);
     const visit = (dir) => {
       for (const entry of fs.readdirSync(dir,{withFileTypes:true})) {
         const full=path.join(dir,entry.name), rel=path.relative(real,full).split(path.sep).join('/');
         if(ignore.has(entry.name)) continue;
         if(++count>MAX_ENTRIES) throw Error(T`작업 폴더 항목 한도(${MAX_ENTRIES}) 초과`);
-        if(entry.isSymbolicLink() || sensitive(entry.name)) {skipped.push(rel);continue;}
+        if(entry.isSymbolicLink() || excluded(full, [entry.name])) {skipped.push(rel);continue;}
         if(entry.isDirectory()) {dirs.push(rel);visit(full);continue;}
         if(!entry.isFile()) {skipped.push(rel);continue;}
         const stat=fs.statSync(full);
@@ -1009,7 +1042,8 @@ class WorkVersions {
       // The edit is claimed above but its event belongs on the separate touched run.
       if(watcher?.scope?.allows(normAbs(target))===false)return;
       const parts=relative.split(path.sep);
-      if(parts.some(name=>ignore.has(normDir(name))||sensitive(name)))return;
+      const excluded = snapshotFilter(this, source.folder);
+      if (parts.some(name => ignore.has(normDir(name))) || excluded(target, parts)) return;
       // Capture the observers at the instant the tool reports success. An overlapping
       // turn can see earlier/later snapshots, but must not inherit this entire run's edits.
       const entry={source:version,agent:source.agent,file:parts.join('/'),windows:process.platform==='win32'};

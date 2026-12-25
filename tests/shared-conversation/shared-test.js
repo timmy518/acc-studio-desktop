@@ -141,7 +141,16 @@ const fake = o => fs.writeFileSync(path.join(ST, 'fake.json'), JSON.stringify(o)
 
   console.log('\n# 11. models that share a conversation can leave each other notes in it');
   const agent = (op, body) => req('POST', '/api/agent/' + op, body);
-  const mine = b1.ids[1]; // the Codex turn of the first batch
+  // A completed turn's helper key is no longer an agent session.
+  const expired = await agent('read', { jobId: b1.ids[1], conversation: c1.root });
+  ok(/실행 중인 턴/.test(expired.error), 'the finished Codex turn cannot read with its old key');
+  fake({ delay: { codex: 3500 } });
+  async function caller(sessionId, mode) {
+    const { jobId } = await req('POST', '/api/send', { agent: 'codex', text: '메모 확인', cwd: CWD, mode, sessionId, resume: true });
+    if (!jobId || !await AK.agentKeyWait(ST, jobId)) throw Error('missing live helper key');
+    return jobId;
+  }
+  const mine = await caller(c1.root, 'readonly');
   let a = await agent('note', { jobId: mine, conversation: c1.root, message: '같은 대화의 다른 모델에게 남기는 알림' });
   ok(a.ok === true && a.same_conversation === true && a.toId === c1.root, 'a note in its own shared conversation is taken: ' + JSON.stringify(a).slice(0, 120));
   a = await agent('note', { jobId: mine, conversation: c1.members.find(m => m !== c1.root).slice(0, 8), message: '세션 id 앞자리로도 남김' });
@@ -151,14 +160,18 @@ const fake = o => fs.writeFileSync(path.join(ST, 'fake.json'), JSON.stringify(o)
   ok(a.me === true && (a.turns || []).some(t => t.role === 'note' && /같은 대화의 다른 모델에게/.test(t.text)), 'the others can read it there');
   a = await agent('send', { jobId: mine, conversation: c1.root, message: '이 대화로 보내기', agent: 'claude' });
   ok(a.error && /읽기 전용/.test(a.error) && !a.jobId, 'a read-only turn may not send at all (as before)');
-  const b11 = await batch('안전 권한으로 보낸 묶음입니다', { mode: 'safe', resume: false, agents: ['claude', 'codex'] });
-  const root11 = (doneOf(b11.ids[0]) || { d: {} }).d.root;
-  a = await agent('send', { jobId: b11.ids[1], conversation: root11, message: '이 대화로 보내기', agent: 'claude' });
-  ok(a.error && /delegate/.test(a.error) && !a.jobId, 'sending to its own conversation is refused with what to use instead: ' + String(a.error).slice(0, 50));
-  a = await agent('note', { jobId: r10.jobId, conversation: (doneOf(r10.jobId) || { d: {} }).d.sessionId, message: '혼자 쓰는 대화에 남기려는 알림' });
-  ok(a.error && !a.ok, 'a conversation with one model takes no note from itself: ' + String(a.error).slice(0, 40));
   a = await agent('note', { jobId: mine, conversation: c3.root, message: '다른 대화에 남기는 알림' });
   ok(a.ok === true && a.toId === c3.root && !a.same_conversation, 'a note to another conversation is as before');
+  const safe = await caller(c3.root, 'safe');
+  a = await agent('send', { jobId: safe, conversation: c3.root, message: '이 대화로 보내기' });
+  ok(a.error && /delegate/.test(a.error) && !a.jobId, 'a same-conversation send requires a target model');
+  a = await agent('send', { jobId: safe, conversation: c3.root, message: '이 대화로 보내기', agent: 'codex' });
+  ok(/자기 자신/.test(a.error) && !a.jobId, 'a turn cannot send to itself');
+  const solo = doneOf(r10.jobId).d.sessionId;
+  const alone = await caller(solo, 'readonly');
+  a = await agent('note', { jobId: alone, conversation: solo, message: '혼자 쓰는 대화에 남기려는 알림' });
+  ok(/leave_note/.test(a.error) && !a.ok, 'a conversation with one model takes no note from itself');
+  ok(await waitDone([mine, safe, alone]), 'all live helper turns finished');
   list = await convs();
   const c11 = list.find(c => c.root === c1.root) || { members: [], latest: {} };
   ok(c11.members.length === 3 && new Set(c11.members).size === 3 && AG.every(x => c11.latest[x] && c1.members.includes(c11.latest[x])), 'and the notes leave the conversation\'s sessions as they were');

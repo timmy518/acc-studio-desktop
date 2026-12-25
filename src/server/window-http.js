@@ -50,7 +50,7 @@ function createWindowHttp() {
   }
 
   function createHandler({
-    central, accounts, nasBackups, access, isLoopback, busyReason, restartBlocker, scheduleExit, live,
+    accounts, access, isLoopback, busyReason, restartBlocker, scheduleExit, live,
     pageAssets, i18nScript, PAGE, fileView, terminals, browserPane,
     clusterRoutes, versionRoutes, historyRoutes, windowStatus, agentRoutes,
     jobRoutes, collaborationRoutes, projectRoutes, conversationRoutes,
@@ -93,14 +93,6 @@ function createWindowHttp() {
         if (!sameOrigin(req)) { res.writeHead(403); return res.end('forbidden'); }
 
         // Worker requests use their own credentials. The remaining routes use the window session.
-        if (central && req.method === 'POST' && url.pathname === '/api/central/switch') {
-          if (!isLoopback(req) || req.headers['x-agent-chat'] !== '1' || !central.cluster.checkToken(req))
-            return json(res, 403, { error: 'Use the container console' });
-          try { return json(res, 200, await central.switchMode(JSON.parse(await readBody(req, 1024)), busyReason, nasBackups)); }
-          catch (e) { return json(res, 409, { error: e.message }); }
-        }
-        if (central?.standby && !['GET', 'HEAD'].includes(req.method) && !['/api/login', '/api/logout'].includes(url.pathname))
-          return json(res, 423, { error: T('NAS 이전 확인 중입니다. 원래 서버에서 작업하세요.') });
         const workerRoute = clusterRoutes.matchWorker(req, url);
         if (workerRoute) return await workerRoute(req, res, url);
         if (!authed(req)) return await access.guest(req, res, url);
@@ -150,6 +142,8 @@ function createWindowHttp() {
         if (historyRoute) return await historyRoute(req, res, url);
         const statusRoute = windowStatus.match(req, url);
         if (statusRoute) return await statusRoute(req, res, url);
+        if (req.method === 'POST' && (url.pathname === '/api/logout' || url.pathname === '/api/restart') &&
+            req.headers['x-agent-chat'] !== '1') return json(res, 403, { error: T('요청 헤더가 필요합니다') });
         if (req.method === 'POST' && url.pathname === '/api/logout') return access.logout(req, res);
         if (req.method === 'POST' && url.pathname === '/api/restart') return await restart(req, res);
         if (req.method === 'POST' && url.pathname === '/api/token/rotate') return access.rotate(req, res);

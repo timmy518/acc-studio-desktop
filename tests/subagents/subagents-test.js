@@ -5,13 +5,13 @@
 // - the usage ledger keeps what a turn used outside its main loop per model, and the usage panel counts it on rows of its own;
 // - the 「보조 세션」 list and log show Claude subagents read from their files (with what each used in all).
 // The fake Claude CLI of tests/shared-conversation replays the stream lines a real Claude Code 2.1.341 printed (stream-foreground.json
-// and stream-background.json, recorded with small Haiku runs on 2026-12-11). No model is called. Port 47879.
+// and stream-background.json, recorded with small Haiku runs on 2026-12-11). No model is called. Port 47879, or SUBAGENTS_TEST_PORT on a shared PC.
 // Usage: node tests/subagents/subagents-test.js [path to a live-view.js]      Exit code 0 = all checks passed.
 const { spawn } = require('child_process');
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
 const FILE = path.resolve(process.argv[2] || path.join(__dirname, '..', '..', 'src', 'server', 'live-view.js'));
 const WRAP = path.join(__dirname, '..', 'shared-conversation', 'instance.js');
-const PORT = 47879;
+const PORT = Number(process.env.SUBAGENTS_TEST_PORT || 47879);
 const FG = require('./stream-foreground.json'), BG = require('./stream-background.json');
 let failed = 0; const out = [];
 const check = (name, ok, detail) => { out.push(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : '  <- ' + detail}`); if (!ok) failed++; };

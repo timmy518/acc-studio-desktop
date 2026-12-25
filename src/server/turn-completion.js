@@ -13,7 +13,7 @@ function prune(map, stamp, keep = 500) {
 }
 
 function createTurnCompletion({
-  central, accounts,
+  accounts,
   command,
   sessions, skey, stripContext, markBranchSession, toolsHeadVer, linkSession, saveSessions,
   approvalsOf, approvalDecide, versions, AUTO_EXCLUDES, fileJournal, jobRoot,
@@ -209,12 +209,11 @@ function createTurnCompletion({
         id: job.snapshot.id || null, commit: job.snapshot.commit || null, skipped: job.snapshot.skipped || null,
       } : null,
     });
-    central?.finish(job);
     running[job.agent].delete(job);
     try { messenger.jobEnded(job, finalText || job.text_out || ''); } catch {}
     pump();
     if (!job.worker) { try { maybeAutoReview(job); } catch {} }
-    if (job.onDone) { try { job.onDone(job); } catch {} }
+    if (job.onDone) { try { job.onDone(job, finalText || job.text_out || ''); } catch {} }
     // Give the hooks time to write the turn before choosing a name.
     if (!job.worker) setTimer(() => { refresh(); maybeAutoName(job).catch(() => {}); }, 4000);
     setTimer(() => jobs.delete(job.id), 10 * 60 * 1000);

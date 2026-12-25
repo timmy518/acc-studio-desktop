@@ -23,6 +23,8 @@
 // Trusted proxy addresses: AGENTCHAT_TRUSTED_PROXIES (addresses or CIDR ranges, comma separated); without it loopback and the
 // private ranges. Loopback is always trusted: a program on this PC can already do anything this PC can.
 const net = require('net');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const FORWARD_HEADERS = ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-server', 'forwarded', 'via',
   'x-real-ip', 'cf-connecting-ip', 'true-client-ip', 'x-client-ip', 'x-cluster-client-ip', 'fastly-client-ip', 'tailscale-funnel-request'];
@@ -79,15 +81,49 @@ function createRequestTrust(opts = {}) {
   const forwarded = req => FORWARD_HEADERS.some(k => req.headers[k] !== undefined);
   // the headers of this request were written by a proxy we trust (not by the visitor)
   const viaTrustedProxy = req => (proxy || onTunnelPort(req)) && trusted.has(peerOf(req));
-  const isLocal = req => !req.socket?.encrypted && !onTunnelPort(req) && isLoopbackAddr(peerOf(req)) && loopbackHost(req.headers.host) && !forwarded(req);
+  const isLocal = req => !onTunnelPort(req) && isLoopbackAddr(peerOf(req)) && loopbackHost(req.headers.host) && !forwarded(req);
   const clientIp = req => {
     const peer = peerOf(req) || String((req.socket && req.socket.remoteAddress) || '');
     if (!viaTrustedProxy(req)) return peer;
     const values = String(req.headers[ipHeader] || '').split(',');
     return cleanIp(ipHeader === 'x-forwarded-for' ? values[values.length - 1] : values[0]) || peer;
   };
-  const isHttps = req => !!req.socket?.encrypted || viaTrustedProxy(req) && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() === 'https';
+  const isHttps = req => viaTrustedProxy(req) && String(req.headers['x-forwarded-proto'] || '')
+    .split(',').map(v => v.trim().toLowerCase()).filter(Boolean).at(-1) === 'https';
   return { isLocal, clientIp, isHttps, onTunnelPort, forwarded, badTrusted: trusted.bad, ipHeader, defaultTrusted: !given.length };
 }
 
-module.exports = { createRequestTrust, cleanIp, hostName, loopbackHost, isLoopbackAddr, FORWARD_HEADERS, PRIVATE_RANGES };
+// Check raw input before path.resolve can collapse leading slashes on POSIX.
+const isUnc = value => /^[\\/]{2}/.test(value);
+
+function insideFolder(root, target, allowRoot = false) {
+  const rel = path.relative(root, target);
+  return rel === '' ? allowRoot : rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
+}
+
+// Deleted files and new destinations may have only an existing ancestor.
+// Never treat an unreadable path or a dangling link as a new file.
+function canonicalPath(resolved) {
+  let current = resolved;
+  while (!fs.lstatSync(current, { throwIfNoEntry: false })) {
+    const parent = path.dirname(current);
+    if (parent === current) throw Error('Missing path root');
+    current = parent;
+  }
+  return path.join(fs.realpathSync.native(current), path.relative(current, resolved));
+}
+
+function blockedFolder(folder, remote, fileView, state, extraNames) {
+  if (remote && isUnc(folder)) return true;
+  const protectedName = /(?:^|[\\/])(?:access|접속용 비밀번호|agentchat-secrets|\.ssh|\.gnupg|\.aws|\.acc-studio[\\/]cli-accounts)[. ]*(?:[\\/]|$)/i;
+  const roots = [state, process.env.AGENTS_STATE_DIR, process.env.LIVE_VIEW_TOKEN_DIR].filter(Boolean);
+  const blocked = dir => (remote && isUnc(dir)) || path.parse(dir).root === dir ||
+    protectedName.test(dir) || extraNames?.test(dir) || fileView?.isBlocked?.(dir) ||
+    roots.some(root => insideFolder(path.resolve(root), dir, true));
+  try {
+    const resolved = path.resolve(folder);
+    return blocked(resolved) || blocked(canonicalPath(resolved));
+  } catch { return true; }
+}
+
+module.exports = { isUnc, insideFolder, canonicalPath, blockedFolder, createRequestTrust, cleanIp, hostName, loopbackHost, isLoopbackAddr, FORWARD_HEADERS, PRIVATE_RANGES };

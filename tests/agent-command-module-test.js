@@ -25,8 +25,9 @@ test('Claude permissions, including Windows read-only restrictions, need no hook
   const { buildCommand } = commands();
   const modes = {
     safe: ['manual'], auto: ['auto', '--allowedTools', 'mcp__agentchat'],
-    bypass: ['bypassPermissions'], plan: ['plan'],
-    readonly: ['manual', '--disallowedTools', 'Edit', 'Write', 'NotebookEdit', 'Bash', 'PowerShell'],
+    bypass: ['bypassPermissions'],
+    plan: ['plan', '--disallowedTools', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell'],
+    readonly: ['manual', '--disallowedTools', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell'],
   };
   for (const [mode, flags] of Object.entries(modes)) {
     const job = { agent: 'claude', mode, fork: true };
@@ -69,7 +70,7 @@ test('Claude uses project data and current tool choices without an explicit job 
 test('Codex exec uses the selected review mode and falls back to read-only', () => {
   const { buildCommand, codexToolArgs } = commands();
   for (const [mode, flags] of Object.entries({
-    safe: ['--sandbox', 'workspace-write'], auto: ['--approve-for-me'],
+    safe: ['--sandbox', 'workspace-write'], auto: ['--approve-for-me', '--sandbox', 'workspace-write'],
     bypass: ['--dangerously-bypass-approvals-and-sandbox'], readonly: ['--sandbox', 'read-only'],
     plan: ['--sandbox', 'read-only'], unknown: ['--sandbox', 'read-only'],
   })) {
@@ -137,7 +138,10 @@ test('Antigravity print preserves per-run credit and write restrictions, resume 
       assert.equal(job.agyPrint, true);
       assert.equal(job.agentTools, undefined);
       assert.deepEqual(JSON.parse(option(args, '--settings')),
-        { useG1Credits: false, permissions: { deny: ['write_file(*)', 'command(*)'] } });
+        { useG1Credits: false, permissions: { deny: [
+          'write_file(*)', 'command(*)', 'edit_file(*)', 'write_to_file(*)', 'replace_file_content(*)',
+          'multi_replace_file_content(*)', 'run_command(*)', 'delete_file(*)', 'move_file(*)',
+        ] } });
       assert.deepEqual(args.slice(-4), ['--model', 'm-high', '--conversation', 'old']);
       assert.ok(!args.includes('--effort'));
     }

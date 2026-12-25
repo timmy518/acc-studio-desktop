@@ -1,32 +1,47 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-:root{color-scheme:dark;background:#0b0d10;color:#f3f5f8;font:14px/1.55 system-ui,"Malgun Gothic",sans-serif}
-body{max-width:540px;margin:0 auto}
-header{display:flex;align-items:center;gap:10px;border-bottom:1px solid #272c34;padding:14px 22px;font-size:16px}
-main{padding:20px 24px}
-select,input,button{font:inherit;border:1px solid #3b424d;border-radius:4px;background:#171b21;color:inherit}
-select{margin-left:auto;font-size:13px;padding:4px 6px}
-#site{color:#9bd35a;font:15px/1.5 Consolas,monospace}
-#site,#conversation,#target,pre{overflow-wrap:anywhere;unicode-bidi:plaintext}
-#conversation{margin-top:4px;color:#d4d9e0}
-h1{font-size:22px;line-height:1.3;margin:14px 0 8px}
-p{color:#bac2ce;margin:0;overflow-wrap:anywhere;word-break:keep-all}
-section{margin-bottom:18px}
-label{font-weight:600}
-input,button{display:block;width:100%;padding:10px 13px;margin-top:8px}
-input{font-family:Consolas,monospace;background:#111418}
-button,select{cursor:pointer}
-button{font-weight:650;margin-top:14px}
-#connect,#allow{border-color:transparent;background:#9bd35a;color:#0b0d10}
-button:disabled{opacity:.46;cursor:default}
-button:enabled:hover{filter:brightness(1.12)}
-:focus-visible{outline:2px solid #9bd35a;outline-offset:2px}
-.actions{display:flex;gap:10px}
-#remember button,#grants button{margin-top:7px;padding:7px 10px;font-size:13px}
-#grants{margin:14px 0 0}
-#grantInfo{color:#9bd35a;font-size:13px}
-#always{background:transparent}
-#review{border-left:2px solid #9bd35a;padding:12px;background:#171b21}
-#target{margin-top:4px;white-space:pre-wrap}
-pre{max-height:160px;overflow:auto;background:#0b0d10;padding:10px;white-space:pre-wrap}
-#note{color:#a6b0bf;margin-top:18px;font-size:13px;border-top:1px solid #272c34;padding-top:14px}
+:root{color-scheme:dark;--accent:#90e3ca;--muted:#a6b6c9;--edge:#2b3849;--ink:#eef4fb;background:#10161f;color:var(--ink);font:13px/1.5 "Segoe UI","Malgun Gothic",sans-serif;scrollbar-width:thin}
+body{margin:0;width:410px;min-height:70px}
+header, .actions, footer, .route{display:flex;align-items:center;gap:9px}
+header{position:sticky;top:0;z-index:1;padding:11px 17px;background:#141d29;border-bottom:1px solid var(--edge)}
+header strong{font-size:15px;letter-spacing:-.25px}
+#indicator{margin-left:auto;color:var(--muted);font-size:12px;font-weight:600}
+#indicator[data-tone=active],#indicator[data-tone=review]{padding:3px 9px;border-radius:20px;background:#193731;color:var(--accent)}
+#indicator[data-tone=review]{background:#42301b;color:#ffd08a}
+select,input,button{min-width:0;color:inherit;background:#1f2a39;border:1px solid #3a495e;border-radius:8px;font:inherit}
+select,button{cursor:pointer}
+select{padding:4px 6px;font-size:12px}
+nav{padding:10px 17px 0}
+nav select{width:100%;padding:6px 8px}
+main{padding:15px 18px 17px}
+h1,h2,p{margin:0;overflow-wrap:anywhere;word-break:keep-all}
+h1,h2{font-size:17px;line-height:1.36;letter-spacing:-.3px}
+p{color:#c7d2df}
+h1+p:not(:empty),h2+p:not(:empty){margin-top:5px}
+button{font-weight:600;padding:8px 11px;overflow-wrap:anywhere}
+button:enabled:hover{filter:brightness(1.13);border-color:#97bde3}
+button:disabled{opacity:.52;cursor:default}
+:focus-visible{outline:2px solid #99ceff;outline-offset:2px}
+button.primary,#connect,#allow,#enable{background:var(--accent);border-color:transparent;color:#0b2421}
+#choices{max-height:150px;overflow:auto;scrollbar-width:thin;padding:0 2px 2px;margin:0 -2px}
+#choices:empty{display:none}
+#choices button{display:block;width:100%;text-align:left;unicode-bidi:plaintext;margin-top:8px}
+#site,#server,#target,#accountSource,#conversation,pre{overflow-wrap:anywhere;unicode-bidi:plaintext}
+#site,#server{color:#b6d5ff;font:13px/1.5 Consolas,monospace}
+#conversation{color:#cadffb}
+#accountSource,#note,small{color:var(--muted);font-size:12px}
+#site:not(:empty)~section[role=status]{margin-top:12px}
+#profileBox,form,#review,#grants{margin-top:13px}
+[data-kind=tab] main button, #code{width:100%;margin-top:9px}
+#code{padding:9px 10px;font:13px Consolas,monospace;background:#0c1119}
+#note,#privacy{margin-top:14px;border-top:1px solid var(--edge);padding-top:11px}
+#remember button,#grants button,#forget{font-size:12px;padding:6px 10px;margin-top:6px}
+#grantInfo{color:var(--accent)}
+#always,#forget,#forgetSite,#forgetAll{background:transparent}
+#review,#check{padding:11px 12px;background:#1c2430;border:1px solid #655033;border-radius:11px}
+#target{white-space:pre-wrap}
+pre{max-height:164px;overflow:auto;background:#10161e;padding:9px 11px;margin:6px 0;white-space:pre-wrap;font:inherit;border-radius:6px}
+#end,#stop{color:#ffbfae}
+[data-state=setup] #stop,[data-state=enabled] #stop,[data-state=offline] #stop{color:var(--muted);background:transparent}
+[data-state=paired] h1,[data-state=enabled] h1,[data-state=ready] h2,[data-state=saved] h2{color:var(--accent)}
+[data-state=review] h1,[data-state=review] h2,[data-state=error] h2,[data-state=more] h2{color:#ffd08a}

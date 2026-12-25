@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/how-it-works.md)
 
-> As of 2026-12-16 · v1.9.6
+> As of 2026-12-25 · v1.9.15
 
 ACC Studio is a program in which one Node server (`src/server/live-view.js`) starts the Claude Code, Codex and Antigravity CLIs installed on this PC as processes, runs them, and passes their output to the browser in real time. It never calls a model API directly, so it uses the subscription you are signed in to in each CLI as it is. This document explains what happens, and in what order, from the moment a request comes in until it is left behind as an answer and a record, and which files the results end up in.
 
@@ -439,7 +439,8 @@ The default locations in the table below are for starting with `npm start` (`bin
 | Backup settings | `<state folder>/backup-settings.json` | Server |
 | Context window per model (what context usage divides by) | `<state folder>/context-windows.json` | Server |
 | The side pane browser's own profile (sign-ins, cookies) | `<state folder>/browser-profile-chrome` | The Chrome or Chromium the server starts |
-| Paired Chrome tab | The connection and turn grants are temporary. The extension page keeps site and global grants in local storage. Shared text may appear in the work record | Server and Chrome extension |
+| Paired Chrome tab | Connection keys and turn grants are temporary. The extension stores one ACC address and separate site and global grants for each pairing method locally. Shared text may appear in work history | Server and Chrome extension |
+| Gemini Web | Account and single-tab keys and requests stay in server memory. Chrome stores chat matches in the profile. If you select automatic reconnection, the extension also restores your auto-approval choice for the same server and Google account. Each completed pair occupies one `role: note` entry in the shared log. Its `geminiWeb` field identifies the source, action names and text offsets | Server and Chrome extension |
 | Screenshots taken by the models' `browser` tool | `acc-studio-browser\` in the temp folder (deleted after an hour) | Server |
 | Side pane terminal output | Server memory only (the last 256K characters per terminal, up to 30 finished ones). Gone after a server restart | Server |
 | Other state | `snapshots.json`, `claude-models.json`, `worker-models-cache.json`, `merge-log.jsonl`, `records-migration-report.md` | Server |
@@ -489,7 +490,8 @@ API groups (not a complete list).
 | Settings | `/api/setting`, `/api/instructions`, `/api/projects`, `/api/project-folder` | Settings, fixed instructions, project registry |
 | Side pane terminal | `GET /api/terms[?conv=]`, `GET /api/term?id=`, `POST /api/term/open`, `input`, `resize`, `kill`, `done`, `close` | The terminal list and feature state, the kept output, opening, typing, resizing, ending, **Input done**, closing. POST only from a window on this PC (or a device ⚙ allows) |
 | Side pane browser | `GET /api/browser/tabs`, `GET /api/browser/stream?tab=`, `frame?tab=`, `POST /api/browser/open`, `nav`, `input`, `resize`, `close`, `dialog`, `continue`, `copy` | Tab list, the picture (JPEG stream or one frame), opening an address, back, forward and reload, clicks and keys, size, closing, answering the page's questions, **Continue**, copying the selected text. POST only from a window on this PC (or a device ⚙ allows) |
-| [Connect a Chrome tab](side-pane.md#connect-a-chrome-tab) | `POST /api/browser/chrome-pair`, `chrome-status`, `chrome-close` | Local windows and signed-in windows with remote browser control can manage pairing. Only the issuing response contains the code. The extension connects to `/tab` on a temporary loopback port and uses the turn permissions sent by the server |
+| [Connect a Chrome tab](side-pane.md#connect-a-chrome-tab) | `GET /api/browser/chrome-extension.zip`, `POST /api/browser/chrome-account`, `chrome-pair`, `chrome-status`, `chrome-close` | The ZIP contains only listed extension files. The signed-in ACC tab opens, polls, verifies actions, replies and closes. The server checks the login session, conversation and transient channel key. Status omits the key. Manual pairing uses a one-time code at the temporary loopback `/tab` on the server PC |
+| [Gemini Web](side-pane.md#gemini-web) | `POST /api/gemini-web` | Checks login and conversation, queues account or single-tab requests, previews context, verifies before sending, manages actions, sharing, cancellation, manual entry and extension downloads. Only approved collaboration starts CLI jobs |
 | Models only | `/api/agent/*` | Window tools called by the MCP servers (the side pane's `terminal` and `browser` included) |
 | Work record | `/api/work-versions/*` | Work record, project registration, backup, auto-push status, vault status |
 | Cluster | `/api/cluster/status`, `/api/cluster/dispatch`, `/api/cluster/fanout`, `/api/cluster/dispatch-agent`, and for workers `register`, `heartbeat`, `poll`, `stream`, `approval`, `complete`, `unregister` | [cluster.md](cluster.md) |
@@ -687,8 +689,9 @@ flowchart TB
 - `src/server/file-view.js` — `createFileView`, `secretName`, `decodeText`
 - `src/server/terminals.js` — `createTerminals`, `pickProvider`, `shellEnv`
 - `src/server/browser-pane.js` — `createBrowserPane`, `findBrowser`, `checkUrl`
-- `src/server/chrome-tab.js`, `chrome-extension/` — pairing per conversation, turn permissions and revoking saved grants
-- `src/cluster/worker-chrome.js` and `src/server/chrome-channel.js` connect a worker to its local extension. Authenticated `POST /api/cluster/chrome` requests pull commands for that connection and return results. Connection credentials stay in memory and expire on worker registration changes.
+- `src/server/chrome-tab.js`, `chrome-channel.js`, `chrome-extension-zip.js`, `chrome-extension/` — Chrome pairing by conversation, session checks, extension download and permission management
+- `chrome-extension/worker.js` manages each connection with `tab-session.js` or `gemini-session.js`. The toolbar view in `popup.js` can close while sessions remain active. The badge counts pending reviews. Decisions must match both the connection and the request.
+- `src/server/gemini-web.js`, `src/server/gemini-tools.js`, `web/gemini-web.js` and `chrome-extension/gemini*.js` handle chat routing and recovery, action checks with a fresh identifier per request, result sharing and recording. Only the connected extension can change auto-approval. The server checks that the grant held when an HTTPS user sent a question or shared a result is still active at delivery. Turning it off and back on never approves earlier requests. `ask_gemini_web` always requires individual review in the same conversation’s account connection.
 
 ### Related files
 

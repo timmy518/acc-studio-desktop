@@ -87,78 +87,6 @@ namespace AccStudio
                 "same server with no local privileges or access password");
         }
 
-        async Task CheckCentral(string fragment, string fault)
-        {
-            const string id = "dd56e724-bf07-423d-bace-c778d32fa949";
-            File.WriteAllText(fault, "central-outage");
-            var saved = new Choice { remote = testA, port = 0, auto = true, alternatives = new[] { testB }, recent = true };
-            Expect(await RemoteServer.Choose(saved, false) == null, "a new profile cannot learn its NAS identity from an alternate");
-            saved.serverId = id;
-            File.WriteAllText(fault, "central-other");
-            Expect(await RemoteServer.Choose(saved, false) == null, "different server IDs cannot take over the workspace");
-            File.WriteAllText(fault, "central-standby");
-            Expect(await RemoteServer.Choose(saved, false) == null, "standby copy never becomes the active fallback");
-            File.WriteAllText(fault, "central-outage");
-            saved.primaryOnly = true;
-            Expect(await RemoteServer.Choose(saved, false) == null, "primary-only choice is respected");
-            saved.primaryOnly = false;
-            Expect(await RemoteServer.Choose(saved, false) != null && saved.ActiveRemote == testB,
-                "a matching alternate remains available on startup");
-            File.WriteAllText(fault, "central-healthy");
-            await panel.ExecuteScriptAsync("el('remote').click();el('remoteAddress').value=" + Runtime.Json(testA) +
-                ";el('nasOptions').open=true;el('remoteSecond').value=" + Runtime.Json(testB) +
-                ";el('recent').checked=true;el('testRoutes').click()");
-            await Ui(panel, "el('routeResults').querySelectorAll('.reachable').length===2 && !el('connect').disabled",
-                "two NAS routes pass a credential-free connection test");
-            await panel.ExecuteScriptAsync("el('connect').click()");
-            await WaitFor(() => Task.FromResult(Connected && !pending && signedIn && choice.serverId == id), "pin the primary NAS on login");
-            await Ui(workspace, "composerRouteReady() && location.hash===" + fragment, "central workspace ready");
-            await WaitFor(() => Task.FromResult(RecentRecords.Exists(id)), "opted-in recent messages captured on this account");
-            var recent = RecentRecords.Open(id);
-            Expect(recent.Contains("remote-continue-test") && !recent.Contains(samplePassword), "recent record omits credentials");
-            var item = Runtime.Json(new { entries = new[] { new { ts = "2099-01-01", agent = "test", role = "assistant",
-                summary = "a new excerpt", password = samplePassword } } });
-            RecentRecords.Save(id, item);
-            RecentRecords.Save(id, item);
-            string merged = RecentRecords.Open(id);
-            Expect(merged.Contains("remote-continue-test") && !merged.Contains(samplePassword)
-                && merged.IndexOf("a new excerpt", StringComparison.Ordinal) >= 0
-                && merged.IndexOf("a new excerpt", StringComparison.Ordinal) == merged.LastIndexOf("a new excerpt", StringComparison.Ordinal),
-                "an incremental response extends the protected excerpts without replay or credentials");
-            var info = new FileInfo(Path.Combine(Runtime.Home, "recent-" + Guid.Parse(id).ToString("N") + ".bin"));
-            Expect(info.Length <= 512 * 1024 && !File.ReadAllText(info.FullName).Contains("remote-continue-test"),
-                "recent messages are encrypted and bounded");
-            heartbeat.Stop();
-            await WaitFor(() => Task.FromResult(!checking), "wait for central heartbeat");
-            await workspace.ExecuteScriptAsync("document.querySelector('#text').value='Keep this draft';" +
-                "document.querySelector('#text').dispatchEvent(new Event('input'))");
-            File.WriteAllText(fault, "central-outage");
-            await Check();
-            Expect(offline && draftHeld && choice.Address.AbsoluteUri == testA, "keep a draft on its original route during outage");
-            Expand(true);
-            await Ui(panel, "!el('held').hidden && !el('recentOpen').hidden", "show protected draft and local recovery choices");
-            await HandleAction(new Request { action = "emergency" });
-            Expect(Connected && choice.Remote && draftHeld, "manual emergency switch asks before leaving an unsent draft");
-            await panel.ExecuteScriptAsync("el('recentOpen').click()");
-            await Ui(panel, "!el('excerpt').hidden && el('excerptText').textContent.includes('remote-continue-test')",
-                "open read-only messages without a server round trip");
-            Expand(false);
-            await workspace.ExecuteScriptAsync("document.querySelector('#text').value='';" +
-                "document.querySelector('#text').dispatchEvent(new Event('input'))");
-            await Check();
-            Expect(choice.Address.AbsoluteUri == testB && !offline && !signedIn, "switch to the verified fallback without copying login");
-            await Login();
-            await Ui(workspace, "composerRouteReady() && location.hash===" + fragment, "restore the conversation on the alternate");
-            var prefs = Runtime.Read<Choice>(Runtime.Prefs);
-            Expect(prefs.serverId == id && prefs.remote == testA && prefs.alternatives[0] == testB && prefs.recent,
-                "effective route does not overwrite the primary connection");
-            Expand(true);
-            await HandleAction(new Request { action = "recentClear" });
-            Expect(!RecentRecords.Exists(id) && !Runtime.Read<Choice>(Runtime.Prefs).recent, "remove the offline excerpt and opt out");
-            await Disconnect(false);
-            File.Delete(fault);
-        }
-
         async Task CheckRemote(string fragment, Choice owner)
         {
             string previous = File.ReadAllText(Runtime.Prefs);
@@ -277,7 +205,6 @@ namespace AccStudio
             }, "remote job recorded on the original server");
             await Disconnect(false);
             Expect((await Runtime.Probe(owner, false)) != null, "remote disconnect never stops the server");
-            await CheckCentral(fragment, fault);
             await Connect(new Choice { port = owner.port, auto = true });
             await Ui(workspace, "composerRouteReady() && location.hash===" + fragment +
                 " && document.querySelector('#text').value==='Attached draft' && " +

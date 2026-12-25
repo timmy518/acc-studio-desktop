@@ -1,6 +1,6 @@
 'use strict';
 // The composer's model row in headless Chrome: the real page and its styles, every API faked, no model turns.
-// The page runs in iframes 1366, 1000 and 390 px wide (a headless window narrower than ~500 px is laid out wrongly).
+// The page runs in iframes 1366, 1000, 390 and 375 px wide (a headless window narrower than ~500 px is laid out wrongly).
 //   - 울트라코드 is an on/off button beside the effort picker (not inside 「옵션 ▾」), shown only while Claude is picked;
 //     it keeps agentchat.ultracode and puts ultracode on Claude's request.
 //   - the row (.cbar) is as tall whatever is picked (Claude, Codex, Antigravity, 여러 모델 with two or three, 울트라코드 on or off), so the
@@ -18,7 +18,7 @@ const file = process.argv[2] || path.resolve(__dirname, '..', '..', 'src', 'serv
 const { readPage, webDirFor } = require('./read-page');
 const web = webDirFor(file);
 const page = readPage(file);
-const WIDTHS = [1366, 1000, 390];
+const WIDTHS = [1366, 1000, 390, 375];
 const FRAMES = ['ko', 'en'].flatMap(lang => WIDTHS.map(w => ({ w, lang })));
 const EN = JSON.parse(fs.readFileSync(path.join(web, 'i18n', 'en.json'), 'utf8'));
 
@@ -93,6 +93,12 @@ try{
  const hs={},tops={};
  for(const [name,pick] of picks){ultraSet(false);pick();await tick();hs[name]=H();tops[name]=segTop();ultraSet(true);await tick();hs[name+' ultra on']=H()}
  ultraSet(false);
+ const tabs=$('.cbar .seg'),tabButtons=[...tabs.querySelectorAll('button')];
+ check('Gemini Web and every model tab fit without clipping',shown($('#agGeminiWeb')) &&
+    tabs.scrollWidth<=tabs.clientWidth+1 && tabButtons.every(b=>!shown(b)||b.scrollWidth<=b.clientWidth+1),
+    {total:tabs.scrollWidth,available:tabs.clientWidth,buttons:tabButtons.map(b=>[b.id,b.scrollWidth,b.clientWidth])});
+ if(W<=390)check('phones shorten labels while keeping Gemini Web distinct',
+    shown($('#agAgy .ag-short')) && !shown($('#agCodex .ag-full')) && $('#agGeminiWeb').innerText==='Gemini Web');
  const h0=hs.claude;
  check('the model row is as tall for every pick ('+h0+' px)',Object.values(hs).every(h=>h===h0),hs);
  check('the tabs above it do not move',Object.values(tops).every(t=>t===tops.claude),tops);

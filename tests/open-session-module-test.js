@@ -160,6 +160,14 @@ test('Codex retries failed registration checks and requires a local rollout befo
   assert.deepEqual(f.probes.map(probe => probe.bin), ['reg.exe', 'reg.exe']);
 });
 
+function launchedScript(f) {
+  const match = /cmd \/k "([^"]+)"$/.exec(f.launches.at(-1).args[1]);
+  assert.ok(match);
+  assert.equal(path.dirname(match[1]), f.home);
+  assert.match(path.basename(match[1]), /^agentchat-open-[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\.cmd$/i);
+  return fs.readFileSync(match[1], 'utf8');
+}
+
 test('terminal launches use the matching CLI, resume verb and cached Windows Terminal path', t => {
   const f = fixture(t);
   const wt = path.join(f.home, 'bin', 'wt.exe');
@@ -168,7 +176,7 @@ test('terminal launches use the matching CLI, resume verb and cached Windows Ter
     assert.deepEqual(f.open(agent, 'terminal'), { ok: true, how: 'Windows Terminal', cmd: command + ' ' + sessionId });
     const line = f.launches.at(-1).args[1];
     assert.ok(line.startsWith('start "" "' + wt + '" -d "' + f.cwd + '" cmd /k '));
-    const script = fs.readFileSync(path.join(f.home, 'agentchat-open-' + Date.now().toString(36) + '.cmd'), 'utf8');
+    const script = launchedScript(f);
     assert.ok(script.includes('cd /d "' + f.cwd + '"\r\n'));
     assert.ok(script.endsWith(command.split(' ')[1] + ' ' + sessionId + '\r\n'));
   }
@@ -178,7 +186,7 @@ test('terminal launches use the matching CLI, resume verb and cached Windows Ter
 test('terminal fallback uses the home directory, remembers missing wt and reports launch failures', t => {
   const f = fixture(t);
   assert.equal(f.open('codex', 'terminal', path.join(f.home, 'missing')).how, T('명령 프롬프트'));
-  const script = fs.readFileSync(path.join(f.home, 'agentchat-open-' + Date.now().toString(36) + '.cmd'), 'utf8');
+  const script = launchedScript(f);
   assert.ok(script.includes('cd /d "' + f.home + '"\r\n'));
   f.state.failLaunch = true;
   assert.match(f.open('codex', 'terminal').error, /simulated failure/);

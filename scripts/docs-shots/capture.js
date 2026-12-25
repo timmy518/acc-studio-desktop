@@ -631,15 +631,6 @@ async function shoot(page, st, shot) {
       connected: ['bar', 'connected', 'remote-connected', 'remote-bar', 'detached', 'consent', 'permissions', 'retry'].includes(shot.desktop),
       // An existing server can still be running an earlier release.
       version: shot.desktop === 'connected' ? '1.8.0' : require('../../package.json').version };
-    if (shot.desktop === 'existing-outage') Object.assign(state, { connected: true, offline: true });
-    if (shot.desktop === 'emergency') Object.assign(state, { connected: true, own: true, emergency: true, port: 47863 });
-    if (['remote-nas', 'remote-recovery'].includes(shot.desktop)) {
-      Object.assign(state, { remote: 'https://lan.example.org:47873/',
-        serverId: 'edcdb954-62b5-41ba-8d27-20c7308b4567', recent: true,
-        alternatives: ['https://studio.example.org/', 'https://backup.example.org/'] });
-      if (shot.desktop === 'remote-recovery')
-        Object.assign(state, { connected: true, offline: true, signedIn: true, draftHeld: true, hasRecent: true });
-    }
     if (shot.desktop === 'consent') { state.asking = 'notifications'; state.number = 1; }
     if (shot.desktop === 'retry') {
       state.needsView = true;
@@ -648,40 +639,35 @@ async function shoot(page, st, shot) {
     }
     if (shot.desktop === 'permissions') state.permissions = { notifications: 'Allow', microphone: 'Deny', clipboard: 'Default' };
     await page.evaluate('window.showDesktop(' + JSON.stringify(state) + ')');
-    if (shot.desktop === 'remote-nas') {
-      const routeResults = [state.remote, ...state.alternatives].map((origin, i) => ({
-        origin, label: i < 2 ? (LANG === 'en' ? 'Available' : '연결 가능') : (LANG === 'en' ? 'Could not verify' : '연결 확인 실패'),
-        ok: i < 2,
-      }));
-      await page.evaluate('window.showDesktop(' + JSON.stringify({ routeResults }) + ')');
-    }
     if (shot.desktop === 'permissions') await page.evaluate("document.getElementById('permissions').open = true");
   } else {
     await page.go(BASE + '/api/meta');
     await page.evaluate(`try { localStorage.clear(); sessionStorage.clear(); ${shot.storage ? Object.entries(shot.storage).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('') : ''} } catch (e) {}`);
     dbg('open', shot.url || '/');
-    if (shot.chromePanel) {
-      // Use the shipping extension page with a fictional site and no connection.
-      await page.go(require('node:url').pathToFileURL(path.resolve(__dirname, '../../chrome-extension/panel.html')).href);
-      const sample = { type: 'chrome_read', agent: 'Codex', access: 'ask' };
-      await page.evaluate(`(() => {
-        lang.value = ${JSON.stringify(LANG)};
-        closed = false;
-        document.querySelector('#site').textContent = 'https://example.com';
-        if (${shot.chromePanel !== 'connect'}) {
-          managed = true;
-          ws = {};
-          document.querySelector('#conversation').textContent = lang.value === 'ko' ? '장바구니 검토' : 'Review the cart';
-          if (${shot.chromePanel === 'review'}) {
-            pending = ${JSON.stringify(sample)};
-            render('review');
-          } else {
-            localStorage.setItem(siteKey(), '1');
-            render('paired');
-            localStorage.removeItem(siteKey());
-          }
-        } else render('enter');
-      })()`);
+    if (shot.geminiPanel || shot.chromePanel) {
+      // Render the same action popup as Chrome with a local, credential-free
+      // snapshot. There is no extension service worker in this file: page.
+      await page.go(require('node:url').pathToFileURL(path.resolve(__dirname,'../../chrome-extension/panel.html')).href);
+      const gemini=!!shot.geminiPanel, which=shot.geminiPanel || shot.chromePanel;
+      const state = gemini ? ({account:'ready',choose:'choose',review:'review'})[which] :
+        ({account:'setup',choose:'choose',review:'review',connect:'enter',permissions:'paired'})[which];
+      const active=['paired','ready','review'].includes(state);
+      const ko=LANG==='ko';
+      const names = gemini ? (ko?['가격 반올림 검토','결제 단계 확인']:['Review rounding','Check the checkout flow']) :
+        (ko?['장바구니 검토','결제 단계 확인']:['Review the cart','Check the checkout flow']);
+      const choices=names.map((title,i)=>({title,conv:['0424a0a2','8e4521b4'][i]}));
+      const data={
+        state,active,managed:active,setup:state==='setup',site:gemini || state==='setup'?'':'https://example.com',
+        server:state==='enter'?'':'https://acc.example.com',registered:!['setup','enter'].includes(state),
+        account:gemini || active,workspace:gemini && active,autoApprove:state==='ready',remember:state==='ready',
+        choices:state==='choose'?choices:[],grants:{site:state==='paired',any:state==='paired'},
+        current:gemini && state==='review'?choices[0]:null,conversation:active?names[0]:'',
+        reviewId:state==='review'?'demo':null, pending:state==='review'?{type:'chrome_read',agent:'Codex',access:'ask'}:null,
+        question:ko?'가격을 반올림할 때 어떤 경우를 확인하면 좋을까요?':'Which cases should I check when rounding a price?'
+      };
+      const list=active?[{id:'demo',label:gemini?'Gemini Web':'https://example.com',review:!!data.reviewId}]:[];
+      const snapshot={id:'demo',kind:gemini?'gemini':'tab',here:!data.workspace,list,data};
+      await page.evaluate(`(() => { lang.value=${JSON.stringify(LANG)}; draw(${JSON.stringify(snapshot)}); })()`);
     } else await page.go(resolveUrl(shot.url || '/'));
   }
   await sleep(shot.settle ?? (shot.desktop ? 300 : 2200));

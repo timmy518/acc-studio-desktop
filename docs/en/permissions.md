@@ -2,9 +2,11 @@
 
 **English** | [한국어](../ko/permissions.md)
 
-> As of 2026-12-22 · v1.9.8
+> As of 2026-12-26 · v1.9.18
 
-**Permission** in the composer decides whether a model edits files or runs commands without asking, asks with an approval card, or is blocked. Since 1.5.0 the permissions follow each program's own modes (Claude Code, Codex, Antigravity) as they come, and one more, **Bypass**, asks nothing at all. Even under the same permission name the CLIs differ, so the way the permission is passed on and the details of its behaviour differ. This document describes, based on the code, what each of the five permissions does for each model, how approval cards appear and what happens when you do not answer, and the security limits you must know about.
+**Permission** in the composer decides whether a model edits files or runs commands without asking, asks with an approval card, or is blocked. Since 1.5.0 the permissions follow each program's own modes (Claude Code, Codex, Antigravity) as they come, and one more, **Bypass**, skips ordinary approval prompts. Even under the same permission name the CLIs differ, so the way the permission is passed on and the details of its behaviour differ. This document describes, based on the code, what each of the five permissions does for each model, how approval cards appear and what happens when you do not answer, and the security limits you must know about.
+
+**[Gemini Web](side-pane.md#gemini-web)** has its own approval dialog. Auto and Bypass automate reads only. Review each file change, command or assignment, then edit the result before sharing. Read-only blocks changes and commands. Plan only blocks local tools. In account mode, **Auto-approve questions from other devices and models** skips per-request Chrome confirmation for both HTTPS sign-ins to the same server with remote browser control enabled and model questions in the same conversation (`ask_gemini_web`). Chrome still asks about other sign-ins on individual tab links. Click the numbered icon to review pending requests. Closing the popup leaves a decision pending.
 
 ## Contents
 
@@ -32,18 +34,18 @@ On screen they are called **Safe · asks first**, **Auto · reviews risky steps*
 
 | | Safe | Auto | Bypass | Read-only | Plan only |
 |---|---|---|---|---|---|
-| **Claude** | File edits do not ask. Commands (Bash, PowerShell), web and MCP tools ask with a card | Claude Code's auto mode (`auto`). Claude Code's own reviewer lets safe steps run and stops risky ones. Whatever it still asks about is a card | `bypassPermissions`. Nothing is asked. Anything asked anyway, the server allows without a card | Edit and command tools are blocked. An edit or command request that reaches the server is refused at once. Anything else the CLI asks about asks with a card | Claude Code's plan mode. A request to leave the plan and run is refused at once |
+| **Claude** | Only eligible edits inside the working folder are auto-allowed (§2). Commands (Bash, PowerShell), web and MCP tools ask with a card | Claude Code's auto mode (`auto`). Claude Code's own reviewer lets safe steps run and stops risky ones. Whatever it still asks about is a card | `bypassPermissions`. Nothing is asked. Anything asked anyway, the server allows without a card | Edit and command tools are blocked. An edit or command request that reaches the server is refused at once. Anything else the CLI asks about asks with a card | Claude Code's plan mode. A request to leave the plan and run is refused at once |
 | **Codex** (default: app-server runner) | Sandbox that can write to the working folder. Commands and file changes outside the sandbox, network, extra permissions and app use ask with a card | Same sandbox. Codex's automatic review (`auto_review`) judges what Codex would ask, in place of a person | No sandbox (`danger-full-access`), no approvals (`never`). An approval that still comes, the server allows right away, for that one request only | Read-only sandbox. Nothing is asked; everything is declined | Same as Read-only |
-| **Codex** (old `exec` runner) | Sandbox that can write to the working folder. It cannot ask, so Codex itself declines requests outside the sandbox | `--approve-for-me` (Codex's automatic review) | `--dangerously-bypass-approvals-and-sandbox` | Read-only sandbox | Same as Read-only |
+| **Codex** (old `exec` runner) | Sandbox that can write to the working folder. It cannot ask, so Codex itself declines requests outside the sandbox | `--approve-for-me --sandbox workspace-write` (Codex's automatic review) | `--dangerously-bypass-approvals-and-sandbox` | Read-only sandbox | Same as Read-only |
 | **Antigravity** (ACP) | Edits inside the folder do not ask. Other requests that need permission ask with a card | Antigravity's auto mode (`auto`). Whatever it still asks about is a card. Without auto mode on the account it works as Safe | The server allows every request (including deletes and moves) without asking | Edits, deletes, moves, commands and mode switches are declined. Other requests ask with a card | Plan mode. Same decline rules as Read-only |
 
 Good to know:
 
-- **Auto leaves it to each program.** Claude Code's auto mode and Codex's automatic review judge every step with a reviewer model on the program's side, so those judgements use a little more of each subscription's allowance. This window's server allows nothing on its own.
+- **Auto leaves it to each program.** Claude Code's auto mode and Codex's automatic review judge every step with a reviewer model on the program's side, so those judgements use a little more of each subscription's allowance. Claude edit requests that reach the server also go through the path checks in §2.
 - **When Auto is not available**: Claude Code falls back to its default permissions when its plan, the model or fast mode rules out auto mode. The turn card then says **Claude's auto mode is not available for this model or plan, so commands are asked about as in Safe.** and asks as Safe does. A Codex build without automatic review says **This Codex does not take automatic review, so it asks through approval cards as in Safe.**, and an Antigravity account without auto mode says **Antigravity offers no auto mode on this account, so commands are asked about as in Safe.**
-- **Bypass really asks nothing.** Deleting files, writing outside the working folder, commands outside any sandbox, settings changes and merges a project wants reviewed by a person all go ahead at once. What a model asks the user for (a question, terminal input, handing a sign-in in the browser over) and opening a link are requests, not permissions, so they still show. With Bypass chosen, the composer's Permission box turns red.
+- **Bypass has an exception for enabling remote control (§8).** Deleting files, writing outside the working folder, commands outside any sandbox, settings changes and merges a project wants reviewed by a person all go ahead at once. What a model asks the user for (a question, terminal input, handing a sign-in in the browser over) and opening a link are requests, not permissions, so they still show. With Bypass chosen, the composer's Permission box turns red.
 
-Requests the server allowed on your behalf under Bypass are left on the turn card. For Claude and Antigravity it is **⚙ tool name · content (auto-allowed)**; for Codex it is **ℹ … — allowed without asking (Bypass)**. Under Safe and Auto, Claude's file edits are left as **(edit auto-allowed)**, and the verdicts of Codex's automatic review as **ℹ Codex auto-review allowed (risk …): …**.
+Requests the server allowed on your behalf under Bypass are left on the turn card. For Claude and Antigravity it is **⚙ tool name · content (auto-allowed)**; for Codex it is **ℹ … — allowed without asking (Bypass)**. Under Safe and Auto, Claude's auto-allowed edits are left as **(edit auto-allowed)**, and the verdicts of Codex's automatic review as **ℹ Codex auto-review allowed (risk …): …**.
 
 The permission when the window first opens is set by ⚙ Settings → **When the window first opens** → **Permission** (Safe by default, saved on the server). The permission is set per turn, and there is no button to change the permission of a running turn.
 
@@ -51,15 +53,15 @@ The permission when the window first opens is set by ⚙ Settings → **When the
 
 ## 2. Claude
 
-For every Claude turn the server runs `claude -p --output-format stream-json --verbose …` and feeds the request through standard input. The launch arguments added per permission are:
+For Claude turns running on the server PC the server runs `claude -p --output-format stream-json --verbose …` and feeds the request through standard input. The launch arguments added per permission are:
 
 | Permission | Launch arguments |
 |---|---|
 | Safe | `--permission-mode manual` |
 | Auto | `--permission-mode auto --allowedTools mcp__agentchat` |
 | Bypass | `--permission-mode bypassPermissions` |
-| Read-only | `--permission-mode manual --disallowedTools Edit Write NotebookEdit Bash PowerShell` |
-| Plan only | `--permission-mode plan` |
+| Read-only | `--permission-mode manual --disallowedTools Edit Write MultiEdit NotebookEdit Bash PowerShell` |
+| Plan only | `--permission-mode plan --disallowedTools Edit Write MultiEdit NotebookEdit Bash PowerShell` |
 
 Under Auto only the window tools (`mcp__agentchat`) are on the allowed list, because the window tools ask or refuse for themselves by permission ([section 8](#8-permissions-of-the-window-tools-settings-tool-and-work-branch-tool)).
 
@@ -67,7 +69,7 @@ Every permission also gets `--permission-prompt-tool mcp__approvals__ask` and th
 
 1. A request that is not a running turn's own, or whose key does not match, is refused at once. No card shows.
 2. If a Read-only or Plan only turn asks about a file edit tool (Edit, Write, MultiEdit, NotebookEdit) or a command (Bash, PowerShell), it is refused at once with **(denied: Read-only)**. A Plan only turn that tries to leave the plan and run (`ExitPlanMode`) is refused and told to report the plan as its answer.
-3. If a Safe or Auto turn asks about a file edit tool, it is allowed at once and **(edit auto-allowed)** is left.
+3. Under Safe and Auto (`safe`, `auto`), the server marks `Edit`, `Write`, `MultiEdit` and `NotebookEdit` **(edit auto-allowed)** only for verified paths inside the working folder (`job.cwd`). It resolves the real path, using the closest existing parent for a new file. Outside paths, `.git/hooks`, server secret, state, vault, backup and CLI account directories, and unverifiable paths trigger an approval card. Bypass is unchanged.
 4. Among the window tools, the lookup tools (`list_conversations`, `conversation_status`, `read_conversation`) and the settings, terminal and browser tools are allowed at once. These tools are asked about separately by the server when they change something ([section 8](#8-permissions-of-the-window-tools-settings-tool-and-work-branch-tool)).
 5. Reading a file attached through this window with Read is allowed at once.
 6. A tool for which **Keep allowing this tool for this task** was pressed in this turn is allowed at once.
@@ -100,7 +102,7 @@ For every turn one `codex app-server` is started and a thread is opened over JSO
 | Read-only | `never` | `read-only` | `user` | Declined without asking |
 | Plan only | `never` | `read-only` | `user` | Declined without asking |
 
-In every permission but Auto, approvals come to this window even if your Codex settings name another reviewer. If the sandbox Codex actually opened is wider than the one asked for (overridden by a managed policy or `config.toml`), the turn is not started and ends with an error. A Codex build that does not take `auto_review` gets the reviewer `user` instead, runs as Safe, and a notice says so.
+In every permission but Auto, approvals come to this window even if your Codex settings name another reviewer. If the sandbox Codex actually opened is wider than the one asked for (overridden by a managed policy or `config.toml`), the turn is not started and ends with an error. A Codex build that does not take `auto_review` gets the reviewer `user` instead, runs as Safe, and a notice says so. A `readOnly` request also aborts before the turn starts if the returned sandbox reports `networkAccess === true`.
 
 Requests Codex asks about, and how they are handled:
 
@@ -130,7 +132,7 @@ It runs as `codex exec --json --skip-git-repo-check …`.
 | Permission | Launch arguments |
 |---|---|
 | Safe | `--sandbox workspace-write` |
-| Auto | `--approve-for-me` (Codex's automatic review, sandbox that can write to the working folder) |
+| Auto | `--approve-for-me --sandbox workspace-write` (Codex's automatic review, sandbox that can write to the working folder) |
 | Bypass | `--dangerously-bypass-approvals-and-sandbox` |
 | Read-only, Plan only | `--sandbox read-only` |
 
@@ -157,7 +159,8 @@ Good to know:
 - The Antigravity CLI ends a turn silently when one request is declined. So the server adds a note saying what was declined (`[Automatic notice]`) and carries the turn on up to twice. The progress card shows **Continuing without the denied request: …**. A turn that only gets declines and never answers ends as failed.
 - Read-only and Plan only turns get a note in front of the request saying that files cannot be changed and shell commands cannot be run.
 - Reading a file attached through this window is not asked about. Nor are reading, searching and looking things up in a **Read allowed** debate turn.
-- **When it falls back to print mode**: if the environment variable `AGY_PRINT=1` is set, or a Read-only or Plan only turn finds rules allowed in advance in agy's own settings (`~/.gemini/antigravity-cli/settings.json`: `permissions.allow`) or a never-ask tool policy (`toolPermission` of `always-proceed` / `proceed-in-sandbox`), that turn runs in print mode. An ACP session takes no per-turn decline rules, so it could not block what was allowed in advance. Print mode runs with `--mode accept-edits`, and for Read-only and Plan only passes `{"permissions":{"deny":["write_file(*)","command(*)"]}}` with `--settings`. Print mode has no approval cards and no window tools; a command or a file access outside the folder is declined and the turn ends there.
+- **Print mode** applies when `AGY_PRINT=1`. In Read-only and Plan only, `agyPreApproved` checks `~/.gemini/antigravity-cli/settings.json` and the project’s `<cwd>/.gemini/settings.json` each turn. A nonempty `permissions.allow` or `toolPermission` set to `always-proceed` or `proceed-in-sandbox` triggers print mode. Corrupt or unreadable settings trigger the same restrictions. Missing or empty files count as unconfigured.
+- Print mode uses `--mode accept-edits` without cards or window tools. For Read-only and Plan only, `--settings` sets `permissions.deny` to nine patterns. `write_file(*)`, `command(*)`, `edit_file(*)`, `write_to_file(*)`, `replace_file_content(*)`, `multi_replace_file_content(*)`, `run_command(*)`, `delete_file(*)`, `move_file(*)`.
 
 ### 4.1 Blocking paid credits
 
@@ -193,8 +196,8 @@ The card is always visible whatever conversation is selected. Even if a turn of 
 | **MCP server …** (tool use approval, computer use app approval and the like) | Codex Safe and Auto turns | **Allow once** **Allow for this conversation** (or **Allow the same request for this conversation**) **Always allow** (or **Always allow the same request**) **Decline**. The last two buttons only show when the MCP server permits. |
 | **MCP server …** (opening a link) | Every Codex turn that may write | **OK** **Decline** |
 | **Question from Codex** | Every Codex turn that may write | One button per option (up to 6), **Don't answer** |
-| **Change setting** | When a model tries to change a value with the settings tool (Safe, and some keys under Auto) | **Allow** **Keep allowing this tool for this task** **Decline** |
-| **Merge branch** | When a model tries to merge a branch into the folder with `work_branch` (Safe, and Auto in a project that wants a person's review) | **Allow** **Keep allowing this tool for this task** **Decline** |
+| **Change setting** | When a model tries to change a value with the settings tool (Safe, and some keys under Auto, see §8 for remote control) | **Allow** **Keep allowing this tool for this task** **Decline** |
+| **Merge branch** | When a model tries to merge a branch into the folder with `work_branch` (Safe, and Auto for required human review or changes to protected files) | **Allow** **Keep allowing this tool for this task** **Decline** |
 | **Run in terminal** | When the model of a Safe or Auto turn tries to run a command (`run`) in a terminal of the side pane with `terminal`, type into one (`write`) or end one (`kill`). The card shows the command and the folder (or the text to type, the terminal to end) | **Allow** **Keep allowing this tool for this task** **Decline** |
 | **Open browser** | When the model of a Safe turn tries to open, with `browser`, a site (origin) it has not opened in that turn yet, or the model of an Auto turn tries to open an address on this PC or the home network. The card shows the site and the address | **Allow** **Keep allowing this tool for this task** **Decline** |
 | **Change context record** | When the model of a Safe turn tries to pin or supersede a context index entry | **Allow** **Keep allowing this tool for this task** **Decline** |
@@ -202,7 +205,7 @@ The card is always visible whatever conversation is selected. Even if a turn of 
 What the buttons mean:
 
 - **Allow** / **Allow once** / **OK**: allows this one request only.
-- **Keep allowing this tool for this task**: requests with the same tool name are not asked again until this turn ends. The next turn asks again.
+- **Keep allowing this tool for this task**: requests with the same tool name are not asked again until this turn ends. The next turn asks again. See §§2 and 8 for exceptions covering edit paths, individual settings and local approvals.
 - **… this turn** (Codex): Codex's "for the session" allowance. This window starts a new Codex process every turn, so in practice it lasts this turn.
 - **Allow for this conversation**: the same approval (for computer use the same app; otherwise a request with the same server, tool, question and arguments) is not asked again in this conversation. It stays in server memory through **Apply live**. A server restart clears it.
 - **Always allow**: saved in the window settings under this PC's name, so it survives a server restart. It can be withdrawn in the **Codex approvals** panel ([section 6](#6-the-codex-approval-method-and-the-always-allow-list)). Nothing is written to Codex's own settings files.
@@ -218,7 +221,7 @@ What the buttons mean:
 
 ### 5.4 Answering from another device
 
-- The server sends cards to every open window over the event stream. A window opened after signing in on another device, such as a phone, shows the same card and can answer it. The first answer wins. A newly opened window fetches the waiting cards from the start.
+- The server sends cards to every open window over the event stream. A window opened after signing in on another device, such as a phone, shows the same card and can answer it. The first answer wins. A newly opened window fetches the waiting cards from the start. Only a window on the server PC can decide a local-only request.
 - **Always allow**, however, can only be pressed in a window opened on this PC. Other devices do not see that button, and the server too refuses with "**Always allow** can only be pressed in a window opened on this PC". Use **Allow for this conversation** instead.
 - Approval requests of turns running on another PC worker ([multi-device cluster](cluster.md)) come to this server's cards as well.
 
@@ -258,7 +261,7 @@ Turns a person did not send from the composer get their permission by these rule
 | How it started | Permission |
 |---|---|
 | A model's delegation (`delegate`) | The value the model chose (Read-only, Safe or Auto; Read-only by default), but never higher than the delegating turn's permission. Read-only if the delegating turn is Plan only. The model cannot request `bypass` directly. When Antigravity (Gemini) runs in **Bypass**, its Codex assignments with `safe` or `auto` inherit **Bypass**. A new assignment with no permission or with `readonly` stays read-only. |
-| A model sending to another conversation (`send_to_conversation`, when a new turn starts) | The same permission as the sending turn |
+| A model sending to another conversation (`send_to_conversation`, when a new turn starts) | The sender’s permission, with `bypass` reduced to `auto` when the recipient is Claude |
 | A person sending with **Forward** | The forward panel's **Permission** (the composer's value by default) |
 | Automatic review | **Review permission** of the review settings: Read-only (default) or Safe |
 | The **Have … review** button, fork | The composer's permission |
@@ -267,9 +270,9 @@ Turns a person did not send from the composer get their permission by these rule
 | Debate | **Talk only** and **Read allowed** are Read-only. **Work allowed** takes the composer's permission when it is Auto or Bypass, otherwise Safe |
 | Work branch run (`work_branch`'s `run`) | See [Internal tools the models use](agent-tools.md) |
 
-Turns started by delegation, forwarding, a team, a debate, an automatic review, a schedule or a branch have no settings, terminal or browser tool, and cannot stop another conversation or carry a user's instruction. The step limit and the number per turn set in ⚙ Settings → **Forwarding and delegation between models** apply to both delegation and forwarding ([Features 4.9](features.md#49-delegation-the-models-decide-on)).
+Turns started by delegation, forwarding, a team, a debate, an automatic review, a schedule, a branch or Studio automation (`kind: 'studio'`) have no settings, terminal or browser tool, and cannot stop another conversation or carry a user's instruction. The step limit and the number per turn set in ⚙ Settings → **Forwarding and delegation between models** apply to both delegation and forwarding ([Features 4.9](features.md#49-delegation-the-models-decide-on)).
 
-In [lead mode](lead-mode.md), `command_workers` checks the running lead’s key and the assignment ID. Workers default to read-only. The lead can request Safe or Auto up to its own permission. Workers of a Plan turn are read-only. Workers can only use this tool to ask their lead a question. They share the lead’s folder. The same Bypass rule applies to Codex workers under Antigravity. In that case Codex runs commands without a sandbox and can change files outside the working folder.
+In [lead mode](lead-mode.md), `command_workers` checks the running lead’s key and the assignment ID. Workers default to read-only. The lead can request Safe or Auto up to its own permission. Workers of a Plan turn are read-only. Workers can only use this tool to ask their lead a question. They share the lead’s folder. When an Antigravity lead runs in Bypass, both Codex and Antigravity workers inherit Bypass for Safe and Auto assignments. Read-only assignments stay read-only. In that case Codex runs commands without a sandbox and can change files outside the working folder.
 
 ---
 
@@ -277,19 +280,19 @@ In [lead mode](lead-mode.md), `command_workers` checks the running lead’s key 
 
 Other documents cover the detailed rules. This section only sums up where they touch the permissions.
 
-- **The turn's key**: the MCP helpers that run the window tools get a random key the server makes for each turn (`AGENT_CHAT_KEY`) and send it with every call. The server treats only calls with the right key as that turn's, and refuses those without it, or with a wrong one, with 403. Knowing a job id is not enough to act as another turn.
+- **The turn's key**: the MCP helpers that run the window tools get a random key the server makes for each turn (`AGENT_CHAT_KEY`) and send it with every call. The server treats only calls with the right key from a running turn (`me.status === 'running'`) that has not been stopped as that turn's, and refuses those without it, or with a wrong one, with 403. Knowing a job id is not enough to act as another turn.
 - **Window tools (looking at conversations, sending, notes, stopping, delegating)**: Read-only and Plan only turns cannot send to another conversation (`send_to_conversation`) or stop it (`stop_conversation`). Notes (`leave_note`) and looking things up work. In a Safe turn Claude asks with a card before sending, leaving a note, stopping and delegating, and Antigravity also asks about the window tools other than lookups. Codex does not ask about the window tools. Auto and Bypass turns do not ask. A conversation the user hid cannot be found except by a turn of that conversation itself, and job status (`delegate_status`) shows only jobs of the turn's own conversation or jobs it handed out. Stopping another conversation and carrying a user's instruction (`as_user_instruction`) work only in turns the user sent. [Internal tools the models use](agent-tools.md).
-- **Settings tool (`settings`)**: Read-only and Plan only turns can only look. Safe turns ask with a **Change setting** card for every change. Auto turns change at once, but the keys that affect later turns' prompts or permissions (the permission on first open, the Codex approval method, fixed instructions, roles, the automatic review prompt, delegation limits, commit credit, remote control of the side pane) ask even under Auto. Bypass turns ask about no key. The result is left on the turn card as **⚙ Settings change: …**. [What you can hand to agents](agent-settings.md).
-- **Work branch tool (`work_branch`)**: Read-only and Plan only turns see status and diffs only. Safe turns ask with a **Merge branch** card before merging; Auto turns merge right away once the checks pass. If the project setup asks for a person's review, Auto asks too. Bypass turns merge without asking, a review requirement included. [Internal tools the models use](agent-tools.md).
-- **Terminal tool (`terminal`)**: Read-only and Plan only turns can only read output (`read`) and list (`list`). Safe and Auto turns ask with a **Run in terminal** card for every run, typing and ending; Bypass turns run at once. Such a command passes through no program's sandbox or review and runs on this PC with the user's rights, which is why Auto asks too. `ask_user`, which asks the user for input, and waiting (`wait`) are not asked about ([Side pane](side-pane.md#terminal-tabs)).
-- **Browser tool (`browser`)**: Read-only and Plan only turns can only read (`read`) and take screenshots (`screenshot`). Safe turns ask with an **Open browser** card for each site they open for the first time in that turn. Auto turns open internet addresses at once and ask only for this PC (localhost on another port) or the home network (private IPs, the Tailscale range, names such as `.local`). Bypass turns open at once. This chat server's own address is never opened under any permission. A model can pick and read only its own conversation's tabs (and the shared tabs opened with no conversation picked). It cannot click or type; things a person must do, such as signing in, are handed over with `wait_user` ([Side pane](side-pane.md#browser-tabs)).
-- The settings, terminal and browser tools are attached only to turns the user sent. Delegated, forwarded, team, debate, automatic review, scheduled and branch turns do not have them.
+- **Settings tool (`settings`)**: Read-only and Plan only turns can only look. Safe turns ask with a **Change setting** card for every change. Auto turns change at once, but the keys that affect later turns' prompts or permissions (the permission on first open, the Codex approval method, fixed instructions, roles, the automatic review prompt, delegation limits, commit credit, remote control of the side pane) ask even under Auto. Disabling `snapshots`, enabling automatic review with write access or setting `conversation.review.perm` to `safe` also requires approval. For `ask: true`, a remembered grant applies only to that setting in this turn. If a remotely started turn enables `sidePane.remoteTerminal` or `sidePane.remoteBrowser`, someone on the server PC must approve even under Bypass or with a previous grant. Bypass skips other setting approvals. The result is left on the turn card as **⚙ Settings change: …**. [What you can hand to agents](agent-settings.md).
+- **Work branch tool (`work_branch`)**: Read-only and Plan only turns see status and diffs only. Omitting `permission` on `run` defaults to `safe` even under a `bypass` parent. The server checks the per-turn limit (`perTurn`) and target model quota. Safe requires **Merge branch** approval for changes. Auto requires it when human review is mandatory or protected files change (`hits.length > 0`). A remembered merge grant for this turn avoids a repeat prompt. Bypass turns merge without asking, a review requirement included. [Internal tools the models use](agent-tools.md).
+- **Terminal tool (`terminal`)**: Read-only and Plan only turns can only read output (`read`) and list (`list`). Safe and Auto turns ask with a **Run in terminal** card for every run, typing and ending; Bypass turns run at once. Such a command passes through no program's sandbox or review and runs on this PC with the user's rights, which is why Auto asks too. `ask_user`, which asks the user for input, and waiting (`wait`) are not asked about ([Side pane](side-pane.md#terminal-tabs)). Read-only and Plan only turns can still read output from an open shell in the same conversation. This is intentional and unchanged.
+- **Browser tool (`browser`)**: Read-only and Plan only turns can only read (`read`) and take screenshots (`screenshot`). Safe turns ask with an **Open browser** card for each site they open for the first time in that turn. Auto turns open internet addresses at once and ask only for this PC (localhost on another port), the home network (private IPs, the Tailscale range, names such as `.local`) or a destination DNS cannot verify as public. Bypass turns open at once. This chat server's own address is never opened under any permission. A model can pick and read only its own conversation's tabs (and the shared tabs opened with no conversation picked). It cannot click or type; things a person must do, such as signing in, are handed over with `wait_user` ([Side pane](side-pane.md#browser-tabs)).
+- The settings, terminal and browser tools are attached only to turns the user sent. Delegated, forwarded, team, debate, automatic review, scheduled and branch turns do not have them. Studio automation also lacks these three tools, `stop_conversation` and `as_user_instruction`. `studio-runtime.js` applies a draft’s `settings.mode` only when it lowers permissions.
 
 ---
 
 ## 9. Warning: turns on the same PC can call the server without a password
 
-The server accepts requests from the same PC (addresses `127.0.0.1`, `::1`) without signing in. That is why a window opened on this PC opens without a password. A POST request only needs the `X-Agent-Chat: 1` header. A model's turn is also a program running on the same PC, so a turn that can run commands can call this server's screen API directly. The window tool routes (`/api/agent/*`, `/api/approval/ask`) want the turn's key, but the screen routes trust this PC's requests.
+The server accepts requests from the same PC (addresses `127.0.0.1`, `::1`) without signing in. That is why a window opened on this PC opens without a password. State-changing screen POST requests require the `X-Agent-Chat: 1` header. A model's turn is also a program running on the same PC, so a turn that can run commands can call this server's screen API directly. The window tool routes (`/api/agent/*`, `/api/approval/ask`) want the turn's key, but the screen routes trust this PC's requests. **Requiring separate authentication for loopback admin APIs and enforcing OS-level isolation for model processes remain future hardening options.**
 
 As a result, **a turn that runs commands without asking** (a Bypass turn, and in an Auto turn the commands each program's review let through) can do the following, bypassing the settings tool's approval rules:
 

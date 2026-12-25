@@ -7,6 +7,7 @@ const { execFileSync } = require('node:child_process');
 const { findBin } = require('../ops/studio-bins');
 const T = require('../core/studio-tree');
 const O = require('../core/studio-objects');
+const { checkedPath } = require('../core/studio-branch');
 
 const JJ_USER = ['--config', 'user.name=Work Versions', '--config', 'user.email=studio@localhost'];
 
@@ -18,7 +19,7 @@ function jjBin() {
 
 function repoDir(s, p) {
   // Keep path short for Windows MAX_PATH (jj creates 128-char hex index segment filenames inside .jj/repo/index/segments/)
-  return path.join(s.v.state, 'jj', T.digest(Buffer.from(p)).slice(0, 12));
+  return checkedPath(s.v.state, 'jj', T.digest(Buffer.from(p)).slice(0, 12));
 }
 
 function runJj(cwd, args, timeout = 25000) {
@@ -29,17 +30,37 @@ function runJj(cwd, args, timeout = 25000) {
   });
 }
 
+function checkRevision(value) {
+  if (typeof value !== 'string' || !value.trim() || /^\s*-|[\0\r\n]/.test(value)) throw Error('잘못된 jj 리비전 또는 북마크입니다.');
+}
+
+function workspacePath(s, p, name) {
+  if (typeof name !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(String(name || ''))) throw Error('잘못된 jj workspace 이름입니다.');
+  const key = T.digest(Buffer.from(p)).slice(0, 12);
+  const base = path.join(s.v.state, 'jj-workspaces', key);
+  const wsRoot = checkedPath(s.v.state, 'jj-workspaces', key, name);
+  if (path.dirname(path.resolve(wsRoot)) !== path.resolve(base)) throw Error('잘못된 jj workspace 경로입니다.');
+  return wsRoot;
+}
+
 function writeTreeFiles(db, files, targetDir) {
+  const target = rel => checkedPath(targetDir, ...rel.split('/'));
+  checkedPath(targetDir);
+  for (const name of Object.keys(files)) {
+    if (/^\.jj(?:\/|$)/i.test(name)) throw Error('잘못된 jj 작업 경로입니다.');
+    target(T.rel(name));
+  }
   // Remove tracked files not in `files` (never touch .jj or .git)
   const expected = new Set(Object.keys(files).map(f => f.toLowerCase()));
   function clean(dir, relPrefix = '') {
     if (!fs.existsSync(dir)) return;
     for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (!relPrefix && (ent.name === '.jj' || ent.name === '.git')) continue;
-      const full = path.join(dir, ent.name);
+      if (!relPrefix && /^\.(jj|git)$/i.test(ent.name)) continue;
       const rel = relPrefix ? relPrefix + '/' + ent.name : ent.name;
+      const full = target(rel);
       if (ent.isDirectory()) {
         clean(full, rel);
+        target(rel);
         try { if (!fs.readdirSync(full).length) fs.rmdirSync(full); } catch { /* ignore */ }
       } else if (!expected.has(rel.toLowerCase())) {
         fs.rmSync(full, { force: true });
@@ -48,7 +69,7 @@ function writeTreeFiles(db, files, targetDir) {
   }
   clean(targetDir);
   for (const [rel, hash] of Object.entries(files)) {
-    const dest = path.join(targetDir, ...T.rel(rel).split('/'));
+    const dest = target(rel);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     const data = O.read(db, hash);
     if (fs.existsSync(dest)) {
@@ -56,9 +77,9 @@ function writeTreeFiles(db, files, targetDir) {
         const cur = fs.readFileSync(dest);
         if (cur.equals(data)) continue;
       } catch { /* rewrite */ }
-      fs.rmSync(dest, { force: true });
+      fs.rmSync(target(rel), { force: true });
     }
-    fs.writeFileSync(dest, data);
+    fs.writeFileSync(target(rel), data, { flag: 'wx' });
   }
 }
 
@@ -119,6 +140,8 @@ class JjBridge {
   }
 
   syncRevision(p, revId, bookmark = null, message = '', fromRev = null) {
+    if (bookmark != null) checkRevision(bookmark);
+    if (fromRev != null) checkRevision(fromRev);
     const dir = this.ensure(p);
     this.assertNoDivergent(p);
     const rev = this.s.rev(p, revId);
@@ -184,28 +207,30 @@ class JjBridge {
 
   // Create a native isolated jj workspace (zero-copy git object sharing, no index.lock!)
   createWorkspace(p, name, revExpr = 'main') {
-    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(name)) throw Error('잘못된 jj workspace 이름입니다.');
+    checkRevision(revExpr);
+    const wsRoot = workspacePath(this.s, p, name);
     const dir = this.ensure(p);
-    const wsRoot = path.join(this.s.v.state, 'jj-workspaces', T.digest(Buffer.from(p)).slice(0, 12), name);
     fs.mkdirSync(path.dirname(wsRoot), { recursive: true });
     if (fs.existsSync(wsRoot)) {
-      try { runJj(dir, ['workspace', 'forget', name]); } catch { /* ignore */ }
-      fs.rmSync(wsRoot, { recursive: true, force: true });
+      try { runJj(dir, ['workspace', 'forget', '--', name]); } catch { /* ignore */ }
+      fs.rmSync(workspacePath(this.s, p, name), { recursive: true, force: true });
     }
     runJj(dir, ['workspace', 'add', '--name', name, '-r', revExpr, wsRoot]);
     return { workspace: name, folder: wsRoot, repo: dir };
   }
 
   forgetWorkspace(p, name) {
+    const wsRoot = workspacePath(this.s, p, name);
     const dir = this.ensure(p);
-    const wsRoot = path.join(this.s.v.state, 'jj-workspaces', T.digest(Buffer.from(p)).slice(0, 12), name);
-    try { runJj(dir, ['workspace', 'forget', name]); } catch { /* ignore */ }
-    if (fs.existsSync(wsRoot)) fs.rmSync(wsRoot, { recursive: true, force: true });
+    try { runJj(dir, ['workspace', 'forget', '--', name]); } catch { /* ignore */ }
+    if (fs.existsSync(wsRoot)) fs.rmSync(workspacePath(this.s, p, name), { recursive: true, force: true });
     return { ok: true };
   }
 
   // Demonstrate & record first-class jj conflict commit between two bookmarks without aborting
   mergeBookmarks(p, leftBookmark, rightBookmark, message = 'jj merge') {
+    checkRevision(leftBookmark);
+    checkRevision(rightBookmark);
     const dir = this.ensure(p);
     this.assertNoDivergent(p);
     runJj(dir, ['new', leftBookmark, rightBookmark, '-m', message]);

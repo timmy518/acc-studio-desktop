@@ -10,7 +10,14 @@ const { chromium } = require('playwright-core');
 const { createBrowserPane } = require('../../src/server/browser-pane');
 
 async function run() {
-  const ext = path.resolve(__dirname, '../../chrome-extension');
+  // Chrome's native site-permission prompt isn't available headlessly.
+  // Pregrant only our loopback and simulated laptop origins in the test copy.
+  const fs = require('node:fs');
+  const ext = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'acc-ext-'));
+  fs.cpSync(path.resolve(__dirname, '../../chrome-extension'), ext, { recursive: true });
+  const manifest = require(path.join(ext, 'manifest.json'));
+  manifest.host_permissions = ['http://127.0.0.1/*', 'https://acc.example.com/*'];
+  fs.writeFileSync(path.join(ext, 'manifest.json'), JSON.stringify(manifest));
   const context = await chromium.launchPersistentContext('', {
     channel: 'chromium', headless: true, chromiumSandbox: true,
     args: ['--disable-extensions-except=' + ext, '--load-extension=' + ext, '--enable-unsafe-extension-debugging']
@@ -25,11 +32,21 @@ async function run() {
     '<form><input placeholder="Login"><input type="password"></form><input autocomplete="one-time-code" placeholder="OTP">' +
     '<button disabled>Inactive</button><input type="file"><a href="http://example.com/">HTTP</a>';
   let remote = false;
+  const login = { key: {}, valid: () => true };
+  const remoteUrl = 'https://acc.example.com';
+  let authorized = false, securePosts = 0;
+  const remoteLogin = { key: {}, valid: () => authorized };
   const pane = createBrowserPane({
-    stateDir: process.cwd(), bin: { name: 'Chrome' }, conversation: root => root === 'demo' && 'Demo conversation',
-    allowRemote: () => remote, isLocal: req => !req.headers['x-fake-remote']
+    stateDir: process.cwd(), bin: { name: 'Chrome' }, conversation: root => root === 'second' ? 'Second conversation' : root === 'demo' && 'Demo conversation',
+    chromeLogin: req => req.headers.origin === remoteUrl ? remoteLogin : login, allowRemote: () => remote, isLocal: req => !req.headers['x-fake-remote']
   });
-  const server = http.createServer((req, res) => pane.handle(req, res, new URL(req.url, 'http://localhost')));
+  const server = http.createServer((req, res) => {
+    if (req.url === '/') {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      return res.end('<!doctype html><html data-acc-chrome="v1" data-acc-conversation="demo" data-acc-title="Demo"><body>ACC</body></html>');
+    }
+    pane.handle(req, res, new URL(req.url, 'http://localhost'));
+  });
   const agent = { agent: 'codex' };
   let running = true;
   const tool = (op, args = {}, opts = {}, who = agent) => pane.tool(who, { op, ...args },
@@ -47,26 +64,40 @@ async function run() {
     assert.equal((await call('pair', {}, { 'Sec-Fetch-Site': 'cross-site' })).ok, false);
     assert.equal((await call('pair', { conv: '*' })).ok, false);
     assert.equal((await call('pair', { conv: 'unknown' })).ok, false);
-    await context.route('**/*', route => {
+    const accUrl = 'http://127.0.0.1:' + server.address().port;
+    await context.route('**/*', async route => {
       const url = route.request().url();
+      if (url.startsWith(remoteUrl + '/')) {
+        const request = route.request();
+        const headers = await request.allHeaders();
+        if (new URL(url).pathname === '/') return route.fulfill({ contentType: 'text/html',
+          body: '<!doctype html><html data-acc-chrome="v1" data-acc-conversation="demo" data-acc-title="Laptop"><body>Remote ACC</body></html>' });
+        if (!url.startsWith(remoteUrl + '/api/browser/') || !authorized || headers.cookie !== 'agentchat=fixture') {
+          return route.fulfill({ status: 401, json: { error: 'Sign in' } });
+        }
+        if (request.method() === 'POST') {
+          assert.equal(headers.origin, remoteUrl);
+          assert.equal(headers['x-agent-chat'], '1');
+          securePosts++;
+        }
+        // Proxy only the test ACC hostname to our disposable server.
+        const r = await fetch(accUrl + new URL(url).pathname, {
+          method: request.method(), body: request.postData() || undefined,
+          headers: { 'X-Fake-Remote': '1', 'X-Agent-Chat': headers['x-agent-chat'] || '',
+            Origin: headers.origin || '', 'Sec-Fetch-Site': 'same-origin' }
+        });
+        return route.fulfill({ status: r.status, json: await r.json() });
+      }
       if (url === sample || url === 'https://other.example.com/mock') return route.fulfill({ contentType: 'text/html', body: html });
-      if (url.startsWith('chrome-extension://')) return route.continue();
+      if (url.startsWith('chrome-extension://') || url.startsWith(accUrl + '/')) return route.continue();
       return route.abort();
     });
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
-    const id = new URL(worker.url()).host;
-    const target = context.pages()[0];
+    const {toolbar,until}=require('./toolbar');
+    const target=context.pages()[0];
     await target.goto(sample);
-    async function icon() {
-      await target.bringToFront();
-      const session = await context.browser().newBrowserCDPSession();
-      const { targetInfos } = await session.send('Target.getTargets', { filter: [{ type: 'tab' }] });
-      const { targetId } = targetInfos.find(t => t.url === target.url());
-      const [panel] = await Promise.all([context.waitForEvent('page'), session.send('Extensions.triggerAction', { id, targetId })]);
-      await session.detach();
-      await panel.waitForLoadState();
-      return panel;
-    }
+    const icon=(page=target)=>toolbar(context,worker,page);
+    const badge=()=>worker.evaluate(()=>chrome.action.getBadgeText({}));
     async function openPanel() {
       const p = await icon();
       await p.locator('#lang').selectOption('en');
@@ -76,7 +107,7 @@ async function run() {
     async function pair(p, invitation) {
       await p.locator('#code').fill(invitation.code);
       await p.locator('#connect').click();
-      await p.getByText('Connected', { exact: true }).waitFor();
+      await p.waitTitle('Connected');
       assert.equal(await p.locator('#code').inputValue(), '');
     }
     async function disconnected() {
@@ -86,7 +117,7 @@ async function run() {
         await delay(25);
       }
     }
-    const panel = await openPanel();
+    let panel = await openPanel();
     assert.doesNotMatch(await panel.locator('body').innerText(), /[\uac00-\ud7af]/);
     assert(!panel.url().includes('private'));
     remote = true;
@@ -99,11 +130,20 @@ async function run() {
       assert(await panel.locator('#connect').isDisabled());
     }
     await pair(panel, invite);
-    const duplicate = await icon();
-    await duplicate.locator('#lang').selectOption('en');
-    await duplicate.getByText('This tab already has a window').waitFor();
-    assert(await duplicate.locator('#code').isHidden());
-    await duplicate.close();
+    // Upgrade from a panel version that used extension-page localStorage.
+    const oldSite = "acc.tab.allow.https://example.com";
+    await panel.evaluate(k=>localStorage.setItem(k, "1"),oldSite);
+    await panel.close();
+    assert.equal(await badge(),'ON');
+    panel=await icon();
+    await panel.locator('#lang').selectOption('en');
+    await panel.waitTitle('Connected');
+    await panel.locator('#forgetSite').waitFor();
+    assert.equal(await panel.evaluate(k=>localStorage.getItem(k),oldSite),null);
+    assert.equal(await panel.evaluate(async k=>(await chrome.storage.local.get(k))[k],oldSite),'1');
+    await panel.click('#forgetSite');
+    await until(()=>panel.evaluate(async k=>!(await chrome.storage.local.get(k))[k],oldSite),'revoke migrated site permission');
+    assert(await panel.locator('#code').isHidden());
     assert.equal((await call('status')).origin, 'https://example.com');
     assert.equal((await call('close', { id: 'stale' })).state, 'connected');
     assert((await tool('chrome_read', {}, { root: 'elsewhere' })).error);
@@ -151,7 +191,7 @@ async function run() {
     await panel.locator('#review').waitFor({ state: 'hidden' });
     running = true;
     await target.evaluate(() => history.pushState({}, '', '/other'));
-    await panel.getByText('연결 종료', { exact: true }).waitFor();
+    await panel.waitTitle('연결 종료');
     await disconnected();
     await panel.close();
 
@@ -206,55 +246,175 @@ async function run() {
     pane.settingChanged();
     await disconnected();
     assert((await revoke).error);
-    await p.getByText('Disconnected', { exact: true }).waitFor();
+    await p.waitTitle('Disconnected');
     await p.close();
-    // In central mode the extension still speaks only to this PC's loopback
-    // port. The full authenticated HTTP relay is covered in central-nas-test.
-    const pc = { workerId: 'worker', hostname: 'Worker', protocol: 1 };
-    const nas = createBrowserPane({
-      stateDir: process.cwd(), bin: null, conversation: root => root === 'demo' && 'Demo conversation',
-      cluster: { central: { standby: false }, token: 'demo', onlineWorkers: () => [pc] },
-      isLocal: () => false, allowRemote: () => remote
-    });
-    const bridge = await require('../../src/cluster/worker-chrome').startChromeBridge({
-      workerId: pc.workerId, api: async (route, body) => {
-        assert.equal(route, '/api/cluster/chrome');
-        return nas.chromeWorker(body);
-      }
-    });
-    const listener = http.createServer((req, res) => nas.handle(req, res, new URL(req.url, 'http://localhost')));
-    try {
-      remote = true;
-      nas.registerChrome(pc, bridge.registration);
-      listener.listen(0, '127.0.0.1');
-      await once(listener, 'listening');
-      const url = 'http://127.0.0.1:' + listener.address().port + '/api/browser/chrome-pair';
-      const code = await (await fetch(url, { method: 'POST', headers: { 'X-Agent-Chat': '1' },
-        body: JSON.stringify({ conv: 'demo', worker: pc.workerId }) })).json();
-      await target.goto(sample);
-      const win = await openPanel();
-      await pair(win, code);
-      const callWorker = (op, mode, args) => nas.tool(agent, { op, ...args }, { root: 'demo', running: () => true, mode });
-      const data = await callWorker('chrome_read', 'plan');
-      assert(data.ok);
-      const ref = data.controls.find(c => c.action === 'click').ref;
-      assert((await callWorker('chrome_click', 'readonly', { ref })).error);
-      assert((await callWorker('chrome_click', 'auto', { ref })).ok);
-      assert.equal(await target.locator('#go').innerText(), 'Done');
-      const answer = callWorker('chrome_read', 'safe');
-      await win.locator('#review').waitFor();
-      remote = false;
-      nas.settingChanged();
-      assert((await answer).error);
-      await win.getByText('Disconnected', { exact: true }).waitFor();
-      await win.close();
-    } finally {
-      nas.close();
-      bridge.close();
-      listener.close();
+    // Two simultaneous links share one badge. Opening ON in a different
+    // tab only displays status. Attaching that tab needs an explicit choice.
+    await target.goto(sample);
+    p=await openPanel();
+    await pair(p,await call('pair'));
+    await p.close();
+    const sibling=await context.newPage();
+    await sibling.goto(other);
+    const otherPanel=await icon(sibling);
+    assert.equal(await otherPanel.innerText('#site'),'https://example.com');
+    assert.equal((await call('status',{conv:'second'})).state,'idle');
+    await otherPanel.locator('#sessions').selectOption('current');
+    await otherPanel.locator('#lang').selectOption('en');
+    await otherPanel.waitForSelector('#code');
+    await pair(otherPanel,await call('pair',{conv:'second'}));
+    await otherPanel.close();
+    await delay(32500);
+    assert.equal((await call('status')).state,'connected');
+    assert.equal((await call('status',{conv:'second'})).state,'connected');
+    const firstRead=tool('chrome_read'),secondRead=tool('chrome_read',{},{root:'second'});
+    await until(async()=>await badge()==='2','both pending reviews');
+    const approvals=await icon(sibling);
+    await approvals.waitForSelector('#review');
+    assert.equal(await approvals.innerText('#site'),'https://example.com');
+    const stale=await approvals.evaluate(()=>({id:model.id,reviewId:model.data.reviewId}));
+    await approvals.click('#reject');
+    assert((await firstRead).error);
+    await until(async()=>await badge()==='1','one pending review left');
+    const remaining=await approvals.evaluate(()=>model.list.find(x=>x.review && x.id!==model.id)?.id);
+    assert(remaining);
+    await approvals.locator('#sessions').selectOption(remaining);
+    await approvals.waitForSelector('#review');
+    assert.equal(await approvals.innerText('#site'),'https://other.example.com');
+    await approvals.evaluate(old=>port.postMessage({type:'allow',...old}),stale);
+    await delay(150);
+    assert.equal(await badge(),'1');
+    await approvals.click('#allow');
+    assert.equal((await secondRead).origin,'https://other.example.com');
+    await approvals.click('#stop');
+    await approvals.close();
+    await sibling.close();
+    const cleanup=await icon();
+    await cleanup.click('#stop');
+    await cleanup.close();
+    await disconnected();
+    console.log('PASS quiet background links, explicit tab selection, concurrent reviews, badge count and stale decision');
+    // The only persistent host permission is picked from the current ACC
+    // page. Test in an empty profile, without a password or a real account.
+    const acc = await context.newPage();
+    await acc.goto(accUrl + '/');
+    const settings = await icon(acc);
+    await settings.locator('#lang').selectOption('en');
+    // Simulate a site grant left behind after the host was revoked in Chrome.
+    await settings.evaluate(s => chrome.storage.local.set({['acc.tab.allow.'+s+'/*']:'1'}),accUrl);
+    await settings.locator('#enable').click();
+    await settings.waitTitle('Auto-connect is on');
+    assert.equal(await settings.evaluate(() => localStorage.length), 0);
+    await acc.locator('html[data-acc-ready="v1"]').waitFor({ state: 'attached' });
+    await settings.close();
+    await target.goto(sample);
+    async function autoPanel() {
+      const page = await icon();
+      await page.locator('#lang').selectOption('en');
+      await page.waitTitle('Connected');
+      assert(await page.locator('#code').isHidden());
+      assert.equal((await call('status')).account, true);
+      return page;
     }
-    // Pending clicks must never outlive the document or its review window.
+    p = await autoPanel();
+    assert.deepEqual(await p.evaluate(async () => Object.values(await chrome.storage.local.get(null))), [accUrl]);
+    const accountRead = await tool('chrome_read', {}, { mode: 'auto' });
+    assert.equal(accountRead.origin, 'https://example.com');
+    assert.match(accountRead.text, /Mock order/);
+    const ask = tool('chrome_click', { ref: accountRead.controls[1].ref });
+    await p.locator('#review').waitFor();
+    await acc.evaluate(() => { document.documentElement.dataset.accConversation = 'elsewhere'; });
+    await disconnected();
+    assert((await ask).error);
+    assert.equal(await target.locator('#go').innerText(), 'Apply');
+    await p.close();
+    await acc.reload();
+    await acc.locator('html[data-acc-ready="v1"]').waitFor({ state: 'attached' });
+    const another = await context.newPage();
+    await another.goto(accUrl + '/#second');
+    await another.evaluate(() => { document.documentElement.dataset.accConversation = 'second'; });
+    p = await icon();
+    await p.locator('#choices button').waitFor();
+    assert.equal(await p.locator('#choices button').count(), 2);
+    assert.equal((await call('status')).state, 'idle');
+    await p.evaluate(()=>[...document.querySelectorAll('#choices button')].find(b=>/demo$/.test(b.textContent)).click());
+    await p.locator('#lang').selectOption('en');
+    await p.waitTitle('Connected');
+    assert((await decide(p, '#allowSite')).ok);
+    await another.close();
+    await acc.close();
+    await disconnected();
+    await p.close();
+    p = await icon();
+    await p.locator('#retry').waitFor();
+    await p.close();
+    assert.equal((await call('status')).state, 'idle');
+    const again = await context.newPage();
+    await again.goto(accUrl + '/');
+    p=await icon();
+    await p.locator('#lang').selectOption('en');
+    await p.waitTitle('Connected');
+    assert((await tool('chrome_read', {}, { mode: 'safe' })).ok);
+    await p.close();
+    const reset = await icon(again);
+    await reset.locator('#forget').click();
+    await disconnected();
+    await until(()=>reset.evaluate(async()=>Object.keys(await chrome.storage.local.get(null)).length===0),'revoke grants');
+    assert.equal(await reset.evaluate(() => localStorage.length), 0);
+    assert.deepEqual(await reset.evaluate(() => chrome.storage.local.get(null)), {});
+    await again.locator('html[data-acc-ready]').waitFor({ state: 'detached' });
+    await reset.close();
+    await again.close();
+    console.log('PASS signed-in ACC pairing, choice, no code, scoped permissions, conversation change, missing tab and forget');
+    // A laptop visits a simulated HTTPS ACC origin with an HttpOnly
+    // session. Both the remote opt-in and the current sign-in are required.
+    const laptop = await context.newPage();
+    await laptop.goto(remoteUrl + '/');
+    async function settingsForLaptop() {
+      const card = await icon(laptop);
+      await card.locator('#lang').selectOption('en');
+      return card;
+    }
+    const denied = await settingsForLaptop();
+    await denied.waitTitle('Check your ACC login');
+    assert(await denied.locator('#enable').isHidden());
+    await denied.close();
+    await context.addCookies([{ url: remoteUrl + '/', name: 'agentchat', value: 'fixture', httpOnly: true, secure: true }]);
+    authorized = true;
+    const viewOnly = await settingsForLaptop();
+    await viewOnly.waitTitle('Check your ACC login');
+    await viewOnly.close();
+    remote = true;
+    const enable = await settingsForLaptop();
+    await enable.locator('#enable').click();
+    await enable.waitTitle('Auto-connect is on');
+    await enable.close();
+    p = await autoPanel();
+    assert.deepEqual(await p.evaluate(async () => Object.values(await chrome.storage.local.get(null))), [remoteUrl]);
+    assert.equal(await p.locator('#accountSource').textContent(), 'ACC · ' + remoteUrl);
+    assert.equal(await laptop.evaluate(() => document.cookie), '');
+    assert((await tool('chrome_read', {}, { mode: 'readonly' })).ok);
+    const pendingRead = tool('chrome_read', {}, { mode: 'safe' });
+    await p.locator('#review').waitFor();
+    authorized = false;
+    await p.locator('#allow').click();
+    await p.waitTitle('Disconnected');
+    assert((await pendingRead).error);
+    await disconnected();
+    assert(securePosts >= 4);
+    await p.close();
+    await laptop.close();
+    const forget = await icon();
+    await forget.locator('#retry').waitFor();
+    await forget.locator('#forget').click();
+    await until(()=>forget.evaluate(async()=>!(await chrome.storage.local.get('acc.profile.origin.v1'))['acc.profile.origin.v1']),'forget remote address');
+    await forget.close();
+    console.log('PASS migration from older extension storage, revocation and forget with no open ACC tab');
+    remote = false;
+    console.log('PASS HTTPS device: login, opt-in, HttpOnly session, approval, rejection after session revocation');
+    // Pending clicks survive a hidden view, never a disconnected link or a new document.
     for (const end of ['reload', 'close panel', 'disconnect', 'close tab']) {
+      console.log('Checking pending request on '+end);
       await target.goto(sample);
       const p = await openPanel();
       await pair(p, await call('pair'));
@@ -263,24 +423,43 @@ async function run() {
       const click = tool('chrome_click', { ref: (await reading).controls.find(c => c.action === 'click').ref });
       await p.locator('#review').waitFor();
       if (end === 'reload') await target.reload();
-      if (end === 'close panel') await p.close();
+      if (end === 'close panel') {
+        await p.close();
+        assert.equal(await badge(),'1');
+        const unrelated=await context.newPage();
+        await unrelated.goto('https://other.example.com/mock');
+        const reopened=await icon(unrelated);
+        await reopened.waitForSelector('#review');
+        assert.equal(await reopened.innerText('#site'),'https://example.com');
+        assert.equal(await target.innerText('#go'),'Apply');
+        await reopened.click('#reject');
+        await until(async()=>await badge()==='ON','review badge cleared');
+        assert.equal((await call('status')).state,'connected');
+        await reopened.click('#stop');
+        await reopened.close();
+        await unrelated.close();
+      }
       if (end === 'disconnect') await p.locator('#stop').click();
       if (end === 'close tab') await target.close();
       await disconnected();
       assert((await click).error);
       if (!target.isClosed()) assert.equal(await target.locator('#go').innerText(), 'Apply');
-      if (!p.isClosed()) {
-        await p.getByText('Disconnected', { exact: true }).waitFor();
+      if (end==='reload') {
+        await p.close();
+      } else if (!p.isClosed() && end!=='close tab') {
+        await p.waitTitle('Disconnected');
         assert(await p.locator('#allow').isHidden());
         await p.close();
       }
     }
+    await until(async()=>await badge()==='','clear disconnected badge');
     assert.deepEqual(errors, []);
-    console.log('PASS Chrome MV3, NAS worker, remote pairing, turn/site/global grants, revocation, auto/bypass, read-only, read, fill, click, denial, stale control, cancellation, navigation, reload and close');
+    console.log('PASS Chrome MV3, remote pairing, turn/site/global grants, revocation, auto/bypass, read-only, read, fill, click, denial, stale control, cancellation, navigation, reload and close');
   } finally {
     pane.close();
     server.close();
     await context.close();
+    fs.rmSync(ext, { recursive: true, force: true });
   }
 }
 run().catch(e => { console.error(e); process.exitCode = 1; });

@@ -68,17 +68,6 @@ function startListeners({
     if (TRUST_PROXY) console.log(`외부 프록시 모드(--proxy): ${reqTrust.defaultTrusted ? '이 PC와 사설망 주소' : 'AGENTCHAT_TRUSTED_PROXIES의 주소와 이 PC'}에서 온 요청은 접속 주소를 ${reqTrust.ipHeader === 'x-forwarded-for' ? 'X-Forwarded-For의 마지막 값' : reqTrust.ipHeader}에서 읽고, https로 전달되면 Secure 쿠키를 씁니다.`);
     if (reqTrust.badTrusted.length) console.warn(`AGENTCHAT_TRUSTED_PROXIES에서 주소로 읽지 못해 뺀 값: ${reqTrust.badTrusted.join(', ')}`);
     console.log(`로그인 제한: 한 주소에서 15분 안에 10회 틀리면 그 주소를 15분 잠급니다${LOGIN_GLOBAL_LIMIT ? `. 모든 주소를 합쳐 ${LOGIN_GLOBAL_LIMIT}회면 15분 동안 다른 기기의 로그인을 모두 막습니다` : ''}. 전달 헤더가 붙었거나 주소창 이름이 localhost가 아닌 요청은 이 PC에서 왔어도 비밀번호를 요구합니다.`);
-    // Optional direct HTTPS on the private LAN. A missing certificate must
-    // never disable the independent tailnet route or downgrade it to HTTP.
-    if (process.env.ACC_NAS_CENTRAL === '1' && process.env.ACC_LAN_TLS_DIR) {
-      const dir = process.env.ACC_LAN_TLS_DIR;
-      const read = name => require('node:fs').readFileSync(require('node:path').join(dir, name));
-      try {
-        const tls = require('node:https').createServer({ key: read('privkey.pem'), cert: read('fullchain.pem'), minVersion: 'TLSv1.2' }, handleRequest);
-        tls.on('error', e => console.error('LAN HTTPS unavailable:', e.code));
-        tls.listen(Number(process.env.ACC_LAN_TLS_PORT || 47865), HOSTNAME);
-      } catch (e) { console.warn('LAN HTTPS unavailable:', e.code || 'invalid certificate'); }
-    }
     if (TUNNEL_PORT) {
       const tunnel = http.createServer(handleRequest);
       tunnel.on('error', e => console.error(`터널 포트 ${TUNNEL_PORT} 을 열지 못했습니다(${e.code || e.message}). 터널이 이 포트로 보내는 요청은 닿지 않습니다.`));

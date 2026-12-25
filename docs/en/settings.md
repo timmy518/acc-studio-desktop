@@ -52,7 +52,7 @@ Press the **⚙** button at the right end of the top bar and the **⚙ Settings*
 
 ### AI accounts
 
-Open **⚙ Settings → AI accounts** to see the current CLI sign-ins and select an account. All three providers start with **Existing CLI login**. Leave this selected to continue using the login you already have.
+Open **Tools ▾ → AI accounts** or **⚙ Settings → AI accounts** to see the current CLI sign-ins and select an account. All three providers start with **Existing CLI login**. Leave this selected to continue using the login you already have.
 
 <p align="center">
   <img src="../images/en/dark/chat-panel-accounts.png" alt="Default account, this chat’s account, sign-in status and remaining limits" width="464">
@@ -65,14 +65,14 @@ Open **⚙ Settings → AI accounts** to see the current CLI sign-ins and select
 
 #### Switch Google accounts in Antigravity
 
-1. Under **Antigravity** on the execution PC, check the signed-in email. Choose **Save current account** and enter a name such as “Work”. A connected NAS can see this name, so leave out email addresses and passwords.
+1. Under **Antigravity** on the execution PC, check the signed-in email. Choose **Save current account** and enter a name such as “Work”. Keep email addresses and passwords out of the name.
 2. Choose **Sign in with another account**, confirm, then select the account on Google’s sign-in page. Once the new email appears, choose **Save current account** to add a second name. You can also switch without saving a name.
 3. To return to a saved account, choose **Saved accounts → Switch to this account** and sign in to that account with Google again. If the login differs from the one you chose, ACC blocks requests. Switch again or choose **Use current account** only after checking the displayed email.
-4. Renaming or removing a saved entry keeps the login, conversations and usage intact. Choose an account again for NAS chats that used a removed name.
+4. Renaming or removing a saved entry keeps the login, conversations and usage intact.
 
 [Google authentication](https://antigravity.google/docs/install/?tab=cli) shares one Antigravity login across the app and CLI for the same OS user. **Switching affects all Antigravity chats on this PC.** Wait for active and queued jobs to finish. Switching signs you out first. If you cancel and remain signed out, choose **Sign in**.
 
-ACC keeps account names and local identifiers on the PC. It never copies Google passwords or tokens. If you change accounts in a terminal, choose **Refresh**. Saving a name requires the CLI to report an email. To use two accounts at once, connect PCs signed in to different accounts to a [central NAS](nas-central.md) and choose a PC and account name for each chat.
+ACC keeps account names and local identifiers on the PC. It never copies Google passwords or tokens. If you change accounts in a terminal, choose **Refresh**. Saving a name requires the CLI to report an email.
 
 #### Shared settings
 
@@ -82,7 +82,7 @@ ACC keeps account names and local identifiers on the PC. It never copies Google 
 
 **Storage and access** · Added Claude subscriptions and Codex accounts use separate profiles under `%LOCALAPPDATA%\.acc-studio\cli-accounts` on the execution PC, or `.acc-studio/cli-accounts` under the user’s home on other systems. Each CLI manages its own login and settings in that profile. ACC only links transcripts from separate profiles to the ACC server that started those sessions. Turning off CLI session imports in Desktop also disables imports from those profiles. Keep this folder private and outside projects because it holds credentials. Profiles do not provide a security boundary between programs running as the same OS user.
 
-Signed-in ACC users on other devices can select a registered account by name for a chat. Signing in, signing out and viewing email addresses require a local window. On a [central NAS](nas-central.md), choose an account registered on a connected PC. Account management is unavailable through the model settings tool.
+When connected through a domain or Tailscale, you can select an existing Claude or Codex account for this chat. Open ACC at the local address on the PC running the CLIs to add accounts or switch Antigravity. A domain connection counts as remote even on the same PC. Signing in, signing out and viewing email addresses require a local window. Account management is unavailable through the model settings tool.
 
 ### 1-0. Language
 
@@ -143,7 +143,6 @@ When you leave the model or effort on **Default** in the composer, the values se
 - Why the title default differs by launch method: the server code's default is on, but `npm run start:pc`, `npm run lab` and the NAS launch write off when they first create the state file. If a state file already exists, its value is used.
 - **Concurrent runs** counts each model separately. With the default of 3, a Codex turn can start even when three Claude turns are running. Raising the limit starts eligible requests automatically. Lowering it lets active turns finish.
 - **Unlimited** removes only ACC Studio’s per-model concurrency limit. The same model still serves requests in order within a conversation or session. Claude requests still wait for Claude CLI updates. Provider usage limits still apply.
-- On a [NAS coordinator](nas-central.md), different agents in one chat can share a PC folder concurrently. The worker’s `--max-jobs` sets the total capacity of that PC. With two slots occupied by GPT and Antigravity, a third job waits for a free slot.
 - [Lead mode](lead-mode.md) workers have separate sessions and can run concurrently in one conversation. A lead uses one slot. A limit of three allows a lead and two workers on the same provider.
 - A job in a separate copy created by `work_branch` can run alongside the original conversation. It counts toward any numeric limit you set.
 - The window, the `settings` tool and `POST /api/setting` all change the same setting. In the API, send `{"parallel":"unlimited"}` to select **Unlimited** or `{"parallel":3}` to restore the default.
@@ -195,10 +194,10 @@ Whether other devices (a phone, for example) may control the [side pane](side-pa
 | Name (on screen) | What it does | Default | Values | Takes effect | Saved in | Agent |
 |---|---|---|---|---|---|---|
 | Allow terminal input from other devices | On: any signed-in device can open side pane terminals, type, resize and end them. Off: other devices only watch | Off | On, off | Right away | Server | `sidePane.remoteTerminal` (approval) |
-| Allow driving the browser from other devices | Signed-in devices can control the side pane browser and [manage Chrome pairing](side-pane.md#connect-a-chrome-tab). Turning this off ends remote codes and connections and restores view-only access | Off | On, off | Right away | Server | `sidePane.remoteBrowser` (approval) |
+| Allow driving the browser from other devices | Signed-in devices can control the side pane browser and [connect their own Chrome tabs](side-pane.md#connect-a-chrome-tab). Turning this off ends remote codes and connections and restores view-only access | Off | On, off | Right away | Server | `sidePane.remoteBrowser` (approval) |
 
 - Both can be changed only in a window opened on this PC. On another device the checkbox is dimmed, and the server refuses a change sent from another device as well.
-- Select **Allow** to enable each switch. Signed-in devices can run commands with terminal input enabled. Browser control lets them use existing sign-ins and manage Chrome pairing. Select the tab yourself in the extension on the server PC. A [NAS worker](nas-central.md) also needs `--chrome-tabs`.
+- Select **Allow** to enable each switch. Terminal input lets signed-in devices run commands. Browser control permits use of existing sign-ins and Chrome tab management. For auto-connect, allow your ACC address once per Chrome profile and explicitly choose each shared tab.
 - Typing into a terminal is running commands on this PC, and the side pane browser uses the sign-ins kept in its own profile. That is why both are off by default ([security.md](security.md)).
 - On the server they are saved as `settings.sidePane.remoteTerminal` and `settings.sidePane.remoteBrowser` in `webchat-sessions.json` (absent when off).
 

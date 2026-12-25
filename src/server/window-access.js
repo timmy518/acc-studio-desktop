@@ -10,6 +10,18 @@ const { T } = i18n;
 
 function safeEq(a, b) { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); }
 
+function writePrivate(file, text) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = file + '.' + crypto.randomUUID() + '.tmp';
+  try {
+    fs.writeFileSync(temp, text, { flag: 'wx', mode: 0o600 });
+    fs.renameSync(temp, file);
+  } catch (err) {
+    if (err.code !== 'EEXIST') try { fs.unlinkSync(temp); } catch { /* no temporary file */ }
+    throw err;
+  }
+}
+
 // Keep credentials, sessions and rate limits private to this instance. The server applies the
 // origin check before dispatching guests and the request header check before account changes.
 function createWindowAccess({ APP_ROOT, STATE_DIR, LAN, TRUST_PROXY, TUNNEL_PORT, reqTrust, themeVars, json, readBody }) {
@@ -27,14 +39,16 @@ function createWindowAccess({ APP_ROOT, STATE_DIR, LAN, TRUST_PROXY, TUNNEL_PORT
   function writeTokenReadme() {
     try { fs.writeFileSync(TOKEN_PLACE.readme, tokenFiles.README_TEXT); } catch (e) { /* ignore */ }
   }
+  // Pin an explicit environment password until this instance rotates it.
+  let useStartupToken = !!process.env.LIVE_VIEW_TOKEN?.trim();
   function loadToken() {
     if (HASH_AUTH) return '';
-    if (process.env.LIVE_VIEW_TOKEN) return process.env.LIVE_VIEW_TOKEN.trim();
+    if (useStartupToken) return process.env.LIVE_VIEW_TOKEN.trim();
     try { const t = fs.readFileSync(TOKEN_FILE, 'utf8').split(/\r?\n/)[0].trim(); if (t) { if (!fs.existsSync(TOKEN_PLACE.readme)) writeTokenReadme(); return t; } } catch (e) { /* none yet */ }
     let t = '';
     try { t = fs.readFileSync(OLD_TOKEN_FILE, 'utf8').split(/\r?\n/)[0].trim(); } catch (e) { /* no old file */ } // keep the password devices already know
     if (!t) t = crypto.randomBytes(9).toString('base64url');
-    try { fs.mkdirSync(path.dirname(TOKEN_FILE), { recursive: true }); fs.writeFileSync(TOKEN_FILE, t + '\r\n'); writeTokenReadme(); if (fs.existsSync(OLD_TOKEN_FILE)) fs.unlinkSync(OLD_TOKEN_FILE); } catch (e) { /* memory only */ }
+    try { writePrivate(TOKEN_FILE, t + '\r\n'); writeTokenReadme(); if (fs.existsSync(OLD_TOKEN_FILE)) fs.unlinkSync(OLD_TOKEN_FILE); } catch (e) { /* memory only */ }
     return t;
   }
   let TOKEN = loadToken();
@@ -45,15 +59,26 @@ function createWindowAccess({ APP_ROOT, STATE_DIR, LAN, TRUST_PROXY, TUNNEL_PORT
     const m = loginAuth.authMtime(STATE_DIR);
     if (m && m !== authHashMtime) {
       authHashMtime = m;
-      logins = {};
-      saveLogins();
+      revokeAll();
       loginLimit.reset();
       console.log('접속 비밀번호 해시가 갱신되어 다시 읽었습니다(모든 기기 로그아웃 · 잠금 해제)');
     }
   }
   function currentToken() { // the file may be edited by hand: pick that up without a restart (and sign every device out)
     if (HASH_AUTH) return '';
-    try { const st = fs.statSync(TOKEN_FILE); if (st.mtimeMs !== tokenMtime) { tokenMtime = st.mtimeMs; const t = fs.readFileSync(TOKEN_FILE, 'utf8').split(/\r?\n/)[0].trim(); if (t && t !== TOKEN) { TOKEN = t; logins = {}; saveLogins(); console.log('접속 비밀번호 파일이 바뀌어 다시 읽었습니다(모든 기기 로그아웃)'); } } } catch (e) { /* keep the current one */ }
+    if (useStartupToken) return TOKEN;
+    try {
+      const st = fs.statSync(TOKEN_FILE);
+      if (st.mtimeMs !== tokenMtime) {
+        const t = fs.readFileSync(TOKEN_FILE, 'utf8').split(/\r?\n/)[0].trim();
+        tokenMtime = st.mtimeMs;
+        if (t && t !== TOKEN) {
+          TOKEN = t;
+          revokeAll();
+          console.log('접속 비밀번호 파일이 바뀌어 다시 읽었습니다(모든 기기 로그아웃)');
+        }
+      }
+    } catch { /* keep the current one */ }
     return TOKEN;
   }
   function verifyLoginPassword(candidate) {
@@ -64,13 +89,39 @@ function createWindowAccess({ APP_ROOT, STATE_DIR, LAN, TRUST_PROXY, TUNNEL_PORT
     return safeEq(String(candidate || '').trim(), currentToken());
   }
 
-  function cookies(req) { const m = {}; for (const part of String(req.headers.cookie || '').split(';')) { const i = part.indexOf('='); if (i > 0) m[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim()); } return m; }
+  function cookies(req) {
+    const m = Object.create(null);
+    for (const part of String(req.headers.cookie || '').split(';')) {
+      const i = part.indexOf('=');
+      if (i <= 0) continue;
+      try { m[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim()); }
+      catch { continue; }
+    }
+    return m;
+  }
   // Logins issue a random session id (the password itself never travels in the cookie); ids live 30 days and can be revoked by rotating the password.
   const AUTH_FILE = path.join(STATE_DIR, 'webchat-logins.json');
   let logins = {}; try { logins = JSON.parse(fs.readFileSync(AUTH_FILE, 'utf8')) || {}; } catch (e) { /* none */ }
-  function saveLogins() { try { fs.mkdirSync(STATE_DIR, { recursive: true }); fs.writeFileSync(AUTH_FILE, JSON.stringify(logins, null, 1)); } catch (e) { /* memory only */ } }
+  function saveLogins() {
+    try { writePrivate(AUTH_FILE, JSON.stringify(logins, null, 1)); } catch { /* memory only */ }
+  }
+  const revokeListeners = new Set();
+  function onAuthRevoke(fn) {
+    revokeListeners.add(fn);
+    return () => revokeListeners.delete(fn);
+  }
+  function notifyRevoked() {
+    for (const fn of revokeListeners) {
+      try { fn(); } catch { /* a broken listener must not interrupt revocation */ }
+    }
+  }
+  function revokeAll(keep) {
+    logins = keep && Object.hasOwn(logins, keep) ? { [keep]: logins[keep] } : {};
+    saveLogins();
+    notifyRevoked();
+  }
   const LOGIN_TTL = 30 * 86400000;
-  function loginOk(sid) { const s = sid && logins[sid]; if (!s) return false; if (Date.now() - new Date(s.created).getTime() > LOGIN_TTL) { delete logins[sid]; saveLogins(); return false; } const now = Date.now(); if (!s.lastMs || now - s.lastMs > 600000) { s.lastMs = now; s.last = new Date(now).toISOString(); saveLogins(); } return true; }
+  function loginOk(sid) { const s = sid && Object.hasOwn(logins, sid) && logins[sid]; if (!s) return false; const created = Date.parse(s.created); if (!Number.isFinite(created) || Date.now() - created > LOGIN_TTL) { delete logins[sid]; saveLogins(); return false; } const now = Date.now(); if (!s.lastMs || now - s.lastMs > 600000) { s.lastMs = now; s.last = new Date(now).toISOString(); saveLogins(); } return true; }
   // Only a session id from /api/login opens the door. (A cookie holding the password itself was accepted too until 1.3.0; it was
   // checked on every request without counting failures, so it let anyone guess the password with no limit.)
   const authed = req => { if (HASH_AUTH) syncAuthHash(); if (isLoopback(req)) return true; const c = cookies(req).agentchat || ''; return !!c && loginOk(c); };
@@ -80,7 +131,18 @@ function createWindowAccess({ APP_ROOT, STATE_DIR, LAN, TRUST_PROXY, TUNNEL_PORT
   const loginLimit = require('./login-limit').createLoginLimiter({ globalMax: LOGIN_GLOBAL_LIMIT });
   const tooMany = (res, gate) => { res.writeHead(429, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ ok: false, error: 'too many attempts', scope: gate.scope })); };
   const failNote = f => (f.until ? ' → 15분 잠금' : '') + (f.all ? ` · 모든 주소를 합쳐 15분 안에 ${LOGIN_GLOBAL_LIMIT}회 틀려 15분 동안 다른 기기의 로그인을 모두 막습니다` : '');
-  function rotateToken() { if (HASH_AUTH) throw Error('단방향 해시 모드에서는 비밀번호 변경 또는 set-password를 사용하세요'); TOKEN = crypto.randomBytes(12).toString('base64url'); try { fs.mkdirSync(path.dirname(TOKEN_FILE), { recursive: true }); fs.writeFileSync(TOKEN_FILE, TOKEN + '\r\n'); tokenMtime = fs.statSync(TOKEN_FILE).mtimeMs; writeTokenReadme(); } catch (e) { /* memory only */ } logins = {}; saveLogins(); return TOKEN; }
+  function rotateToken() {
+    if (HASH_AUTH) throw Error('단방향 해시 모드에서는 비밀번호 변경 또는 set-password를 사용하세요');
+    // Only publish the replacement after its atomic rename succeeds.
+    const token = crypto.randomBytes(12).toString('base64url');
+    writePrivate(TOKEN_FILE, token + '\r\n');
+    useStartupToken = false;
+    TOKEN = token;
+    tokenMtime = 0;
+    writeTokenReadme();
+    revokeAll();
+    return TOKEN;
+  }
 
   const lpEsc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const lpH = (s, ...v) => i18n.fill(lpEsc(T(s)), v); // translated text for HTML; values go in as they are
@@ -106,6 +168,7 @@ document.getElementById('copyCode').onclick=()=>{const c=document.getElementById
 
   async function guest(req, res, url) {
     if (req.method === 'POST' && url.pathname === '/api/login') {
+      if (req.headers['x-agent-chat'] !== '1') return json(res, 403, { ok: false, error: T('요청 헤더가 필요합니다') });
       if (HASH_AUTH) syncAuthHash();
       const ip = clientIp(req);
       const gate = loginLimit.check(ip);
@@ -136,7 +199,7 @@ document.getElementById('copyCode').onclick=()=>{const c=document.getElementById
         }
         authHashMtime = loginAuth.authMtime(STATE_DIR);
         loginLimit.succeeded(ip);
-        logins = {};
+        revokeAll();
         const sid = crypto.randomBytes(24).toString('hex');
         logins[sid] = { created: new Date().toISOString(), ip, ua: String(req.headers['user-agent'] || '').slice(0, 120) }; saveLogins();
         console.log(`복구 코드로 비밀번호 재설정 완료: ${ip}${isHttps(req) ? ' (https)' : ''}`);
@@ -154,28 +217,54 @@ document.getElementById('copyCode').onclick=()=>{const c=document.getElementById
     res.writeHead(401, { 'Content-Type': 'application/json' }); return res.end('{"error":"login required"}');
   }
 
+  // Browser channels are scoped to this login object, never to a cookie value
+  // sent to the extension. A rotation/revocation replaces or removes the object.
+  const localChrome = {};
+  function chromeLogin(req) {
+    if (isLoopback(req)) return { key: localChrome, valid: () => true };
+    const sid = cookies(req).agentchat;
+    if (!sid || !Object.hasOwn(logins, sid) || !loginOk(sid)) return null;
+    const key = logins[sid];
+    return { key, valid: () => logins[sid] === key && Date.now() - Date.parse(key.created) <= LOGIN_TTL };
+  }
+
   function logout(req, res) {
-    const sid = cookies(req).agentchat; if (sid && logins[sid]) { delete logins[sid]; saveLogins(); }
+    const sid = cookies(req).agentchat;
+    if (sid && Object.hasOwn(logins, sid)) {
+      delete logins[sid];
+      saveLogins();
+      notifyRevoked();
+    }
     res.writeHead(200, { 'Set-Cookie': 'agentchat=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0', 'Content-Type': 'application/json' }); return res.end('{"ok":true}');
   }
 
   function rotate(req, res) {
+    if (req.headers['x-agent-chat'] !== '1') return json(res, 403, { error: T('요청 헤더가 필요합니다') });
     if (!isLoopback(req)) return json(res, 403, { error: T('이 PC의 창에서만 바꿀 수 있습니다') });
     const t = rotateToken(); console.log('접속 비밀번호를 새로 만들었습니다(기존 로그인 모두 해제)');
     return json(res, 200, { ok: true, token: t });
   }
 
+  function checkCurrent(req, res, password) {
+    const ip = clientIp(req);
+    const gate = loginLimit.check(ip);
+    if (!gate.ok) { tooMany(res, gate); return false; }
+    if (!loginAuth.verifyPassword(STATE_DIR, password)) {
+      loginLimit.failed(ip);
+      json(res, 403, { error: T('현재 비밀번호가 맞지 않습니다.') });
+      return false;
+    }
+    loginLimit.succeeded(ip);
+    return true;
+  }
+
   async function changePassword(req, res) {
     let b; try { b = JSON.parse(await readBody(req, 10000) || '{}'); } catch (e) { b = {}; }
-    if (!loginAuth.verifyPassword(STATE_DIR, b.currentPassword)) {
-      return json(res, 403, { error: T('현재 비밀번호가 맞지 않습니다.') });
-    }
+    if (!checkCurrent(req, res, b?.currentPassword)) return;
     try {
       const r = loginAuth.setPassword(STATE_DIR, b.newPassword, { scrubLegacyVault: true });
       authHashMtime = loginAuth.authMtime(STATE_DIR);
-      const curSid = cookies(req).agentchat;
-      const keep = curSid && logins[curSid] ? { [curSid]: logins[curSid] } : {};
-      logins = keep; saveLogins();
+      revokeAll(cookies(req).agentchat);
       console.log('웹 화면에서 접속 비밀번호가 변경되었습니다(다른 기기 모두 로그아웃)');
       return json(res, 200, { ok: true, updatedAt: r.updatedAt, logins: Object.keys(logins).length });
     } catch (e) {
@@ -185,9 +274,7 @@ document.getElementById('copyCode').onclick=()=>{const c=document.getElementById
 
   async function recoveryCode(req, res) {
     let b; try { b = JSON.parse(await readBody(req, 10000) || '{}'); } catch (e) { b = {}; }
-    if (!loginAuth.verifyPassword(STATE_DIR, b.currentPassword)) {
-      return json(res, 403, { error: T('현재 비밀번호가 맞지 않습니다.') });
-    }
+    if (!checkCurrent(req, res, b?.currentPassword)) return;
     try {
       const r = loginAuth.rotateRecoveryCode(STATE_DIR);
       authHashMtime = loginAuth.authMtime(STATE_DIR);
@@ -199,9 +286,7 @@ document.getElementById('copyCode').onclick=()=>{const c=document.getElementById
   }
 
   function logoutAll(req, res) {
-    const curSid = cookies(req).agentchat;
-    logins = curSid && logins[curSid] ? { [curSid]: logins[curSid] } : {};
-    saveLogins();
+    revokeAll(cookies(req).agentchat);
     return json(res, 200, { ok: true, logins: Object.keys(logins).length });
   }
 
@@ -213,7 +298,7 @@ document.getElementById('copyCode').onclick=()=>{const c=document.getElementById
     };
   }
 
-  return { TOKEN_DIR, TOKEN_FILE, HASH_AUTH, LOGIN_GLOBAL_LIMIT, authed, guest, logout, rotate, changePassword, recoveryCode, logoutAll, info };
+  return { TOKEN_DIR, TOKEN_FILE, HASH_AUTH, LOGIN_GLOBAL_LIMIT, authed, guest, chromeLogin, logout, rotate, changePassword, recoveryCode, logoutAll, onAuthRevoke, info };
 }
 
 module.exports = { createWindowAccess, safeEq };

@@ -7,14 +7,13 @@ const { T } = require('./i18n');
 const { agents, createProfiles, unavailable, inUse, save } = require('./cli-profiles');
 const { createCliAuth, verifyAgyLogin } = require('./cli-auth');
 
-const slot = r => r.worker ? r.worker + ':' + r.id : r.id;
-const identity = r => slot(r) + (r.generation ? '/' + r.generation : '');
+const identity = r => r.id + (r.generation ? '/' + r.generation : '');
 const aliasKey = (root, agent) => JSON.stringify([root, agent]);
-const same = (a, b) => a.agent === b.agent && slot(a) === slot(b);
+const same = (a, b) => a.agent === b.agent && a.id === b.id;
 const active = j => j.status === 'running' || j.status === 'queued';
-const brief = r => ({ id: r.id, agent: r.agent, generation: r.generation || '', ...(r.worker && { worker: r.worker }) });
+const brief = r => ({ id: r.id, agent: r.agent, generation: r.generation || '' });
 
-function createAccounts({ broadcast, STATE_DIR, LOG, jobs, sessions, jobRoot, membersOf, rootOf, saveSessions, refresh, cluster, central,
+function createAccounts({ broadcast, STATE_DIR, LOG, jobs, sessions, jobRoot, membersOf, rootOf, saveSessions, refresh,
   limits, noteLimits, limitView, holdWork, profiles = createProfiles(), auth, resetAgy, ...runtime }) {
   const localAuth = auth || createCliAuth({ profiles, ...runtime });
   const settingsFile = path.join(STATE_DIR, 'ai-accounts.json');
@@ -23,11 +22,6 @@ function createAccounts({ broadcast, STATE_DIR, LOG, jobs, sessions, jobRoot, me
   catch (e) { if (e.code !== 'ENOENT') settings = null; }
   const states = new Map();
   function rows() {
-    if (central) {
-      const remote = cluster.onlineWorkers().flatMap(w => (w.profiles || []).filter(r => w.agents.includes(r.agent))
-        .map(r => ({ ...r, worker: w.workerId, host: w.hostname, signedIn: true })));
-      return [...agents.map(agent => ({ agent, id: 'auto' })), ...remote];
-    }
     const data = profiles.read();
     return [...agents.map(agent => profiles.find(agent, 'auto', data)), ...data.profiles];
   }
@@ -37,14 +31,14 @@ function createAccounts({ broadcast, STATE_DIR, LOG, jobs, sessions, jobRoot, me
   }
   function choose(agent, root) {
     const id = selected(agent, root);
-    const match = rows().find(r => r.agent === agent && slot(r) === id);
+    const match = rows().find(r => r.agent === agent && r.id === id);
     if (!match) throw unavailable();
     return match;
   }
   function select(agent, root, id) {
-    if (!settings || !agents.includes(agent) || typeof id !== 'string') throw unavailable();
+    if (!settings || !['claude', 'codex'].includes(agent) || typeof id !== 'string') throw unavailable();
     if (id || !root) {
-      const row = rows().find(r => r.agent === agent && slot(r) === id);
+      const row = rows().find(r => r.agent === agent && r.id === id);
       if (!row || (row.id !== 'auto' && !row.signedIn)) throw unavailable();
     }
     const next = { ...settings }, key = aliasKey(root, agent);
@@ -86,7 +80,6 @@ function createAccounts({ broadcast, STATE_DIR, LOG, jobs, sessions, jobRoot, me
   function start(job) {
     pin(job);
     if (job.accountUnavailable) throw unavailable();
-    if (central) { if (job.agent === 'claude' && !job.id) throw unavailable(); return; }
     const { id, agent, generation } = job.account;
     const lease = profiles.use(agent, id, generation);
     Object.defineProperty(job, 'accountEnv', { value: { ...lease.env, ...(id !== 'auto' && { AGENTS_HANDOFF_SKIP: '1' }) } });
@@ -106,7 +99,7 @@ function createAccounts({ broadcast, STATE_DIR, LOG, jobs, sessions, jobRoot, me
   function finish(job, answer) {
     job.releaseAccount?.();
     remember(job);
-    if (central || !job.accountEnv || job.account.id === 'auto' || !job.sessionId || !answer) return;
+    if (!job.accountEnv || job.account.id === 'auto' || !job.sessionId || !answer) return;
     // Isolated homes do not inherit the default CLI's handoff hooks. Write
     // the user text (never the internal prompt) and the final response once.
     const base = { agent: job.agent, session_id: job.sessionId, cwd: job.cwd, host: os.hostname(),
@@ -124,7 +117,7 @@ function createAccounts({ broadcast, STATE_DIR, LOG, jobs, sessions, jobRoot, me
     // A session created before account management belongs to the original
     // CLI login. Do not open it under a replacement login in a terminal.
     const r = rows().find(item => item.agent === agent && identity(item) === key);
-    if (!r || central || (r.id !== 'auto' && (target === 'app' || !r.signedIn)) ||
+    if (!r || (r.id !== 'auto' && (target === 'app' || !r.signedIn)) ||
         (agent === 'antigravity' && (r.signedIn === false || profiles.agyAccounts().blocked))) throw unavailable();
     return r.id === 'auto' ? null : profiles.env(agent, r.id);
   }
@@ -135,7 +128,7 @@ function createAccounts({ broadcast, STATE_DIR, LOG, jobs, sessions, jobRoot, me
     return [...jobs.values()].filter(j => active(j) && same(j.account || { agent: j.agent, id: 'auto' }, r)).length;
   }
   function state(r) {
-    const k = r.agent + ':' + slot(r);
+    const k = r.agent + ':' + r.id;
     if (!states.has(k)) states.set(k, {});
     return states.get(k);
   }
@@ -171,7 +164,6 @@ function createAccounts({ broadcast, STATE_DIR, LOG, jobs, sessions, jobRoot, me
     try { await s.checking; } finally { s.checking = null; }
   }
   async function inspect(agent, id) {
-    if (central) throw unavailable();
     const list = rows().filter(r => !agent || (agent === r.agent && r.id === id));
     if (!list.length) throw unavailable();
     // Keep CLI startup costs bounded when many profiles have been saved.
@@ -198,7 +190,7 @@ function createAccounts({ broadcast, STATE_DIR, LOG, jobs, sessions, jobRoot, me
     } finally { unlock(); }
   }
   function change(agent, id, action, target, generation) {
-    if (central || !['login', 'logout', 'change', 'cancel'].includes(action)) throw unavailable();
+    if (!['login', 'logout', 'change', 'cancel'].includes(action)) throw unavailable();
     const r = profiles.find(agent, id), s = state(r);
     if (action === 'cancel') {
       if (s.pending !== 'login' || !s.cancel) throw unavailable();
@@ -256,27 +248,27 @@ function createAccounts({ broadcast, STATE_DIR, LOG, jobs, sessions, jobRoot, me
       override: root ? settings[aliasKey(root, agent)] || '' : '', selected: selected(agent, root) }));
     const accounts = rows().map(r => {
       const s = state(r), info = s.info?.generation === identity(r) && s.info;
-      const lim = limitView(limits[r.id === 'auto' ? r.agent : r.agent + ':' + slot(r)]);
+      const lim = limitView(limits[r.id === 'auto' ? r.agent : r.agent + ':' + r.id]);
       const used = usage[r.agent + ':' + identity(r)];
       let shared;
-      if (!central && local && r.agent === 'antigravity') {
+      if (local && r.agent === 'antigravity') {
         const { saved, current, target, blocked } = profiles.agyAccounts();
         shared = { generation: r.generation || '', active: current?.id || '', expected: target?.alias || '', blocked,
           saved: saved.map(({ alias, id, generation }) => ({ alias, id,
             usage: usage['antigravity:' + identity({ id: 'auto', generation })] || null })) };
       }
-      return { agent: r.agent, id: slot(r), alias: r.alias || '', host: r.host || '', running: working(r),
+      return { agent: r.agent, id: r.id, alias: r.alias || '', running: working(r),
         ...(shared && { shared }),
         signedIn: s.failed ? null : (info ? info.signedIn : r.signedIn ?? null),
         pending: s.pending || '', checking: !!s.checking, failed: !!s.failed,
         ...(local && { email: info?.email || '', error: s.error || '' }),
         plan: info?.plan || lim?.plan || '', windows: lim?.windows || {}, usage: used || null };
     });
-    return { local, central: !!central, root, choices, accounts };
+    return { local, root, choices, accounts };
   }
   async function handle(req, res, { readBody, json, isLoopback, findConversation, usage }) {
     if (req.method !== 'POST' || req.headers['x-agent-chat'] !== '1') return json(res, 403, { error: T('요청을 확인할 수 없습니다.') });
-    const local = !central && isLoopback(req);
+    const local = isLoopback(req);
     try {
       const b = JSON.parse(await readBody(req, 4096));
       const { op, agent, id } = b;
@@ -284,7 +276,7 @@ function createAccounts({ broadcast, STATE_DIR, LOG, jobs, sessions, jobRoot, me
       if (root && (root.length > 256 || !findConversation(root))) throw unavailable();
       if (op === 'select') {
         const target = b.scope === 'default' ? '' : root;
-        if (!target && !local && !central) throw unavailable();
+        if (!target && !local) throw unavailable();
         if (b.confirm !== true) throw unavailable();
         select(agent, target, id);
       } else if (op !== 'list') {
@@ -306,4 +298,4 @@ function createAccounts({ broadcast, STATE_DIR, LOG, jobs, sessions, jobRoot, me
   return { handle, pin, externalEnv, start, remember, finish, select, limitFor, drop, inspect, change, state, view, profiles };
 }
 
-module.exports = { createAccounts, identity, slot };
+module.exports = { createAccounts, identity };

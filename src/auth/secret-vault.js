@@ -32,27 +32,67 @@ function backupSettingsPath(stateDir) {
   return path.join(path.resolve(stateDir), 'backup-settings.json');
 }
 
-function restrictPermissions(filePath) {
+let windowsPrincipal;
+function restrictPermissions(filePath, directory = false) {
+  if (process.platform !== 'win32') return fs.chmodSync(filePath, directory ? 0o700 : 0o600);
+  const system = path.join(process.env.SystemRoot, 'System32');
+  const options = { windowsHide: true, timeout: 5000, stdio: 'ignore' };
+  if (!windowsPrincipal) {
+    // Use the process token, falling back to the well-known OWNER RIGHTS SID.
+    windowsPrincipal = '*S-1-3-4';
+    try {
+      const user = execFileSync(path.join(system, 'whoami.exe'), ['/user', '/fo', 'csv', '/nh'],
+        { ...options, stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' });
+      const sid = /,"(S-1-(?:\d+-)+\d+)"\s*$/i.exec(user);
+      if (sid) windowsPrincipal = '*' + sid[1];
+    } catch { /* use OWNER RIGHTS */ }
+  }
+  const grant = windowsPrincipal + (directory ? ':(OI)(CI)F' : ':M');
+  execFileSync(path.join(system, 'icacls.exe'), [filePath, '/inheritance:r', '/grant:r', grant], options);
+}
+
+function initMasterKey(stateDir) {
+  const mp = masterKeyPath(stateDir), parent = path.dirname(mp);
+  const created = fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
+  // Never change permissions on an arbitrary existing parent supplied via --master-key.
+  if (created || path.basename(parent).toLowerCase() === 'agentchat-secrets') {
+    if (!fs.lstatSync(parent).isDirectory()) throw Error('Invalid master key directory');
+    restrictPermissions(parent, true);
+  }
+  let fd;
+  try { fd = fs.openSync(mp, 'wx', 0o600); }
+  catch (e) {
+    if (e.code !== 'EEXIST' || !fs.lstatSync(mp).isFile()) throw e;
+    restrictPermissions(mp);
+    return false;
+  }
   try {
-    if (process.platform === 'win32') {
-      const user = process.env.USERNAME || '';
-      if (user) {
-        execFileSync('icacls', [filePath, '/inheritance:r', '/grant:r', `${user}:(R,W)`], {
-          windowsHide: true, timeout: 5000, stdio: 'ignore'
-        });
-      }
-    } else {
-      fs.chmodSync(filePath, 0o600);
-    }
-  } catch { /* best-effort OS ACL tightening */ }
+    // Set the ACL before the first key byte is written, including in custom directories.
+    restrictPermissions(mp);
+    fs.writeFileSync(fd, crypto.randomBytes(KEY_BYTES).toString('base64') + '\n');
+  } catch (e) {
+    fs.closeSync(fd);
+    fs.unlinkSync(mp);
+    throw e;
+  }
+  fs.closeSync(fd);
+  return true;
 }
 
 function writeAtomic(filePath, data, restrict = false) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tmp = filePath + '.tmp-' + crypto.randomUUID().slice(0, 8);
-  fs.writeFileSync(tmp, data, { mode: 0o600 });
-  fs.renameSync(tmp, filePath);
-  if (restrict) restrictPermissions(filePath);
+  const fd = fs.openSync(tmp, 'wx', 0o600);
+  try {
+    try {
+      if (restrict) restrictPermissions(tmp);
+      fs.writeFileSync(fd, data);
+    } finally { fs.closeSync(fd); }
+    fs.renameSync(tmp, filePath);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch { /* preserve the write error */ }
+    throw e;
+  }
 }
 
 function keyFingerprint(keyBuf) {
@@ -63,9 +103,7 @@ function loadMasterKey(stateDir, createIfMissing = false) {
   const mp = masterKeyPath(stateDir);
   if (!fs.existsSync(mp)) {
     if (!createIfMissing) return null;
-    const raw = crypto.randomBytes(KEY_BYTES);
-    writeAtomic(mp, raw.toString('base64') + '\n', true);
-    return raw;
+    initMasterKey(stateDir);
   }
   const rawText = fs.readFileSync(mp, 'utf8').trim();
   let key = Buffer.from(rawText, 'base64');
@@ -316,6 +354,7 @@ function fileJournalKey(stateDir, create) {
 module.exports = {
   fileJournalKey,
   masterKeyPath,
+  initMasterKey,
   vaultPath,
   backupSettingsPath,
   setSecret,
