@@ -77,10 +77,11 @@ function editPathAllowed(job, input, blockedDirs, versions) {
     }
     const hooks = path.join(realCwd, '.git', 'hooks');
     if (within(hooks, local) || within(hooks, real) || within(canonicalPath(hooks), real)) return false;
+    const realState = versions?.state ? canonicalPath(path.resolve(versions.state)) : '';
     return !blockedDirs.some(dir => {
       if (!dir) return false;
       const blocked = canonicalPath(path.resolve(dir));
-      if (copy && within(blocked, versions.state)) return false;
+      if (copy && realState && within(blocked, realState)) return false;
       return within(blocked, local) || within(blocked, real);
     });
   } catch { return false; }

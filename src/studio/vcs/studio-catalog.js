@@ -606,6 +606,15 @@ class CatalogManager {
           throw Error('푸시 차단: Git 커밋 히스토리에서 비밀값 의심 항목이 발견되었습니다 — ' + detail);
         }
       }
+      if (!verifiedPrivate && !/^(?:https?|ssh|git):\/\/|^git@/i.test(targetRemote)) {
+        let localTarget = targetRemote;
+        if (/^file:\/\//i.test(targetRemote)) {
+          try { localTarget = require('node:url').fileURLToPath(targetRemote); } catch { localTarget = ''; }
+        }
+        if (localTarget && !/^(?:\\\\|\/\/)(?!\?[\\/])/.test(localTarget) && fs.existsSync(localTarget)) {
+          verifiedPrivate = true;
+        }
+      }
       if (!verifiedPrivate) {
         publicScan = this.scanPublicPush(dir, head, branch, publicDeny, targetRemote);
         if (!publicScan.ok) {

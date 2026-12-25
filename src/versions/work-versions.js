@@ -29,6 +29,12 @@ const realish = p => {
   return abs;
 };
 const normAbs = p => normDir(realish(p));
+const nativeReal = p => {
+  const abs = path.resolve(p);
+  try { return fs.realpathSync.native(abs); } catch {}
+  try { return path.join(fs.realpathSync.native(path.dirname(abs)), path.basename(abs)); } catch {}
+  return abs;
+};
 const WATCH_KEEP_MS = 2 * 3600 * 1000; // ended turns stay comparable for two hours
 const { recordScope } = require('./record-scope');
 const MTIME_SLACK_MS = 2000; // a file modified this long after another turn ended cannot be that turn's write
@@ -58,10 +64,12 @@ function snapshotFilter(store, root) {
   // By default the server creates branch copies under handoff/state/projects.
   // Only a recorded copy can use that parent. Keep exclusions inside the copy.
   const copy = store.isVerifiedCopy(root);
-  const excluded = [store.state, ...(store.autoExcludes || [])].filter(Boolean).map(p => path.resolve(p))
-    .filter(dir => !copy || !inside(dir, store.state));
-  const privateRoot = root.split(path.sep).some(p => secretDir.test(p) && !(copy && /^handoff$/i.test(p)));
-  return (full, parts) => privateRoot || parts.some(privateName) || excluded.some(dir => inside(dir, full));
+  const realState = nativeReal(store.state);
+  const excluded = [store.state, ...(store.autoExcludes || [])].filter(Boolean).map(nativeReal)
+    .filter(dir => !copy || !inside(dir, realState));
+  const realRoot = nativeReal(root);
+  const privateRoot = realRoot.split(path.sep).some(p => secretDir.test(p) && !(copy && /^handoff$/i.test(p)));
+  return (full, parts) => privateRoot || parts.some(privateName) || excluded.some(dir => inside(dir, nativeReal(full)));
 }
 
 // Check from the root down, before resolving a file through any of its parents.
@@ -167,10 +175,14 @@ class WorkVersions {
   }
   tx(fn) { this.db.exec('BEGIN IMMEDIATE'); try {const result=fn(); this.db.exec('COMMIT'); return result;} catch(e){this.db.exec('ROLLBACK'); throw e;} }
   isVerifiedCopy(dir) {
-    if (!dir || normDir(path.dirname(dir)) !== normDir(this.area) || !inside(this.state, this.area)) return false;
-    if (!fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() || normDir(fs.realpathSync(dir)) !== normDir(dir)) return false;
-    return !!this.db.prepare(`SELECT 1 FROM studio_checkouts c JOIN studio_tasks t ON t.id=c.task AND t.folder=c.folder WHERE c.folder=?
-      UNION ALL SELECT 1 FROM forks f JOIN spaces s ON s.folder=f.folder WHERE f.folder=?`).get(dir, dir);
+    if (!dir || !fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return false;
+    const realDir = nativeReal(dir), realArea = nativeReal(this.area), realState = nativeReal(this.state);
+    if (normDir(path.dirname(realDir)) !== normDir(realArea) || !inside(realState, realArea)) return false;
+    const base = path.basename(realDir);
+    if (normDir(path.basename(dir)) !== normDir(base)) return false;
+    const stored = path.join(this.area, base);
+    return !!this.db.prepare(`SELECT 1 FROM studio_checkouts c JOIN studio_tasks t ON t.id=c.task AND t.folder=c.folder WHERE c.folder=? OR c.folder=?
+      UNION ALL SELECT 1 FROM forks f JOIN spaces s ON s.folder=f.folder WHERE f.folder=? OR f.folder=?`).get(realDir, stored, realDir, stored);
   }
   put(buffer) { return objects.put(this.db,buffer); }
   // ---- turn watch registry: which running turn watched which folder and claimed which file ----
