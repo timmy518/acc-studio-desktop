@@ -258,6 +258,10 @@ module.exports = {
     title: 'Delegation request and result',
     desc: 'Codex receives two requests. “AI assignment · Claude #1 → Codex” marks the review assigned by Claude. “User → Codex” marks the user’s follow-up question.'
   },
+  'chat-relay': {
+    title: 'Relayed user request and lead guidance',
+    desc: 'Antigravity relays the original request to Claude, the lead. Claude sends guidance to Codex, worker #1. Each message, including the reply, identifies its sender.'
+  },
   'chat-review': {
     title: 'Automatic review turn',
     desc: 'The "Auto review → Claude" request card and Claude\'s review answer. This conversation has the chosen conversation\'s bar set to have Claude review, so a review turn follows every Codex answer. The request text is the default review prompt for the models, which stays Korean in the English window.'

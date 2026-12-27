@@ -164,16 +164,9 @@ body.has-drawer #drawer{display:block}
 .meta{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:12px;color:var(--muted);margin-bottom:4px;align-items:center;min-height:24px}
 .meta>.menuwrap{margin-left:auto}
 .meta>span:not(.menuwrap){min-width:0;overflow-wrap:anywhere}
-body.has-sel #list .meta .ctx{display:none}
+body.has-sel #list .meta .ctx,body.has-sel #live [data-inbox-job] .meta .ctx{display:none}
 body.has-sel #list .menu button[data-pick]{display:none}
 .who{font-weight:700;font-size:12px}.who.claude{color:var(--claude)}.who.codex{color:var(--codex)}.who.antigravity{color:var(--agy)}.who.multi{color:var(--bright)}
-/* Keep the receiving model's colour. Differentiate AI senders even on two cards for the same model. */
-.card.user:is([data-origin="delegate"],[data-origin="peer"]){border-left:2px dashed var(--muted)}
-.card:is([data-origin="delegate"],[data-origin="peer"])>:is(.meta,.activity-text)>.who{
-  padding:1px 5px;line-height:1.45;border:1px solid currentColor;overflow-wrap:anywhere;
-  border-color:color-mix(in srgb,currentColor 53%,transparent);background:color-mix(in srgb,currentColor 8%,transparent);
-  -webkit-box-decoration-break:clone;box-decoration-break:clone
-}
 button.more{width:28px;height:24px;border:0;background:transparent;color:var(--muted);font-size:17px;line-height:1;display:inline-flex;align-items:center;justify-content:center;padding:0 0 6px}
 button.more:hover,.menuwrap.open>button.more{background:var(--hover);color:var(--bright)}
 .body{font-size:14px;line-height:1.6;word-break:break-word;overflow-wrap:anywhere}

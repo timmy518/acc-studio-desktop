@@ -97,7 +97,8 @@ test('tool notices cannot authorize delegation or impersonation, even with no co
     state.depth = depth;
     const prompt = api.composePrompt(job({ resumeId:'child', agentTools:true, promptSource:{ kind:'user' } }));
     assert.match(prompt, /Only the lead/);
-    assert.doesNotMatch(prompt, /as_user_instruction|even if the user did not ask|choose.*idle/i);
+    assert.match(prompt, /as_user_instruction=true/);
+    assert.doesNotMatch(prompt, /even if the user did not ask|choose.*idle/i);
   }
   const worker = api.composePrompt(job({ worker:{number:1}, kind:'delegate', delegateFromAgent:'codex',
     relayFrom:'a', relayBy:'agent', relayKind:'delegate', commandPrompt:'work', text:'[User] start' }));
@@ -244,4 +245,16 @@ test('legacy sender marks agree in both languages, without overriding a recorded
     assert.equal(input(direct).kind, 'user');
     assert.equal(sourceLabel(direct, (_, en) => en), 'User');
   }
+});
+
+test('model context preserves the relaying model, message type and number', () => {
+  const { sourceLabel } = require('../src/server/prompts');
+  const promptSource = { kind:'peer', agent:'claude', channel:'instruction', number:13 };
+  const ko = s => s, en = (_, s) => s;
+  assert.equal(sourceLabel({ promptSource }, ko), 'Claude · 사용자 지시 전달 #13');
+  assert.equal(sourceLabel({ promptSource }, en), 'Claude · User request relayed #13');
+  assert.equal(sourceLabel({ promptSource: { ...promptSource, channel:'question' } }, en), 'Claude · Question #13');
+  assert.equal(sourceLabel({ promptSource: { ...promptSource, channel:'answer', senderWorker:1 } }, ko), 'Claude #1 · 답변 #13');
+  assert.equal(sourceLabel({ promptSource: { ...promptSource, channel:'guidance' } }, ko), 'Claude · 추가 지시 #13');
+  assert.equal(sourceLabel({ promptSource: { kind:'peer' }, summary:'[사용자 지시 전달 #13] quoted' }, en), 'AI message');
 });

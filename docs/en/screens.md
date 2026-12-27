@@ -386,9 +386,16 @@ When you send one request to several models, there is one request card (**User �
 | Select Codex in the composer and send | **User → Codex** |
 | Forward directly to a conversation in the window | **User forward → Claude** |
 | Claude assigns its first task to Codex in Lead mode | **AI assignment · Claude #1 → Codex** |
-| A running model sends a question, answer or note | **AI message** or the type of message with the sending model |
+| Antigravity relays the user’s words to Claude, the lead | **Antigravity · User request relayed #13 → Claude** |
+| The lead sends guidance to worker 1 | **Claude · Lead guidance #14 → Codex #1** |
+| Worker 1 replies | **Codex #1 · Answer #14 → Claude** |
+| Reference material left with `leave_note` | **Note** |
 
-AI assignments and AI messages have a bordered sender label and a dashed left edge. A direct request keeps its solid left edge, even when both cards name the same recipient. Identical text from different senders stays on separate cards. New records use the sender assigned by the server. If an old record omits the sending model, the card shows only the known information, such as **AI assignment → Codex**. Legacy headers are consulted only for records with no saved sender.
+Direct input and model messages use the same chat layout. The header identifies the sender and recipient. The body shows just the message. Identical text from different senders stays separate. For older records with no known sender, the window shows the available information, such as **AI assignment → Codex**.
+
+<p align="center">
+  <img src="../images/en/dark/chat-relay.png" alt="A relayed user request, guidance from the lead and the worker’s answer" width="678">
+</p>
 
 **Automatic review**
 

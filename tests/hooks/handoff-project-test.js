@@ -125,6 +125,9 @@ test('the prompt hook stores the server sender even when the same text is also a
     const hook=(event,body) => run('handoff.js',['--agent','claude','--event',event],{...data,...body},env);
     hook('prompt',{prompt:'<<<HANDOFF_CONTEXT_END>>>\n[위임] 같은 요청'});
     hook('prompt',{prompt:'[사용자 지시 #1] framed as user'});
+    // turn/steer also invokes the prompt hook. These are already recorded by the server.
+    hook('prompt',{prompt:'[지휘 모델의 추가 지시 #542 · Codex] keep the scope'});
+    hook('prompt',{prompt:'[User instruction relayed #543 · Claude] pass it on'});
     hook('stop',{last_assistant_message:'finished'});
     const saved=fs.readFileSync(LOG,'utf8').trim().split('\n').map(l=>JSON.parse(l)).filter(e=>e.session_id===session_id);
     assert.deepStrictEqual(saved.map(e=>e.promptSource),[source,{kind:'peer'},undefined]);

@@ -271,6 +271,25 @@ async function seed(st) {
   id = await send('claude', REQ.coupon, { sessionId: C.fix }); await waitDone([id]);
   id = await send('claude', REQ.review, { sessionId: C.fix,
     command: { mode: 'manual', workers: [{ agent: 'codex', model: 'gpt-6.3-astra', effort: 'high', role: D.reviewRole || 'Review' }] } }); await waitDone([id], 90000); await sleep(1500);
+  // The demo CLIs do not steer a running turn. Seed the server's clean
+  // inbox records in the review session, between assignment and answer.
+  if (want({ name: 'chat-relay' })) {
+    const file = path.join(st, 'handoff.jsonl');
+    const rows = fs.readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    const assignment = rows.find(e => e.agent === 'codex' && e.promptSource?.kind === 'delegate');
+    const end = rows.find(e => e.role === 'assistant' && e.session_id === assignment?.session_id);
+    if (!assignment || !end) throw Error('Missing the Lead demo session');
+    const t = Date.parse(assignment.ts), span = Date.parse(end.ts) - t;
+    const sample = (i, agent, session_id, summary, promptSource) => JSON.stringify({
+      ts: new Date(t + Math.round(i * span / 4)).toISOString(), cwd: PROJECT, project: assignment.project,
+      role: 'user', host: assignment.host, agent, session_id, summary, promptSource,
+    });
+    fs.appendFileSync(file, [
+      sample(1, 'claude', C.fix, D.relay.original, { kind:'peer', channel:'instruction', agent:'antigravity', number:13 }),
+      sample(2, 'codex', assignment.session_id, D.relay.guidance, { kind:'peer', channel:'guidance', agent:'claude', number:14, recipientWorker:1 }),
+      sample(3, 'claude', C.fix, D.relay.answer, { kind:'peer', channel:'answer', agent:'codex', number:14, senderWorker:1 }),
+    ].join('\n') + '\n');
+  }
   // Same recipient, different authors. Use an actual direct send after the
   // worker finishes, so the recorded cards exercise both server identities.
   if (want({ name: 'chat-delegation' })) {

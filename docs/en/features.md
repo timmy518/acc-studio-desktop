@@ -362,10 +362,11 @@ Select **Options ▾ → Lead mode** before sending a request to let the lead di
 
 ### 4.10 Working models asking each other questions
 
-- **Questions** go to one running model through `send_to_conversation`. A model cannot relay instructions as the user.
+- **Questions** go to a running model through `send_to_conversation`.
+- **User requests** go through the same tool when you ask a model to pass on your words. Say “tell the lead” to reach the active lead. See the [relay example](agent-tools.md#send_to_conversation).
 - **Delivery routes**: Claude receives through its session inbox (the window's Claude turns run with the `crossSessionInbound: accept` setting), Codex through app-server's `turn/steer`, and Antigravity through a hook that runs before every model call (`hooks/handoff-agy.js`).
 - **Answers**: the receiving model does not interrupt the step it is on, and answers with the `reply` tool before its next step. The answer goes back to the tool call that was waiting, or, if nobody is waiting, into the asking side's running turn.
-- **Order and timing**: questions to one turn are handed over one at a time. It moves to the next question once the previous one is answered, 20 minutes pass, or the turn ends. Answers, delegation results and notes are handed over right away in the order they arrive. Even if two models ask each other at the same moment, nothing stalls, because a waiting call ends as soon as it receives the other's question.
+- **Delivery order** depends on the message type. Ordinary questions arrive one at a time. User requests, lead guidance and replies can arrive while a question is open.
 - **If the recipient is idle or finishes before delivery**, no new turn starts. Use `leave_note` for information. To start work elsewhere, send directly or use the forwarding action in the window.
 - **Keep in mind**: Read-only and Plan only turns cannot send to other conversations or stop them (notes are allowed). The code behind this is `src/server/agent-messages.js` and `src/server/claude-inbox.js`.
 

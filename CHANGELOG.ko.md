@@ -4,6 +4,10 @@
 
 서버 버전은 `package.json`에, Windows 프로그램 버전은 `desktop/release.json`에 기록합니다. 아래는 최신 변경 순입니다.
 
+## 다음 버전
+
+- 지휘 모델에 [사용자 지시 전달](docs/ko/agent-tools.md#send_to_conversation)을 요청하면 원문이 전달됩니다. 전달한 모델, 추가 지시와 답변은 [채팅 카드](docs/ko/screens.md)에서 확인할 수 있습니다.
+
 ## 데스크톱 0.6.0 / 내장 서버 1.9.18 — 2026-12-27
 
 - [독립 실행 서버](docs/ko/desktop.md#웹판과-windows-앱-업데이트)가 웹판의 정식 GitHub Release를 자동으로 확인하고 적용합니다. 적용 시점과 버전은 데스크톱 설정에서 확인하세요.

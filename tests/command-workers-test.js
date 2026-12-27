@@ -239,7 +239,7 @@ test('only command turns receive the dedicated MCP tool, with worker-only ask', 
     assert.equal(tools.some(t => t.name === 'delegate'), false);
     const send = tools.find(t => t.name === 'send_to_conversation');
     assert.equal(!!send, role !== 'worker');
-    if (send) assert.ok(!Object.hasOwn(send.inputSchema.properties, 'as_user_instruction'));
+    if (send) assert.equal(send.inputSchema.properties.as_user_instruction.type, 'boolean');
     if (role === 'worker') assert.deepEqual(command.inputSchema.properties.op.enum, ['ask']);
     if (role === 'lead') assert.ok(command.inputSchema.properties.op.enum.includes('followup'));
   }

@@ -28,13 +28,15 @@ function pageWith() {
   const noop = () => {};
   const state = { f:{text:''}, entries: [{ ts: '2026-12-08T12:00:00.000Z', agent: 'claude', session_id: 's', role: 'assistant', summary: 'old' }], lastTs: '2026-12-08T12:00:00.000Z', polledOnce: true, projects: new Set(), hosts: new Set(), atBottom: true, convs: [{ members: ['s'] }], jobs: {}, unseen: 0 };
   const waits = [];
-  const c = { T: identityT, state, fetch: url => new Promise(res => waits.push({ res, url })), document: { hidden: false, createElement: () => ({ className: '' }) }, location: {},
-    $: s => (s === '#list' ? list : el), card: e => ({ key: e.ts, className: 'card' }), kday: () => 'day', passes: () => true, routeViewReady: () => true,
+  const c = { T: identityT, state, fetch: url => new Promise(res => waits.push({ res, url })), document: { hidden: false, querySelectorAll: () => [], createElement: () => ({ className: '' }) }, location: {},
+    $: s => (s === '#list' ? list : el), card: e => ({ key: e.ts, className: 'card', dataset: {} }), kday: () => 'day', passes: () => true, routeViewReady: () => true,
     updates: {}, checkPageBuild: noop, checkInstalledUpdate: noop, showUpdate: noop,
     markSeen: noop, rootOfEntry: noop, groupAnswers: noop, scrollBottom: noop, markHits: noop, addOptions: noop, kst: noop, netNote: noop, settleLive: noop, loadConvs: noop, renderConvs: noop,
     sameSend: () => null, noteUser: noop, foldLiveUser: noop, whoLabel: noop, ultraChip: noop, endedReq: () => null, drawEnded: noop };
   vm.createContext(c);
-  for (const name of ['mergeEntries', 'putCard', 'append', 'render', 'poll']) vm.runInContext(getFn(name), c);
+  const ui = fs.readFileSync(path.join(require('./read-page').webDirFor(file), 'chat-ui.js'), 'utf8');
+  vm.runInContext(ui.slice(ui.indexOf('function legacySource('), ui.indexOf('// End of shared prompt labels.')), c);
+  for (const name of ['entryKey', 'mergeEntries', 'putCard', 'append', 'render', 'poll']) vm.runInContext(getFn(name), c);
   c.render();
   const cards = ts => list.children.filter(x => x.key === ts).length;
   const answer = (w, entries) => w.res({ status: 200, json: async () => ({ entries, total: 2, logSize: 2048, now: new Date().toISOString() }) });
@@ -76,6 +78,21 @@ const NEW = { ts: '2026-12-08T12:00:05.000Z', agent: 'claude', session_id: 's', 
     p.c.fetch = () => Promise.reject(new Error('offline'));
     await p.c.poll();
     ok(!p.state.pollAt, 'a failed request does not keep the next ones out', String(p.state.pollAt));
+  }
+  // A replay of the same poll is idempotent. Distinct sender channels can
+  // legitimately have identical text, timestamps and recipient sessions.
+  {
+    const p = pageWith(), base = { ...NEW, role:'user', summary:'same text' };
+    const entry = (channel,number) => ({ ...base, inboxJob:'job', promptSource:{ kind:'peer', agent:'codex', channel, number } });
+    const rows = [{ ...base, promptSource:{ kind:'user' } }, entry('question',12), entry('instruction',13), entry('instruction',14)];
+    for (let i=0;i<2;i++) {
+      const pending = p.c.poll();
+      p.answer(p.waits[i], rows);
+      await pending;
+    }
+    ok(p.cards(NEW.ts) === 4 && p.state.entries.length === 5, 'equal text preserves sender and message number across repeated polls');
+    p.c.render();
+    ok(p.cards(NEW.ts) === 4, 'a rebuild preserves distinct deliveries');
   }
   finished = true;
   console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');

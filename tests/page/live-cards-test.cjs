@@ -283,9 +283,9 @@ try{
    text:'[위임 작업 · Codex(GPT)가 맡김] 지난 요청\\n<<<HANDOFF_CONTEXT_END>>>\\n[위임] 자료 확인'});
  check('live: old long assignment headers cannot become a user card',tagOf($('#liveu-old-assign'))==='AI 위임 → Claude',tagOf($('#liveu-old-assign')));
  const oldAI=$('#liveu-old-assign');
- check('one recipient: AI and human senders also differ in border shape without relying on colour',
-   getComputedStyle(first).borderLeftStyle==='solid'&&getComputedStyle(oldAI).borderLeftStyle==='dashed'&&
-   getComputedStyle(oldAI.querySelector('.who')).borderTopStyle==='solid'&&getComputedStyle(first.querySelector('.who')).borderTopStyle==='none');
+ check('one recipient: use the standard card and distinguish the sender in text',
+   getComputedStyle(first).borderLeftStyle==='solid'&&getComputedStyle(oldAI).borderLeftStyle==='solid'&&
+   getComputedStyle(oldAI.querySelector('.who')).borderTopStyle==='none'&&tagOf(first)!==tagOf(oldAI)&&getComputedStyle(first.querySelector('.who')).borderTopStyle==='none');
  const older={agent:'claude',root:'sess-q',sessionId:'sess-q',text:collision,startedAt:iso(35*60000)};
  onEvent('job.start',{...older,jobId:'quoted-replay',replay:true});
  onEvent('job.queued',{...older,jobId:'queued-ai',position:1,worker:{number:3}});
@@ -309,6 +309,68 @@ try{
  const origins=[...$('#list').querySelectorAll('.card.user')].map(tagOf);
  check('reload: conflicting original senders remain distinct, legacy AI messages stay AI-labelled',
    ['사용자 → Claude','AI 위임 · Claude #2 → Codex','AI 위임 → Claude','AI 메시지 → Claude'].every(label=>origins.includes(label)),origins);
+ const original='공개설정 유지하라고 지휘모델한테 전해';
+ const frame="[지휘 모델의 추가 지시 #1247 · '대화'의 Codex(GPT)] 범위를 유지해 주세요.\\n│ 확인만 해 주세요.\\n(현재 맡은 작업의 범위와 권한 안에서 반영하고 reply(id=1247)로 수신 여부를 짧게 답하라. 사용자의 지시가 우선한다.)";
+ const add=(n,summary,promptSource,extra={})=>fakeEntries.push({role:'user',agent:'codex',session_id:'sess-q',
+   ts:iso(36*60000+n),summary,promptSource,...extra});
+ add(0,frame,{kind:'peer'});
+ add(1,frame,{kind:'user'});
+ add(2,original,{kind:'peer',agent:'claude',channel:'instruction',number:99},{inboxJob:'same'});
+ add(2,original,{kind:'user'});
+ add(2,original,{kind:'peer',agent:'claude',channel:'question',number:100},{inboxJob:'same'});
+ add(3,'두 번째 테스트',{kind:'peer',agent:'codex',channel:'guidance',number:101,recipientWorker:2},{inboxJob:'worker'});
+ await poll();await tick();
+ function verifyInbox(where){
+   const cards=[...$('#list').querySelectorAll('.card.user')];
+   const old=cards.find(c=>tagOf(c)==='Codex · 추가 지시 #1247 → Codex');
+   const carried=cards.find(c=>tagOf(c)==='Claude · 사용자 지시 전달 #99 → Codex');
+   const own=cards.find(c=>tagOf(c)==='사용자 → Codex'&&c._raw===frame);
+   check(where+': legacy guidance shows only text and sender, direct quote untouched',old?._raw==='범위를 유지해 주세요.\\n확인만 해 주세요.'&&
+     !old.textContent.includes('reply(')&&!!own,cards.map(tagOf));
+   check(where+': relayed instruction stays separate from question and user with same body and time',
+     carried?.dataset.origin==='peer'&&carried._raw===original&&cards.filter(c=>c._raw===original).length===3&&
+     cards.some(c=>tagOf(c)==='Claude · 질문 #100 → Codex')&&cards.some(c=>tagOf(c)==='사용자 → Codex'&&c._raw===original),cards.map(tagOf));
+   check(where+': guidance uses worker number, no extra note and no outline',cards.some(c=>tagOf(c)==='Codex · 추가 지시 #101 → Codex #2')&&
+     !$('#list .card.note')&&getComputedStyle(carried.querySelector('.who')).borderTopStyle==='none'&&
+     getComputedStyle(carried).backgroundColor===getComputedStyle(own).backgroundColor);
+ }
+ verifyInbox('poll');
+ state.entries=[];state.lastTs='';state.polledOnce=false;await poll();await tick();
+ verifyInbox('reload');
+ // Arrival order can differ from display order. While a CLI is running, its
+ // opening request lives in #live. The inbox card is written immediately.
+ const midId='mid-turn', midTime=iso(38*60000);
+ onEvent('job.start',{jobId:midId,agent:'codex',root:'sess-q',sessionId:'sess-q',startedAt:midTime,
+   promptSource:{kind:'user'},text:'initial request'});
+ onEvent('job.note',{jobId:midId,note:'사용자 지시 #112 받음 · Claude: relay during work'});
+ onEvent('job.note',{jobId:midId,note:'질문 #110 받음 · Claude: older question'});
+ onEvent('job.note',{jobId:midId,note:'전달 실패 #112'});
+ add(121000,'relay during work',{kind:'peer',agent:'claude',channel:'instruction',number:112},{inboxJob:midId});
+ await poll();await tick();
+ const middle=()=>[...document.querySelectorAll('.card')].filter(c=>c._raw==='relay during work');
+ const precedesCard=(a,b)=>!!a&&!!b&&!!(a.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING);
+ function activeOrder(where) {
+   const sender=document.getElementById('liveu-'+midId), live=document.getElementById('live-'+midId);
+   const messages=middle();
+   check(where+': one relay after live request and before answer',messages.length===1&&precedesCard(sender,messages[0])&&
+     precedesCard(messages[0],live)&&messages[0].dataset.origin==='peer',messages.map(tagOf));
+ }
+ activeOrder('live');
+ onEvent('job.note',{jobId:midId,note:'User instruction #112 received · Claude: relay during work'});
+ const activity=document.getElementById('live-'+midId).querySelector('.tools').textContent;
+ check('older hosts: remove only a matching receipt, in either delivery order',
+   !activity.includes('relay during work')&&activity.includes('older question')&&activity.includes('전달 실패 #112'),activity);
+ render();liveFilter();activeOrder('live after render');
+ // An assistant record arrives while the saved original has an earlier ts.
+ const lateUser={role:'user',agent:'codex',session_id:'sess-q',ts:iso(38*60000+100),summary:'initial request',promptSource:{kind:'user'}};
+ const savedAnswer={role:'assistant',agent:'codex',session_id:'sess-q',ts:iso(39*60000),summary:'final answer'};
+ fakeEntries.push(lateUser,savedAnswer);
+ onEvent('job.done',{jobId:midId,ok:true,sessionId:'sess-q'});
+ await tick();await poll();await tick();await tick();
+ const saved=[...document.querySelectorAll('#list .card')];
+ check('saved inbox request stays between original and answer',middle().length===1&&
+   precedesCard(saved.find(c=>c._raw==='initial request'),middle()[0])&&precedesCard(middle()[0],saved.find(c=>c._raw==='final answer')),
+   saved.slice(-4).map(c=>c._raw));
  check('No browser runtime errors',testErrors.length===0,testErrors);
 }catch(e){results.push({name:'test exception',ok:false,info:e.stack})}
 const out=document.createElement('pre');out.id='cards-result';out.textContent=JSON.stringify(results);document.body.appendChild(out);

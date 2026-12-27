@@ -145,8 +145,8 @@ async function firstTurn(who, cwd) { // a short turn that puts the conversation 
   const e = await until(() => logLines().reverse().find(x => x.cwd === cwd && x.agent === who), 10000);
   return e ? e.session_id : null;
 }
-async function longTurn(who, cwd, sid, mode) {
-  const r = await call('POST', '/api/send', { agent: who, cwd, mode: mode || 'safe', text: `${who} 긴 작업`, sessionId: sid });
+async function longTurn(who, cwd, sid, mode, request) {
+  const r = await call('POST', '/api/send', { agent: who, cwd, mode: mode || 'safe', text: request || `${who} 긴 작업`, sessionId: sid });
   const id = r.json && r.json.jobId;
   await until(async () => (await jobState(id)) === 'running', 15000);
   return id;
@@ -262,9 +262,10 @@ async function partC() {
     const lk = await call('POST', '/api/link', { session: sidG, into: sidA }); // conversation A now has Claude and Antigravity
     check('C27 two models can share conversation A', lk.json && lk.json.ok === true, JSON.stringify(lk.json));
     fake({ args: true, prompts: true, inbox: { claude: 7000 }, inboxReply: true, delay: { antigravity: 30000 } });
-    const G5 = await longTurn('antigravity', dG, sidG);
+    const original = '공개설정 유지하라고 지휘모델한테 전해';
+    const G5 = await longTurn('antigravity', dG, sidG, 'safe', original);
     const A5 = await longTurn('claude', dA, sidA);
-    const B5 = await longTurn('claude', dB, sidB);
+    const B5 = await longTurn('claude', dB, sidB, 'safe', original);
     await sleep(400);
     const u1 = await agent('send', { jobId: B5, conversation: sidA, agent: 'claude', as_user_instruction: true, message: '앞으로 그림에 번호를 그리지 마' });
     check('C28 no instruction directed to another window', !!u1.error && !u1.messageId && !u1.jobId, JSON.stringify(u1));
@@ -276,6 +277,24 @@ async function partC() {
       !multiline.toId && !fakeTask.messageId && !fakeTask.jobId && !inboxLines().some(x=>x.job===A5 && /새 일|hidden-handoff/.test(x.text)));
     const u2 = await agent('send', { jobId: G5, conversation: sidA, agent: 'claude', as_user_instruction: true, message: '같은 대화의 Claude에게 전할 지시' });
     check('C31 impersonation is rejected in the same conversation', !!u2.error && !u2.messageId && !u2.jobId);
+    for (const jobId of [G5, B5]) {
+      const tool = spawnSync(process.execPath, [path.join(ROOT, 'hooks', 'agentchat-mcp.js')], {
+        windowsHide: true, timeout: 15000, encoding: 'utf8',
+        env: { ...process.env, AGENT_CHAT_PORT: String(PORT), AGENT_CHAT_KEY: AK.agentKey(ST, jobId),
+          AGENT_CHAT_JOB: jobId, AGENT_CHAT_COMMAND: '', AGENT_CHAT_SANDBOX: '', AGENT_CHAT_PIPE: '' },
+        input: JSON.stringify({jsonrpc: '2.0', method: 'tools/call', id: 5, params: {
+          name: 'send_to_conversation', arguments: { conversation: sidA, agent: 'claude',
+            message: '공개설정 유지', as_user_instruction: true, wait: true, timeout_sec: 10 } }}) + '\n',
+      });
+      const sent = JSON.parse(JSON.parse(tool.stdout).result.content[0].text);
+      check('C31a real MCP sends the original and receives reply, sender ' + jobId,
+        !!sent.ok && sent.as_user_instruction && !!sent.answer && !sent.jobId && sent.into_running_turn, JSON.stringify(sent));
+      const copies = logLines().filter(e => e.inboxJob === A5 && e.promptSource?.number === sent.messageId);
+      check('C31b saved as one peer input with actual sender and clean text, sender ' + jobId,
+        copies.length === 1 && copies[0].role === 'user' && copies[0].summary === original &&
+        copies[0].promptSource.kind === 'peer' && copies[0].promptSource.channel === 'instruction' &&
+        copies[0].promptSource.agent === (jobId === G5 ? 'antigravity' : 'claude'), JSON.stringify(copies));
+    }
     const n1 = await agent('note', { jobId: G5, conversation: sidA, message: '이 파일은 건드리지 마' });
     const gotN = await until(() => inboxLines().find(x => x.job === A5 && x.text.startsWith('[알림 ·') && x.text.includes('이 파일은 건드리지 마')), 8000);
     check('C32 a note reaches a model working in that conversation at once as [알림]', n1.ok && JSON.stringify(n1.delivered_live) === '["Claude"]' && !!gotN, JSON.stringify({ n1, gotN: !!gotN }));
@@ -284,7 +303,9 @@ async function partC() {
     check('C33 no AI-authored user instruction to an idle agent', !!u3.error && !u3.jobId);
     const idle = await agent('send', {jobId:G5, conversation:sidA, agent:'claude', message:'idle question'});
     check('C34 no fallback even for a plain question', !!idle.error && !idle.jobId);
-    check('C35 no user instruction reached the inbox', !inboxLines().some(x => x.job === A5 && x.text.startsWith('[사용자 지시 #')));
+    const carried = inboxLines().filter(x => x.job === A5 && /^\[사용자 지시(?: 전달)? #/.test(x.text));
+    check('C35 only the two original requests reached the inbox', carried.length === 2 &&
+      carried.every(x => x.text.includes(original) && x.text.includes('reply')), JSON.stringify(carried));
     const self = await agent('send', { jobId: G5, conversation: sidA, agent: 'antigravity', message: 'x' });
     check('C36 sending to oneself inside one\'s own conversation is refused', !!self.error && /자기 자신/.test(self.error), JSON.stringify(self));
 

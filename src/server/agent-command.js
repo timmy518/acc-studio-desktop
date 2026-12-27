@@ -10,6 +10,23 @@ const leadOnly = () => byLang('작업 위임은 사용자가 시작한 지휘 �
   'Only a user-started Lead turn can assign tasks, through command_workers.');
 const userOnly = () => byLang('AI는 사용자로 지시를 보낼 수 없습니다. 사용자 지시는 대화창에서 직접 보내세요.',
   'An AI cannot send instructions as the user. Send user instructions directly from the window.');
+// as_user_instruction requests transport of this window submission, never a
+// change of identity. A quoted fragment may locate the request but cannot
+// remove a qualification (e.g. "do NOT publish") or add any model prose.
+function carriedInstruction(job, args) {
+  if (args?.as_user_instruction !== true || job?.promptSource?.kind !== 'user' ||
+      job.kind || job.worker || job.delegateFrom || job.branchOf || job.relayFrom || job.relayBy ||
+      job.studioWorkflow || job.debateId || job.teamRun || job.review || job.noRelay ||
+      job.stopped || job.timedOut || ['readonly', 'plan'].includes(job.mode)) return '';
+  const original = typeof job.userText === 'string' ? job.userText.trim() : '';
+  const quote = typeof args.message === 'string' ? args.message.trim() : '';
+  const spaces = s => s.replace(/\s+/gu, ' ');
+  if (!original || original.length > 20000 || !quote || !spaces(original).includes(spaces(quote))) return '';
+  return original;
+}
+const relayError = () => byLang(
+  '사용자가 이번 턴에 직접 쓴 요청만 전달할 수 있습니다. message에 요청 원문을 그대로 넣으세요. 메모나 질문으로 바꾸지 마세요.',
+  'Only the current direct user request can be relayed. Copy the original into message. Do not substitute a note or question.');
 // Author and delivery class belong to the server. Reserved lines are refused
 // before delivery, including inside a multiline question, answer or stored note.
 // Neither the absence of a marker nor the message body ever grants a capability.
@@ -45,7 +62,8 @@ function deniedAssignment(job, tool, args) {
   if (/^(?:mcp__claude__|mcp_claude_)claude_(?:ask|resume)$/.test(tool)) return leadOnly();
   const name = /^(?:mcp__agentchat__|mcp_agentchat_)([a-z_]+)$/.exec(tool)?.[1];
   if (!name) return '';
-  if (args?.as_user_instruction != null && args.as_user_instruction !== false) return userOnly();
+  if (args?.as_user_instruction != null && args.as_user_instruction !== false &&
+      (name !== 'send_to_conversation' || !carriedInstruction(job, args))) return relayError();
   if (['send_to_conversation','leave_note','reply','ask_gemini_web','command_workers'].includes(name)) {
     const denied = deniedMessage(args, name === 'command_workers');
     if (denied) return denied;
@@ -210,4 +228,4 @@ function createAgentCommand({
   return { buildCommand, codexToolArgs, agyMcpServers };
 }
 
-module.exports = { createAgentCommand, deniedAssignment, deniedMessage, leadOnly, userOnly };
+module.exports = { createAgentCommand, deniedAssignment, deniedMessage, leadOnly, userOnly, carriedInstruction, relayError };

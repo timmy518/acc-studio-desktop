@@ -5,7 +5,7 @@ const path = require('node:path');
 const { T } = require('./i18n');
 const { secretName } = require('./file-view');
 const { byLang } = require('./prompts');
-const { deniedAssignment, deniedMessage, leadOnly, userOnly } = require('./agent-command');
+const { deniedAssignment, deniedMessage, leadOnly, userOnly, carriedInstruction, relayError } = require('./agent-command');
 
 // Settings are available only on a direct turn. This never grants a model the user's identity.
 function settingsToolOn(job) {
@@ -248,7 +248,8 @@ function createAgentRoutes({
     const myLabel = byLang(`'${(myConv && myConv.name) || (me ? NAME[me.agent] + ' 대화' : '알 수 없는 대화')}'의 ${me ? NAME[me.agent] : '모델'}`, `${me ? NAME[me.agent] : 'a model'} in '${(myConv && myConv.name) || (me ? NAME[me.agent] + ' conversation' : 'an unknown conversation')}'`);
     const op = url.pathname.slice('/api/agent/'.length);
     if (op === 'delegate') return json(res, 200, { error: leadOnly() });
-    if (b.as_user_instruction != null && b.as_user_instruction !== false) return json(res, 200, { error: userOnly() });
+    if (b.as_user_instruction != null && b.as_user_instruction !== false &&
+        (op !== 'send' || !carriedInstruction(me, b))) return json(res, 200, { error: relayError() });
     if (['send','note','reply','command_workers','gemini'].includes(op)) {
       const denied = deniedMessage(b, op === 'command_workers');
       if (denied) return json(res, 200, { error: denied });
@@ -485,7 +486,7 @@ function createAgentRoutes({
     } catch (e) { return json(res, 200, { error: e.message }); }
   }
 
-  function send(res, { me, myRoot, myConv, b }) {
+  async function send(res, { me, myRoot, myConv, b }) {
     const msg = String(b.message || '').trim(); if (!msg) return json(res, 200, { error: 'message가 비어 있다' });
     const own = !!(me && myRoot && refersTo(b.conversation, myConv, myRoot)); // another model of this same conversation
     let c = null;
@@ -500,24 +501,40 @@ function createAgentRoutes({
     else { const r = resolveConversation(b.conversation, myRoot); if (r.error) return json(res, 200, { error: r.error });
     c = r.conv; }
     if (!c) return json(res, 200, { error: OWN_CONV_MSG });
-    const want = AGENTS.includes(b.agent) ? b.agent : '';
-    if (own && (!want || want === me.agent)) return json(res, 200, { error: want ? '자기 자신에게는 보낼 수 없다. agent에 이 대화를 함께 쓰는 다른 모델을 정하라.' : OWN_CONV_MSG });
-    // Only a question to a specific running turn. Never wake an idle
-    // recipient, including when it finishes before the inbox is drained.
+    const relay = b.as_user_instruction === true;
+    const text = relay ? carriedInstruction(me, b) : msg;
+    if (!text || (relay && deniedMessage({ message: text }))) return json(res, 200, { error: relayError() });
+    const lead = b.agent === 'lead';
+    if (b.agent && !lead && !AGENTS.includes(b.agent)) return json(res, 200, {
+      error: byLang('수신 모델을 확인하세요.', 'Check the recipient model.') });
+    const want = lead ? '' : b.agent || '';
+    if (own && !lead && (!want || want === me.agent)) return json(res, 200, { error: want ? '자기 자신에게는 보낼 수 없다. agent에 이 대화를 함께 쓰는 다른 모델을 정하라.' : OWN_CONV_MSG });
+    // Resolve the lead by its actual turn, never by a worker's display name,
+    // the newest activity in the conversation, or a caller-supplied job ID.
     const live = [...jobs.values()]
       .filter(j => j !== me && !j.worker && !j.branchOf && !j.delegateFrom && j.kind !== 'delegate' && !j.stopped && !j.timedOut && j.status === 'running' &&
-        jobRoot(j) === c.root && (!want || j.agent === want))
+        jobRoot(j) === c.root && (!lead || j.command) && (!want || j.agent === want))
       .sort((x, y) => String(y.startedAt || '').localeCompare(String(x.startedAt || '')))[0];
-    if (!live) return json(res, 200, { error: byLang(
+    if (!live) return json(res, 200, { error: lead || relay ? byLang(
+      '지정한 모델이 작업 중이 아니어서 전달하지 못했습니다. 메모나 다른 모델로 대체하지 마세요.',
+      'The requested model is not running. Do not substitute a note or another recipient.') : byLang(
       '작업 중인 모델에만 질문할 수 있습니다. 새 턴은 시작하지 않았습니다. 참고 사항은 leave_note로 남길 수 있습니다.',
       'Only a running model can receive a question. No turn was started. Use leave_note for information only.') });
     const over = overTurnLimit(me);
     if (over) return json(res, 200, { error: over });
-    const m = messenger.post({ kind: 'question', from: msgParty(me), to: msgParty(live), text: msg, meta: { exactJob: true } });
+    const m = messenger.post({ kind: relay ? 'instruction' : 'question', from: msgParty(me), to: msgParty(live),
+      text, meta: { exactJob: true, ...(relay && { userRelay: true }) } });
+    // Register a synchronous waiter before a fast answer can be steered
+    // back into the sender's turn as a second, unsolicited message.
+    if (relay && !b.wait) await messenger.pump?.(live.id);
+    if (m.state === 'undeliverable' || m.state === 'failed') return json(res, 200, { ok: false, messageId: m.id, error: m.error });
     return json(res, 200, {
-      ok: true, messageId: m.id, to: c.name, toId: c.root, agent: live.agent, into_running_turn: true,
-      note: byLang('실행 중인 턴에 AI 질문으로 보냈습니다. 새 턴은 시작하지 않습니다.',
-        'Sent as an AI question to the running turn. This never starts another turn.'),
+      ok: true, messageId: m.id, to: c.name, toId: c.root, agent: live.agent, into_running_turn: true, state: m.state,
+      ...(relay && { as_user_instruction: true }),
+      note: relay ? byLang('실행 중인 턴에 사용자 요청 원문을 보냈습니다. reply로 수신을 확인하세요.',
+        'Sent the original request to the running turn. Check its reply for acknowledgement.') :
+        byLang('실행 중인 턴에 AI 질문으로 보냈습니다. 새 턴은 시작하지 않습니다.',
+          'Sent as an AI question to the running turn. This never starts another turn.'),
     });
   }
 

@@ -176,13 +176,13 @@ The window has several conversations, and one conversation can have several mode
 | "What is the backend window doing?" | Finds it in the conversation list and reads its status and recent turns | The answer only | None |
 | "Read that window's recent content and sum it up" | Reads the recent turns (6 by default, at most 30), up to the first 1,500 characters of each turn | The answer only | None |
 | “Ask who is editing this function.” | Ask a running model only. | AI question and answer | Excludes read-only and plan |
-| “Tell the frontend conversation to make this change.” | A model cannot send instructions as you. Enter them there or use Forward. | Only your own forward is labeled as yours | All permissions |
+| “Tell the lead to keep the project public.” | Send the current request to the running lead. | **Claude · User request relayed #13 → Codex** | Direct input except read-only and plan turns |
 | “Continue the work from that conversation.” | Read the record and continue here. | History lookup | Read access |
 | “Split this between two models.” | The lead can assign work only if you started this request in Lead mode. | Lead and worker number | Lead mode only |
 | "Leave that window a note not to touch this file" | Only leaves a note. The other model's turn does not run | `[Note · …]` in the other conversation | None (works in Read-only too) |
 | "Stop that window's work" | Stops all running and waiting work of that conversation and leaves a stop note | The other conversation's turn stops, with a note | Not in Read-only or Plan only |
 
-- Models can ask about ongoing work or leave informational notes. Neither operation can start an idle model.
+- When you ask to pass on instructions, the [messaging tool](agent-tools.md#send_to_conversation) forwards your original words. If the recipient is idle, it leaves the conversation untouched.
 - The models are told to use "stop that window" only when the user clearly asked for it. The server does not check this separately.
 - To send to another conversation yourself, use **⇢** in the composer or **Forward** in the conversation banner ([Features and how to use them](features.md)).
 
@@ -190,7 +190,7 @@ The window has several conversations, and one conversation can have several mode
   <img src="../images/en/dark/chat-note-received.png" alt="A note left by Claude in another conversation, arriving in the receiving conversation as a Note card" width="100%">
 </p>
 
-*The body is a `[Note · <model> in '<sending conversation>'] …` memo. The `Question #n received · …` line that is added while the receiving turn is running is not in this screenshot.*
+*An informational note is labeled “Note”. A relayed request appears on a chat card with the name of the model that sent it.*
 
 ### Handing work to another company's model
 

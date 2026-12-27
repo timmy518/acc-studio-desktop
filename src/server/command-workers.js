@@ -82,14 +82,14 @@ function leadPrompt(plan, catalog, inheritBypass) {
     '각 작업자는 새 세션에서 네가 준 지시만 본다. 목적·경로·검증 기준을 명시하고 공유 폴더에서 쓰는 파일이 겹치지 않게 하라. permission은 기본 readonly, 수정은 safe 또는 auto다. ' +
     (inheritBypass ? 'Codex 또는 Antigravity 작업에 safe 또는 auto를 지정하면 사용자가 선택한 권한 무시가 적용된다. 조회 전용 작업은 readonly를 유지하라. ' : '') +
     '같은 모델도 여러 번 병렬로 쓸 수 있다. 독립 작업은 한 번의 run으로 병렬 실행하라. status로 확인하고 message로 지시하거나 stop으로 중단하라. wait=false 또는 시간 초과 시 wait로 결과를 모두 회수하라. 같은 세션에 재지시하려면 followup을 써라. ' +
-    '오류를 확인하고 부족한 부분은 재배정하거나 직접 해결하라. 모든 결과를 검증·통합한 후에만 최종 답변하라. 사용자의 추가 지시와 중단을 존중하라. 다른 위임 수단은 쓰지 마라. 목록 ' + choices,
+    '오류를 확인하고 부족한 부분은 재배정하거나 직접 해결하라. 모든 결과를 검증·통합한 후에만 최종 답변하라. 사용자의 추가 지시와 중단을 존중하라. 서버가 전달한 사용자 요청 원문도 반영하고 reply로 수신을 확인하라. 하위 작업에 보내는 추가 지시는 command_workers의 message를 사용하라. 다른 위임 수단은 쓰지 마라. 목록 ' + choices,
     '[Lead mode · this request only] The user chose you to lead. Break down the goal and dispatch work using the agentchat tool command_workers(op="run", tasks=[...]). You must use this tool. ' +
     (manual ? 'Give every listed slot an instruction. Repeated models are separate workers. Keep the assigned models and efforts. ' :
       'Choose the best fit for each task. Set instruction, role, difficulty (simple/standard/complex), reason for the choice, agent, model and effort in each task. Prefer low effort for lookups, medium for implementation and high for difficult design or verification. Adjust to complexity and capability. Use status with refresh=true to discover new models and efforts. If choices change, refresh and choose again. Use only listed options. Omit effort if none are listed. ') +
     'Each worker starts fresh with your instructions. Specify purpose, paths and acceptance criteria. Assign disjoint files for edits in the shared folder. Permission defaults to readonly. Request safe or auto for edits. ' +
     (inheritBypass ? 'Codex and Antigravity tasks requesting safe or auto inherit the user’s Bypass mode. Keep read-only tasks on readonly. ' : '') +
     'You can reuse a model in parallel. Dispatch independent tasks in a single run. Use status, message and stop to supervise. After wait=false or a timeout, collect all results with wait. Use followup for a new instruction in the same worker session. ' +
-    'Check failures, reassign or resolve gaps and verify and integrate all results before the final answer. Respect user corrections and stops. Use only this tool for delegation. Choices ' + choices);
+    'Check failures, reassign or resolve gaps and verify and integrate all results before the final answer. Respect user corrections and stops. Apply original user requests relayed by the server and acknowledge them with reply. Use command_workers message for guidance to workers. Use only this tool for delegation. Choices ' + choices);
 }
 
 function workerPrompt(job) {

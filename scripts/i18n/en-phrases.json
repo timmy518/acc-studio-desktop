@@ -1,4 +1,12 @@
 {
+ "{0} · 추가 지시 #{1}": "{0} · Lead guidance #{1}",
+ "{0} · 사용자 지시 전달 #{1}": "{0} · User request relayed #{1}",
+ "{0} · 질문 #{1}": "{0} · Question #{1}",
+ "{0} · 답변 #{1}": "{0} · Answer #{1}",
+ "AI 메시지 · {0}": "AI message · {0}",
+ "사용자 지시 전달 #{0}": "User request relayed #{0}",
+ "전달 완료 · {0} → {1}": "Delivered · {0} → {1}",
+ "지휘 모델의 추가 지시 #{0}": "Lead guidance #{0}",
  "AI 위임": "AI assignment",
  "AI 위임 · {0}": "AI assignment · {0}",
  "AI 위임 · {0} #{1}": "AI assignment · {0} #{1}",

@@ -28,15 +28,43 @@ function inputSource(e) {
   if(e.team)return {kind:'team'};
   return {kind:legacySource(e.summary??e.request??e.text)};
 }
+// Historical CLI transcripts may contain the whole inbox envelope. Only
+// unwrap a known envelope on an AI input. A user's verbatim quote is intact,
+// and a historical header never turns into a verified user relay.
+function chatInput(e) {
+  if (e.role !== 'user' || e.promptSource?.channel || inputSource(e).kind !== 'peer') return e;
+  const text = String(e.summary || '').replace(/\r\n?/g, '\n');
+  const head = /^\[(지휘 모델의 추가 지시|Lead guidance|질문|Question|답|Answer|사용자 지시(?: 전달)?|User instruction(?: relayed)?) #(\d+) · (.+?)\] /i.exec(text);
+  if (!head) return e;
+  const last = text.lastIndexOf('\n(');
+  if (last < head[0].length) return e;
+  const tail = text.slice(last + 2);
+  if (!/^(?:현재 맡은 작업의 범위|Apply this within your assignment|사용자가 아니라 다른 모델이 보낸 질문|A question from another model|네가 (?:보낸|전한)|The answer to|This replies to|사용자가 다른 모델을 시켜|An instruction the user had|서버가 이번 사용자 요청|The server forwarded the original)[^\n]*\)$/.test(tail)) return e;
+  const actor = /(?:^|의 )(Claude|Codex|Antigravity|Gemini Web)(?:\(GPT\))?(?:\(위임받은 턴\)| \(delegated turn\))?(?: · #\d+ \([^)]+\))?$/.exec(head[3])
+    || /^(Claude|Codex|Antigravity|Gemini Web)(?:\(GPT\))? in '/.exec(head[3]);
+  const channel = /^(지휘|Lead)/i.test(head[1]) ? 'guidance' : /^(질문|Question)/i.test(head[1]) ? 'question' :
+    /^(답|Answer)/i.test(head[1]) ? 'answer' : 'legacy';
+  const agent = actor?.[1] === 'Gemini Web' ? 'gemini' : actor?.[1]?.toLowerCase();
+  return { ...e, summary: text.slice(head[0].length, last).replace(/\n│ /g, '\n'),
+    promptSource: { kind: 'peer', channel, number: Number(head[2]), agent } };
+}
 function sender(e) {
   const src=inputSource(e);
+  const models={claude:'Claude',codex:'Codex',antigravity:'Antigravity',gemini:'Gemini Web'};
+  const actor=Object.hasOwn(models,src.agent)?models[src.agent]:'';
   if(src.kind==='delegate'){
-    const models={claude:'Claude',codex:'Codex',antigravity:'Antigravity',gemini:'Gemini Web'};
-    const actor=Object.hasOwn(models,src.agent)?models[src.agent]:'';
     if(!actor)return T('AI 위임');
     return Number.isSafeInteger(src.number)?T('AI 위임 · {0} #{1}',actor,src.number):T('AI 위임 · {0}',actor);
   }
-  if(src.kind==='peer')return T('AI 메시지');
+  if(src.kind==='peer'){
+    const name=actor || T('AI 메시지');
+    const who=Number.isSafeInteger(src.senderWorker) ? name+' #'+src.senderWorker : name;
+    if(src.channel==='guidance')return T('{0} · 추가 지시 #{1}',who,src.number);
+    if(src.channel==='instruction')return T('{0} · 사용자 지시 전달 #{1}',who,src.number);
+    if(src.channel==='question')return T('{0} · 질문 #{1}',who,src.number);
+    if(src.channel==='answer')return T('{0} · 답변 #{1}',who,src.number);
+    return actor?T('AI 메시지 · {0}',actor):name;
+  }
   if(src.kind==='forward')return T('사용자 직접 전달');
   if(src.kind==='review')return T('자동 검토');
   if(src.kind==='debate')return T('토론');

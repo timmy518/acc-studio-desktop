@@ -116,6 +116,11 @@ async function run() {
     assert.ok(!lines('fake-inbox').some(x => x.job === a));
     assert.match(lines('fake-inbox').find(x => x.job === b && x.text.includes('check-this-worker')).text,
       /지휘 모델의 추가 지시|Lead guidance/);
+    const inbox = (await api('/api/entries?session=' + root)).entries.filter(e => e.inboxJob === b);
+    assert.equal(inbox.length, 1);
+    assert.equal(inbox[0].summary, 'check-this-worker');
+    assert.deepEqual(inbox[0].promptSource, { kind: 'peer', channel: 'guidance', number: message.messageId,
+      agent: 'claude', recipientWorker: 2 });
     assert.ok((await api('/api/agent/stop', { jobId: b, conversation: root })).error);
     assert.ok((await api('/api/agent/reply', { jobId: b, id: message.messageId, message: 'received' })).ok);
     const ask = await control(b, 'ask', { message: 'need-clarification' });
@@ -331,6 +336,42 @@ async function run() {
     assert.ok((await finished(normal.jobId)).ok);
     assert.ok(!promptOf(normal.jobId).includes('command_workers'));
     console.log('PASS incomplete assignment detection and ordinary send');
+    // A direct Claude request arrives while Codex leads the same conversation.
+    // Address the lead explicitly even when a newer Claude worker is active.
+    await api('/api/setting', { codexRunner: 'appserver', parallel: 'unlimited' });
+    const conversation = (await details(normal.jobId)).root;
+    const original = '공개설정 유지하라고 지휘모델한테 전해 send메세지로 사용자 지시라고 전할수있잖아';
+    fake({ delay: { claude: 14000, codex: 14000 }, inbox: { claude: 14000 } });
+    const leader = (await api('/api/send', { ...base, agent:'codex', model:'gpt-test', command:manual, sessionId:conversation })).jobId;
+    await until(() => evidence(leader, 'turn/start'));
+    const from = (await api('/api/send', { ...base, sessionId:conversation, text:original })).jobId;
+    await until(() => promptOf(from));
+    // Resumed sessions already received the same tool notice on the first prompt.
+    assert.match(promptOf(normal.jobId), /as_user_instruction=true/);
+    assert.ok(promptOf(from).endsWith(original));
+    const subtask = await control(leader, 'run', { tasks:[tasks[0]], wait:false });
+    const child = subtask.workers[0].id;
+    await until(() => promptOf(child));
+    const request = { jobId:from, conversation, agent:'lead', as_user_instruction:true, message:original };
+    assert.ok((await api('/api/agent/send', { ...request, message:'비공개로 바꿔' })).error);
+    const sent = await api('/api/agent/send', request);
+    assert.ok(sent.ok && sent.as_user_instruction && sent.into_running_turn && !sent.jobId, JSON.stringify(sent));
+    assert.equal(sent.agent, 'codex');
+    const steers = lines('fake-steers').filter(s => s.job === leader);
+    assert.equal(steers.length, 1);
+    assert.ok(steers[0].thread && steers[0].turn && steers[0].text.includes(original) && steers[0].text.includes('Claude'));
+    assert.match(steers[0].text, /^\[(?:사용자 지시|User instruction)/);
+    assert.ok(!lines('fake-inbox').some(x => x.job === child && x.text.includes(original)));
+    const stored = lines('handoff').filter(e => e.inboxJob === leader && e.promptSource?.number === sent.messageId);
+    assert.equal(stored.length, 1);
+    assert.deepEqual(stored[0].promptSource, { kind:'peer', agent:'claude', channel:'instruction', number:sent.messageId });
+    assert.equal(stored[0].summary, original);
+    assert.ok(!lines('handoff').some(e => e.role === 'note' && e.summary.includes(original)));
+    assert.ok((await api('/api/agent/reply', { jobId:leader, id:sent.messageId, message:'설정 유지 확인' })).ok);
+    await until(() => lines('handoff').some(e => e.inboxJob === from && e.promptSource?.channel === 'answer' &&
+      e.promptSource.agent === 'codex' && e.promptSource.number === sent.messageId && e.summary === '설정 유지 확인'));
+    for (const jobId of [leader,from]) { await api('/api/stop', { jobId }); await finished(jobId); }
+    console.log('PASS Claude relays the original to the exact running Codex lead and receives the acknowledgement');
   } catch (e) {
     console.error(log.slice(-1200));
     throw e;

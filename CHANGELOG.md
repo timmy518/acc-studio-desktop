@@ -4,6 +4,10 @@
 
 The server version is in `package.json` and the Windows app version is in `desktop/release.json`. The newest changes appear first.
 
+## Unreleased
+
+- Ask a model to [relay your request](docs/en/agent-tools.md#send_to_conversation) to the lead. [Chat cards](docs/en/screens.md) now identify who relayed it and pair lead guidance with replies.
+
 ## Desktop 0.6.0 / Bundled server 1.9.18 — 2026-12-27
 
 - The [standalone server](docs/en/desktop.md#web-and-windows-app-updates) checks and applies stable web releases automatically. Desktop settings shows the version and when it takes effect.

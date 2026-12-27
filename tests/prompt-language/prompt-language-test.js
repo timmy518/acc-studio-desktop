@@ -34,7 +34,7 @@ function partA() {
   try {
     i18n.setLang('en');
     const en = Object.fromEntries(['question', 'instruction', 'answer', 'result', 'notice'].map(k => [k, m.format(msg(k))]));
-    check('A1 English messages between turns', /^\[Question #7 · Claude in 'Cart'\] hello\n\(A question from another model/.test(en.question) && /^\[AI message\]/.test(en.instruction) && /^\[Answer #3 · /.test(en.answer) && /^\[Delegation result · .*delegate_status\(child_job_id=j9\)/s.test(en.result) && /^\[Note · /.test(en.notice), JSON.stringify(en));
+    check('A1 English messages between turns', /^\[Question #7 · Claude in 'Cart'\] hello\n\(A question from another model/.test(en.question) && /^\[User instruction relayed #7 · Claude in 'Cart'\] hello/.test(en.instruction) && /^\[Answer #3 · /.test(en.answer) && /^\[Delegation result · .*delegate_status\(child_job_id=j9\)/s.test(en.result) && /^\[Note · /.test(en.notice), JSON.stringify(en));
     check('A2 no Korean in them', !Object.values(en).some(t => HANGUL.test(t)), JSON.stringify(en));
     i18n.setLang('ko');
     const ko = m.format(msg('question'));

@@ -299,6 +299,7 @@ function createJobRoutes({
     if (ultracode && !/\bultracode\b/i.test(text)) text = ultraLine() + '\n' + text;
     const job = {
       id: nextJobId(), promptSource: { kind: 'user' },
+      userText: String(b.text || '').trim(),
       fromLocal: isLoopback ? !!isLoopback(req) : undefined,
       agent,
       text,

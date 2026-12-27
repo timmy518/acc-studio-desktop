@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const os = require('node:os');
+const path = require('node:path');
 const { createMessenger } = require('./agent-messages');
 
 // One messenger per server. Look up usage and the queue at delivery time, including when a
@@ -118,11 +119,41 @@ function createConversationMessaging({
   // ---------- messages into running turns (agent-messages.js) ----------
   const jobLabel = j => { const c = jobRoot(j) ? findConversation(jobRoot(j)) : null; return byLang(`'${(c && c.name) || NAME[j.agent] + ' 대화'}'의 ${NAME[j.agent]}${j.kind === 'delegate' ? '(위임받은 턴)' : ''}`, `${NAME[j.agent]} in '${(c && c.name) || NAME[j.agent] + ' conversation'}'${j.kind === 'delegate' ? ' (delegated turn)' : ''}`); };
   const msgParty = j => ({ jobId: j.id, agent: j.agent, label: jobLabel(j), root: jobRoot(j) || '' });
+  // Store only actual inbox deliveries. The CLI input role is separate
+  // from the sender, and the model-only reply instructions stay out of chat.
+  function recordInbox(m) {
+    if (m.chatRecorded || !['question', 'instruction', 'answer'].includes(m.kind)) return;
+    const job = jobs.get(m.to.jobId);
+    const session = job?.sessionId || jobRoot(job);
+    if (!session) return;
+    const channel = m.meta?.guidance ? 'guidance' : m.kind;
+    const promptSource = { kind: 'peer', agent: m.from.agent, channel, number: m.replyTo || m.id };
+    if (job.worker?.number) promptSource.recipientWorker = job.worker.number;
+    if (jobs.get(m.from.jobId)?.worker?.number) promptSource.senderWorker = jobs.get(m.from.jobId).worker.number;
+    const entry = { ts: m.deliveredAt || m.answeredAt || new Date().toISOString(), role: 'user', promptSource,
+      agent: job.agent, session_id: session, conv: jobRoot(job), cwd: job.cwd || '', host: os.hostname(),
+      project: path.basename(job.cwd || ''), summary: m.text, inboxJob: job.id };
+    fs.appendFileSync(LOG, JSON.stringify(entry) + '\n');
+    m.chatRecorded = true;
+    refresh();
+    broadcast('conv.message', { root: entry.conv, ts: entry.ts });
+  }
   const messenger = createMessenger({
     jobById: id => jobs.get(id) || null,
     isRunning: j => !!j && j.status === 'running',
     deliver: async (j, text) => {
-      if (j.agent === 'claude') return j.child && j.child.pid ? claudeInbox.post(j.child.pid, j.sessionId || '', text, j.accountEnv?.CLAUDE_CONFIG_DIR) : { ok: false, error: 'Claude 턴의 프로세스를 찾지 못했다' };
+      if (j.agent === 'claude') {
+        // A turn can be visible just before its process registers the inbox.
+        // Retry only that pre-write state, never a socket or session error.
+        const pid = j.child?.pid;
+        if (!pid) return { ok: false, error: 'Claude 턴의 프로세스를 찾지 못했다' };
+        for (let i = 0; ; i++) {
+          const r = await claudeInbox.post(pid, j.sessionId || '', text, j.accountEnv?.CLAUDE_CONFIG_DIR);
+          if (!r?.registering || i >= 15) return r;
+          await new Promise(resolve => setTimeout(resolve, 100));
+          if (j.status !== 'running' || j.stopped || j.child?.pid !== pid) return r;
+        }
+      }
       if (j.agent === 'codex') return j.child && typeof j.child.steer === 'function' ? j.child.steer(text) : { ok: false, error: '이 Codex 턴은 실행 중에 메시지를 받을 수 없다(exec 방식)' };
       if (j.agent === 'antigravity') return { ok: true, pickup: true, via: 'hook' }; // its PreInvocation hook takes it before the next model call
       return { ok: false, error: '알 수 없는 모델' };
@@ -136,12 +167,18 @@ function createConversationMessaging({
       if (conv && !(m.meta && m.meta.noted)) noteEntry(conv, m.from.label, messenger.format(m).split('\n')[0]); // a leave_note notice is in the log already
       return { noted: !!conv };
     },
-    note: (m, ev) => {
+    note: (m, ev, detail) => {
       const short = s => String(s || '').replace(/\s+/g, ' ').slice(0, 90);
-      const kindName = m.kind === 'question' ? T`질문 #${m.id}` : m.kind === 'instruction' ? T`사용자 지시 #${m.id}` : m.kind === 'answer' ? T`답 #${m.replyTo}` : m.kind === 'result' ? T('위임 결과') : T('알림');
+      if (ev === 'delivered' || ev === 'answered') recordInbox(m);
+      // A waiting tool receives the answer directly. No second steer or
+      // delivery callback will occur in that case.
+      if (ev === 'answered' && detail?.waiting) recordInbox({
+        kind: 'answer', from: m.to, to: m.from, replyTo: m.id, text: m.answer, deliveredAt: m.answeredAt,
+      });
+      const kindName = m.meta?.guidance ? T('지휘 모델의 추가 지시 #{0}', m.id) : m.kind === 'question' ? T`질문 #${m.id}` : m.kind === 'instruction' ? T('사용자 지시 전달 #{0}', m.id) : m.kind === 'answer' ? T`답 #${m.replyTo}` : m.kind === 'result' ? T('위임 결과') : T('알림');
       if (ev === 'delivered') {
-        broadcast('job.note', { jobId: m.to.jobId, note: T`${kindName} 받음 · ${m.from.label}: ${short(m.text)}` });
-        if (m.kind === 'question' || m.kind === 'instruction') broadcast('job.note', { jobId: m.from.jobId, note: T`${kindName}을 ${m.to.label}의 실행 중인 턴에 전달했다` });
+        if (!m.chatRecorded) broadcast('job.note', { jobId: m.to.jobId, note: T`${kindName} 받음 · ${m.from.label}: ${short(m.text)}` });
+        if (m.kind === 'question' || m.kind === 'instruction') broadcast('job.note', { jobId: m.from.jobId, note: T('전달 완료 · {0} → {1}', kindName, m.to.label) });
       } else if (ev === 'answered') broadcast('job.note', { jobId: m.to.jobId, note: T`↩ ${kindName}에 답함: ${short(m.answer)}` });
       else if (ev === 'expired') broadcast('job.note', { jobId: m.from.jobId, note: `${kindName}: ${m.error}` });
     },

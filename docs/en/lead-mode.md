@@ -66,6 +66,12 @@ Work history separates requests from different senders even if the same model re
 
 - Below the lead card, follow each numbered task’s model, role, progress and result. Automatic mode also shows difficulty and the reason for the choice. Reopen the conversation to find assignment details on the answer cards.
 - The lead can message or stop a specific running worker. After collecting a result, it can give the worker another assignment in the same session or start a fresh task. Each run counts toward the provider’s usage.
+
+Tell another model “Tell the lead to keep the project public” to [relay your original request](agent-tools.md#send_to_conversation). The lead’s guidance and the worker’s reply share a message number. In the example below, **#14** identifies the message and **Codex #1** identifies the worker.
+
+<p align="center">
+  <img src="../images/en/dark/chat-relay.png" alt="A relayed user request, guidance from the lead and the worker’s answer" width="678">
+</p>
 - **Stop** on a worker card stops that job. **Stop** on the lead card also cancels its running and queued workers. Files already written remain in place.
 - If the lead skips required assignments or finishes before collecting every result, the window marks the turn as failed and stops outstanding workers. A collected result can report a failure. Check the final answer and verification results for how the lead handled it.
 - **Turn off lead mode** takes effect on the next send. Switching conversations, choosing **Multiple models** or reloading also turns it off. This browser remembers your last mode and manual roster. While lead mode is on, changing the composer model selects the lead for your next request.

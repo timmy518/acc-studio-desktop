@@ -66,9 +66,9 @@ async function testMcpSchema() {
   const byName = Object.fromEntries(tools.map(t => [t.name, t]));
   const propKeys = n => Object.keys((byName[n].inputSchema || {}).properties || {});
   ok(JSON.stringify(propKeys('list_conversations')) === JSON.stringify(['query', 'limit']), 'list_conversations schema keys preserved');
-  ok(JSON.stringify(propKeys('send_to_conversation')) === JSON.stringify(['conversation', 'message', 'wait', 'timeout_sec', 'agent']), 'send_to_conversation schema keys preserved');
+  ok(JSON.stringify(propKeys('send_to_conversation')) === JSON.stringify(['conversation', 'message', 'as_user_instruction', 'wait', 'timeout_sec', 'agent']), 'send_to_conversation schema keys preserved');
   ok(!byName.delegate && !byName.delegate_status && !byName.command_workers, 'normal turns expose no delegation tools');
-  ok(!propKeys('send_to_conversation').includes('as_user_instruction'), 'ordinary questions cannot assume user authority');
+  ok(propKeys('send_to_conversation').includes('as_user_instruction'), 'the server can relay the original request');
   ok(byName.list_conversations.annotations.readOnlyHint === true && byName.read_conversation.annotations.readOnlyHint === true && byName.conversation_status.annotations.readOnlyHint === true, 'readOnlyHint annotations preserved on all 3 read tools');
   const raw = JSON.stringify(tools);
   ok(raw.length < 3600, `agentchat-mcp schema trimmed (${raw.length} chars < 3600)`);

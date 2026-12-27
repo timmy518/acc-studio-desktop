@@ -396,15 +396,29 @@ function inputKey(e) {
   const text=sendKey(e.summary??e.request??e.text);
   if(!text)return '';
   const src=inputSource(e);
-  return JSON.stringify([src.kind,src.agent,src.number,text]);
+  return JSON.stringify([src.kind,src.agent,src.number,src.channel,src.senderWorker,src.recipientWorker,e.inboxJob,text]);
 }
 // several notes in a row fold into one line that opens
 function noteCount(g){g.querySelector('summary').textContent=T('알림 {0}개', g.querySelectorAll('.card.note').length)}
-function putCard(list,c,e){if(e.role==='note'&&!e.geminiWeb){const last=list.lastElementChild;if(last&&last.classList.contains('notes')){last.appendChild(c);noteCount(last);return}
+function putCard(list,c,e){
+  // A running CLI commits its initial request only on stop. Until then
+  // keep deliveries between that live request and its live response.
+  if(c.dataset.inboxJob){
+    const live=document.getElementById('live-'+c.dataset.inboxJob);
+    if(live){
+      // During a live upgrade an older host may also report the same
+      // delivery as an activity row. Keep errors and unrelated notices.
+      for(const row of live.querySelectorAll('[data-inbox-receipt]')){
+        if(row.dataset.inboxReceipt===String(e.promptSource.number))row.remove();
+      }
+      live.before(c);return
+    }
+  }
+  if(e.role==='note'&&!e.geminiWeb){const last=list.lastElementChild;if(last&&last.classList.contains('notes')){last.appendChild(c);noteCount(last);return}
     if(last&&last.classList.contains('note')){const g=document.createElement('details');g.className='notes';g.innerHTML='<summary></summary>';list.replaceChild(g,last);g.appendChild(last);g.appendChild(c);noteCount(g);return}}
   list.appendChild(c)}
 function ultraChip(div,e){if(userText(e.summary)===String(e.summary||'')||div.querySelector('.uchip'))return;const m=div.querySelector('.meta');if(!m)return;const uc=document.createElement('span');uc.className='uchip';uc.title=T('다중 에이전트 워크플로 허용(ultracode)을 켜고 보낸 요청');uc.textContent=T('울트라코드');m.insertBefore(uc,m.querySelector('.ctx,.menuwrap,button'))}
-function sameSend(e){const a=state.ucards&&state.ucards.get(inputKey(e));if(!a)return null;const t=new Date(e.ts).getTime(),r=pageRoot(e.session_id);for(const x of a){if(Math.abs(t-x.t)<=120000&&x.el.isConnected&&pageRoot(x.sid)===r&&!(x.el.dataset.uagents||'').split(',').includes(e.agent))return x.el}return null} // the same model twice means the request was sent again: that is a card of its own
+function sameSend(e){if(e.promptSource?.channel)return null;const a=state.ucards&&state.ucards.get(inputKey(e));if(!a)return null;const t=new Date(e.ts).getTime(),r=pageRoot(e.session_id);for(const x of a){if(Math.abs(t-x.t)<=120000&&x.el.isConnected&&pageRoot(x.sid)===r&&!(x.el.dataset.uagents||'').split(',').includes(e.agent))return x.el}return null} // the same model twice means the request was sent again: that is a card of its own
 function noteUser(e,div){div.dataset.uagents=e.agent;div.dataset.uwho=sender(e);div.dataset.origin=inputSource(e).kind;if(!state.ucards)state.ucards=new Map();const k=inputKey(e),a=state.ucards.get(k)||[];a.push({t:new Date(e.ts).getTime(),el:div,sid:e.session_id});state.ucards.set(k,a)}
 // the live request card of the same send gives way to the recorded one, and its models' names move there
 function foldLiveUser(e,div){const k=inputKey(e),t=new Date(e.ts).getTime(),r=pageRoot(e.session_id);
@@ -412,6 +426,7 @@ function foldLiveUser(e,div){const k=inputKey(e),t=new Date(e.ts).getTime(),r=pa
     const mine=(u.dataset.jobs||'').split(' ').filter(Boolean).some(id=>{const j=state.jobs[id];return j&&(j.sessionId===e.session_id||(j.root&&j.root===r))});if(!mine)continue;
     for(const a of (u.dataset.uagents||'').split(',').filter(Boolean))whoLabel(div,a);u.style.display='none'}}
 function card(e){
+  e=chatInput(e);
   if(e.role==='note'&&e.geminiWeb){
     if(window.GeminiWeb)return window.GeminiWeb.card(e);
     // The first history request can finish before the deferred composer script.
@@ -419,7 +434,8 @@ function card(e){
     pending._gemini=e;return pending;
   }
   if(e.role==='note'){const nd=document.createElement('div');nd.className='card note '+agentClass(e.agent);nd.dataset.ts=e.ts||'';nd.innerHTML=T('<div class="meta"><span class="who">알림</span><span>{0}', kst(e.ts))+'</span><span>⌂ '+esc(e.project||'?')+'</span><button class="sm" data-pick="'+esc(e.session_id||'')+T('" data-agent="{0}">이 대화 선택</button></div><div class="body">{1}', esc(e.agent||''), md(e.summary||''))+'</div>';return nd}
-  const who=(e.role==='user'?sender(e)+' → ':'')+agentName(e.agent);
+  const worker=e.role==='user' && inputSource(e).recipientWorker;
+  const who=(e.role==='user'?sender(e)+' → ':'')+agentName(e.agent)+(Number.isSafeInteger(worker)?' #'+worker:'');
   const div=document.createElement('div');div.className='card '+agentClass(e.agent)+(e.role==='user'?' user':'');div.dataset.sid=e.session_id||'';div.dataset.agent=e.agent||'';div.dataset.ts=e.ts||'';
   const long=String(e.summary||'').length>1200;
   div.innerHTML='<div class="meta"><span class="who '+esc(agentClass(e.agent))+'">'+esc(who)+'</span><span>'+kst(e.ts)+'</span>'+(e.host?'<span class="ctx">'+esc(e.host)+'</span>':'')+'<span class="ctx">⌂ '+esc(e.project||'?')+'</span><span class="ctx" title="'+T('{0}">세션 {1}', esc(e.session_id||''), esc(shortId(e.session_id)))+'</span><button class="sm" data-pick="'+esc(e.session_id||'')+T('" data-agent="{0}">이 대화 선택</button>{1}', esc(e.agent||''), (e.role!=='user'?Object.keys(NAME).filter(a=>a!==e.agent&&!(a==='antigravity'&&state.meta&&state.meta.agy===false)).map(a=>'<button class="sm" data-review="'+esc(a)+'">'+T('{0}에게 검토시키기</button>', esc(NAME[a]))).join(''):''))+'<button class="sm" data-cmd="'+esc(sessionRef(e))+'" title="'+esc(T('이 세션을 가리키는 ID를 복사합니다. 다른 대화나 모델에게 붙여 넣어 이 세션을 가리킬 때 씁니다'))+'">'+esc(T('세션 ID 복사'))+'</button>'+(long?T('<button class="sm" data-more="1">전체 보기</button>'):'')+'</div><div class="body'+(long?' clamp':'')+'">'+md(e.role==='user'?userText(e.summary):e.summary||'')+'</div>';
@@ -435,7 +451,15 @@ function card(e){
   {const rq=document.createElement('button');rq.className='sm';rq.textContent=e.role==='user'?T('입력칸에 다시 넣기'):T('같은 요청 다시 넣기');rq.title=e.role==='user'?T('이 글을 입력칸에 넣습니다. 고쳐서 다시 보낼 수 있습니다'):T('이 답을 받은 요청 글을 입력칸에 넣습니다. 보내면 같은 대화에 새 턴으로 들어갑니다');div.querySelector('.meta').appendChild(rq);rq.onclick=()=>reuseText(e)}
   {const wk=document.createElement('button');wk.className='sm';wk.textContent=T('작업 기록');wk.title=T('이 대화의 작업 기록과 턴별 변경 이력을 엽니다');div.querySelector('.meta').appendChild(wk);wk.onclick=()=>{const convRoot=(state.convs.find(x=>x.members.includes(e.session_id))||{}).root||e.session_id;location.href='/versions#c='+encodeURIComponent(convRoot);}}
   if(e.role!=='user'&&state.sel)attachSteps(div,e); // the recorded steps of this turn, when it was sent from this window
-  if(e.role==='user')ultraChip(div,e);
+  if(e.role==='user'){
+    ultraChip(div,e);
+    const src=inputSource(e);
+    if(src.channel){
+      div.dataset.channel=src.channel;
+      if(e.inboxJob)div.dataset.inboxJob=e.inboxJob;
+      if(src.channel==='legacy'&&Number.isSafeInteger(src.number))div.querySelector('.who').title=who+' · #'+src.number;
+    }
+  }
   div._raw=e.role==='user'?userText(e.summary):String(e.summary||'');
   tidyCard(div);
   return div;
@@ -490,6 +514,7 @@ async function showDiff(cwd,file,anchor,ver,rel,sid){
 }
 document.addEventListener('click',ev=>{const a=ev.target.closest('a[data-diff]');if(a){ev.preventDefault();if(window.SidePane&&SidePane.openChange(a))return; /* the side pane (web/side-pane.js) shows the change and the file */showDiff(a.dataset.cwd,a.dataset.diff,a,a.dataset.ver||'',a.dataset.rel||'',a.dataset.sid||'')}});
 function render() {
+  for(const c of document.querySelectorAll('#live [data-inbox-job]'))c.remove();
   const list = $('#list');
   if (!routeViewReady()) { list.innerHTML = T('<div class="empty">선택한 대화를 확인하는 중입니다. 대화 목록에서 다시 선택해 주세요.</div>'); return; }
   if (state.fresh && !state.sel) { freshView(list); return; }
@@ -558,7 +583,11 @@ document.addEventListener('mouseup',()=>{if(scrollUser.hold&&!scrollUser.touch){
 document.addEventListener('scroll',ev=>{const t=ev.target;if(t&&t.classList&&t.classList.contains('sl')&&scrollIntent())t._away=t.scrollHeight-t.scrollTop-t.clientHeight>24},true);
 function stepsKeep(rows,change){const end=!rows._away,top=rows.scrollTop;change();rows.scrollTop=end?rows.scrollHeight:top}
 function addOptions(sel,set,current){const vals=[...set].sort((a,b)=>a.localeCompare(b));sel.innerHTML=T('<option value="">전체</option>{0}', vals.map(v=>'<option'+(v===current?' selected':'')+'>'+esc(v)+'</option>').join(''))}
-function mergeEntries(fresh){const added=[];const have=new Set(state.entries.map(e=>e.ts+'|'+e.agent+'|'+e.session_id+'|'+(e.role||'')));for(const e of fresh){const k=e.ts+'|'+e.agent+'|'+e.session_id+'|'+(e.role||'');if(have.has(k))continue;have.add(k);state.entries.push(e);added.push(e);if(e.project)state.projects.add(e.project);if(e.host)state.hosts.add(e.host);if(String(e.ts)>state.lastTs)state.lastTs=String(e.ts)}if(added.length)state.entries.sort((a,b)=>String(a.ts).localeCompare(String(b.ts)));return added} /* the records that were not here yet: only these may become new cards */
+function entryKey(e){
+  const s=e.promptSource;
+  return JSON.stringify([e.ts,e.agent,e.session_id,e.role,s?.kind,s?.agent,s?.channel,s?.number,e.inboxJob]);
+}
+function mergeEntries(fresh){const added=[];const have=new Set(state.entries.map(entryKey));for(const raw of fresh){const e=chatInput(raw),k=entryKey(e);if(have.has(k))continue;have.add(k);state.entries.push(e);added.push(e);if(e.project)state.projects.add(e.project);if(e.host)state.hosts.add(e.host);if(String(e.ts)>state.lastTs)state.lastTs=String(e.ts)}if(added.length)state.entries.sort((a,b)=>String(a.ts).localeCompare(String(b.ts)));return added} /* the records that were not here yet: only these may become new cards */
 // A window can be older than the first poll it receives. Keep the identity
 // from the HTML, and use the first poll only for unstamped legacy pages.
 const installedPage = document.body.dataset.accBuild || '';
@@ -1519,6 +1548,10 @@ function paintPendingLive(j, card) {
 }
 function drawActivity(feed, event) {
   const row = document.createElement('div');
+  if(event.receipt){
+    if(state.entries.some(e=>e.inboxJob===event.jobId&&e.promptSource?.number===event.receipt))return;
+    row.dataset.inboxReceipt=String(event.receipt);
+  }
   let activity = feed.querySelector('.live-activity');
   if (!activity) {
     activity = document.createElement('div');
@@ -1641,7 +1674,10 @@ function liveCard(j){
       u.innerHTML='<div class="meta"><span class="who"></span><span>'+kst(j.startedAt||new Date().toISOString())+'</span><span>'+esc(T('보냄'))+'</span></div><div class="body">'+md(userText(j.text))+'</div>';
       whoLabel(u,j.agent);
       u.id='liveu-'+j.jobId;u.dataset.jobs=j.jobId;u.dataset.uagents=j.agent;u.dataset.tkey=inputKey(j);u.dataset.uts=String(new Date(j.startedAt||Date.now()).getTime());if(j.group)u.dataset.group=j.group;$('#live').appendChild(u)}
-    $('#live').appendChild(div);if(state.atBottom&&liveJobVisible(j))scrollBottom()}
+    $('#live').appendChild(div);
+    // Event replay may follow the history response on page load.
+    for(const c of document.querySelectorAll('#list [data-inbox-job]'))if(c.dataset.inboxJob===j.jobId)div.before(c);
+    if(state.atBottom&&liveJobVisible(j))scrollBottom()}
   return div;
 }
 // A live upgrade may leave an older queue or replay stream in the host.
@@ -1718,6 +1754,10 @@ function onEvent(type,d){
   if(type==='job.tool' || type==='job.note') {
     const tool = type === 'job.tool';
     const event = {tool, text: tool ? '⚙ '+d.name+(d.detail?' · '+d.detail:'')+(d.started?' …':'') : 'ℹ '+d.note};
+    if(!tool){
+      const match=/^(?:질문|사용자 지시(?: 전달)?|답|지휘 모델의 추가 지시|Question|User instruction|User request relayed|Answer|Lead guidance) #(\d+) (?:받음|received) · /.exec(d.note);
+      if(match){event.receipt=Number(match[1]);event.jobId=j.jobId}
+    }
     if (liveJobVisible(j)) {
       drawActivity(liveCard(j).querySelector('.tools'), event);
       if (tool && state.atBottom) scrollBottom();
@@ -1833,12 +1873,31 @@ function drawEnded(){if(!routeViewReady()||(state.fresh&&!state.sel))return;cons
       endedPut(r,at);changed=true}
     if(changed){groupAnswers();if(state.atBottom)scrollBottom()}})}
 function dropLiveUser(id){for(const u of document.querySelectorAll('#live .card.user')){const ids=(u.dataset.jobs||'').split(' ').filter(Boolean);if(!ids.includes(id))continue;const left=ids.filter(x=>x!==id);if(left.length)u.dataset.jobs=left.join(' ');else u.remove()}}
-function retireLiveCard(id,j){const a=document.getElementById('live-'+id);if(a){const openDiff=a.querySelector('.diffbox');if(openDiff){const target=[...document.querySelectorAll('#list .card:not(.user):not(.note)')].reverse().find(c=>c.dataset.agent===j.agent&&(!j.sessionId||c.dataset.sid===j.sessionId));if(target)target.appendChild(openDiff)}a.remove()}dropLiveUser(id);delete state.jobs[id]}
+function retireLiveCard(id,j){const a=document.getElementById('live-'+id);if(a){const openDiff=a.querySelector('.diffbox');if(openDiff){const target=[...document.querySelectorAll('#list .card:not(.user):not(.note)')].reverse().find(c=>c.dataset.agent===j.agent&&(!j.sessionId||c.dataset.sid===j.sessionId));if(target)target.appendChild(openDiff)}a.remove()}dropLiveUser(id);delete state.jobs[id];
+  if(state.entries.some(e=>e.inboxJob===id)){
+    queueMicrotask(render);
+    recoverInboxRequest(j);
+  }
+}
 function hasRecordedReply(job,entry){
   if(job.status!=='done'||job.ok===false||!job.sessionId||entry.role!=='assistant'||job.agent!==entry.agent||job.sessionId!==entry.session_id)return false;
   const at=Date.parse(entry.ts),start=Date.parse(job.startedAt);
   if(!Number.isFinite(at)||!Number.isFinite(start))return false;
   return at>=start;
+}
+async function recoverInboxRequest(j){
+  if(!j.sessionId)return;
+  try{
+    // The global cursor may already be past the opening request.
+    const start=Date.parse(j.startedAt);
+    const since=Number.isFinite(start)?new Date(start-1).toISOString():'';
+    const params=new URLSearchParams({session:j.sessionId,since,limit:'3000'});
+    const r=await fetch('/api/entries?'+params);
+    if(!r.ok)return;
+    const entries=(await r.json()).entries||[];
+    const earlier=entries.filter(e=>e.session_id===j.sessionId&&e.role==='user'&&!e.inboxJob&&e.ts<=state.lastTs);
+    if(mergeEntries(earlier).length)render();
+  }catch{}
 }
 function settleLive(fresh){for(const [id,job] of Object.entries(state.jobs)){
   if(fresh.some(entry=>hasRecordedReply(job,entry)))retireLiveCard(id,job)}}
@@ -2391,6 +2450,7 @@ function connectEvents(reconnecting){
       renderConvs(); liveFilter(); updateGoBtn();
     }
   });
+  es.addEventListener('conv.message',()=>poll());
   for(const t of ['job.start','job.queued','job.session','job.text','job.tool','job.step','job.note','job.done'])es.addEventListener(t,ev=>onEvent(t,JSON.parse(ev.data)));es.addEventListener('approval.ask',ev=>approvalCard(JSON.parse(ev.data)));es.addEventListener('approval.done',ev=>approvalDone(JSON.parse(ev.data)));es.addEventListener('meta.changed',()=>{loadMeta()});es.addEventListener('debate.progress',ev=>onDebate('debate.progress',JSON.parse(ev.data)));es.addEventListener('debate.done',ev=>onDebate('debate.done',JSON.parse(ev.data)));es.addEventListener('conv.renamed',()=>loadConvs());es.addEventListener('conv.review',()=>loadConvs());es.addEventListener('conv.forked',()=>loadConvs());es.addEventListener('conv.role',()=>loadConvs());es.addEventListener('conv.deleted',ev=>{const d=JSON.parse(ev.data);dropConv(d.root,d.members)});es.addEventListener('autopush.failed',ev=>{const d=JSON.parse(ev.data);toast(T('자동 푸시 실패 · {0}: {1}', String(d.folder||d.project||'').split(/[\\/]/).pop(), d.error||''),'err')});es.addEventListener('team.progress',ev=>onTeam('team.progress',JSON.parse(ev.data)));es.addEventListener('team.done',ev=>onTeam('team.done',JSON.parse(ev.data)));es.addEventListener('schedule.ran',()=>{if($('#schedPanel').style.display!=='none')openSched();loadConvs()});es.addEventListener('digest.ready',ev=>{const d=JSON.parse(ev.data);if(!d.empty)viewDigest(d.date);if($('#schedPanel').style.display!=='none')openSched()});es.addEventListener('usage.turn',()=>{if(usageOpen())loadUsage()});es.addEventListener('usage.limits',()=>{loadLimitsBadge();if(usageOpen())loadUsage()});if(window.ctxUsage)ctxUsage.listen(es);window.pageEvents=es;if(window.SideTerminal)SideTerminal.listen(es,reconnecting); /* terminal tabs (web/side-terminal.js) */state.es=es;window.dispatchEvent(new CustomEvent('agentchat:events',{detail:es})); /* the side pane's tab kinds (side-browser.js) listen on the same stream */es.onerror=()=>{es.close();setTimeout(()=>connectEvents(true),3000)}}
 $('#scroll').addEventListener('scroll',()=>{const m=$('#scroll'),gap=m.scrollHeight-m.scrollTop-m.clientHeight,jb=$('#jump'),user=scrollIntent();
   if(user)state.atBottom=gap<=60; /* see scrollIntent: nothing but the reader's own scrolling changes whether the view follows */
@@ -2525,7 +2585,7 @@ $('#newChat').onclick=()=>{sideShow(false);$('#newSess').onclick()};
 // only the running cards that belong to what is on screen: the selected conversation's, a new conversation's own, or everything in the whole view. Approval cards always show.
 function liveFilter(){const sel=state.sel,fresh=state.fresh&&!sel;
   const mine=id=>{if(!routeViewReady())return false;const j=state.jobs[id];if(!j)return true;if(fresh)return !!(state.freshJobs&&(state.freshJobs.has(id)||state.freshJobs.has(j.worker?.lead)));if(!sel)return true;return jobInConversation(j,sel)};
-  for(const c of document.querySelectorAll('#live > .card')){let ok=true;if(c.id.indexOf('live-')===0)ok=mine(c.id.slice(5));else if(c.dataset.jobs)ok=c.dataset.jobs.split(' ').filter(Boolean).some(mine);c.classList.toggle('off',!ok);if(ok && c.id.startsWith('live-')){const j=state.jobs[c.id.slice(5)];if(j && (j.stepsDirty || j.bodyDirty || j.pendingActivity))paintPendingLive(j,c)}}}
+  for(const c of document.querySelectorAll('#live > .card')){let ok=true;if(c.id.indexOf('live-')===0)ok=mine(c.id.slice(5));else if(c.dataset.inboxJob)ok=mine(c.dataset.inboxJob);else if(c.dataset.jobs)ok=c.dataset.jobs.split(' ').filter(Boolean).some(mine);c.classList.toggle('off',!ok);if(ok && c.id.startsWith('live-')){const j=state.jobs[c.id.slice(5)];if(j && (j.stepsDirty || j.bodyDirty || j.pendingActivity))paintPendingLive(j,c)}}}
 // A finished turn whose record is already on the page gives up its running card. settleLive does this when the record arrives after the
 // turn is reported done; this covers the record arriving first, or coming in through opening the conversation.
 function settleDone(){settleLive(state.entries);drawEnded()}
@@ -2594,7 +2654,7 @@ function askBox(o){return new Promise(res=>{const bg=document.createElement('div
 function askText(text,value){return askBox({text,value,input:true})}
 function askYes(text,o){return askBox(Object.assign({text,ok:T('계속')},o||{}))} // o: { ok: the button's text, danger: a red button, with cancel focused and picked by Enter }
 // a request back into the box: the user's own text of that card, or for an answer the request it answered
-function reuseText(e){let src=e;if(e.role!=='user'){src=null;for(let i=state.entries.length-1;i>=0;i--){const x=state.entries[i];if(x.role==='user'&&x.session_id===e.session_id&&String(x.ts)<=String(e.ts)){src=x;break}}}
+function reuseText(e){let src=e;if(e.role!=='user'){src=null;for(let i=state.entries.length-1;i>=0;i--){const x=state.entries[i];if(x.role==='user'&&!x.promptSource?.channel&&x.session_id===e.session_id&&String(x.ts)<=String(e.ts)){src=x;break}}}
   if(!src){toast(T('이 답을 받은 요청 글을 찾지 못했습니다'),'err');return}
   const t=$('#text');t.value=userText(src.summary).replace(/\n\n\[(첨부 파일|Attached files)\]\n[\s\S]*$/,'');fitText();draftSave();t.focus();toast(T('입력칸에 넣었습니다. 고친 뒤 보내면 됩니다'))}
 // answers to one request that went to several models sit in one group; on a wide enough window the group lays them side by side

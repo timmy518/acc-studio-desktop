@@ -597,7 +597,14 @@ function groupConversationTurns(records){
   function fallback(data,kind){rest.push({kind,data});}
   for(const {kind,data:e} of records){
     if(kind==='run')continue;
-    if(kind==='message'){messages.push(e);continue;}
+    if(kind==='message'){
+      const input=chatInput(e);
+      // An inbox delivery belongs inside a running turn. It must not steal
+      // the following assistant answer from that turn's initial request.
+      if(input.role==='user' && input.promptSource?.channel)fallback(input,'message');
+      else messages.push(input);
+      continue;
+    }
     if(kind==='journal'){
       if(!journals.has(e.journal))journals.set(e.journal,[]);
       journals.get(e.journal).push(e);continue;
@@ -732,7 +739,10 @@ function conversationHistory(){
     for(const {kind,data:r} of items.slice(shown,end)){
       const card=node('section',null,feed,'card'),meta=node('div',null,card,'meta');
       node('span',agentName(r.agent)||T('기록'),meta,'tag '+agentClass(r.agent));
-      const label=kind==='message'?({user:sender(r),assistant:T('답변'),note:T('메모')}[r.role]||r.role):
+      const worker = kind === 'message' && r.promptSource?.recipientWorker;
+      const recipient = agentName(r.agent) + (Number.isSafeInteger(worker) ? ' #' + worker : '');
+      if(kind==='message' && r.role==='user')card.dataset.origin=inputSource(r).kind;
+      const label=kind==='message'?({user:sender(r)+' → '+recipient,assistant:T('답변'),note:T('메모')}[r.role]||r.role):
         kind==='files'?T('파일 변경'):(r.status&&T(r.status))||(r.ok===false||r.ok===0?T('실패·중단'):r.ok===true||r.ok===1?T('실행 완료'):T('실행 기록'));
       node('strong',label,meta);
       if(kind==='turn'){

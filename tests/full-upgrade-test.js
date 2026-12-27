@@ -83,7 +83,7 @@ test('2. work_version cannot enable delegation or user impersonation in a normal
   }
   for (const forbidden of ['delegate', 'delegate_status', 'command_workers']) assert.ok(!names.includes(forbidden));
   const send = msg.result.tools.find(t => t.name === 'send_to_conversation');
-  assert.ok(!Object.hasOwn(send.inputSchema.properties,'as_user_instruction'));
+  assert.equal(send.inputSchema.properties.as_user_instruction.type, 'boolean');
   assert.ok(!Object.hasOwn(send.inputSchema.properties,'include_recent_turns'));
   assert.equal(names.length, 8);
 });

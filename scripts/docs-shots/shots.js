@@ -535,6 +535,11 @@ return [
       { scroll: '#scroll', to: '#list .card.user', text: ui('AI 위임 · {0} #{1}', 'Claude', 1), offset: 90 }],
     clip: [{ sel: '#list .card.user', text: ui('AI 위임 · {0} #{1}', 'Claude', 1) }, { sel: '#list .card.codex:not(.user)', text: D.m.codexReview }, { sel: '#list .card.claude:not(.user)', text: D.m.reviewSum }, { sel: '#list .card.user[data-origin="user"]', text: ui('사용자') + ' → Codex' }], pad: 6,
     desc: 'Codex가 받은 두 요청입니다. Claude가 맡긴 첫 작업에는 「AI 위임 · Claude #1 → Codex」가, 사용자가 직접 보낸 후속 질문에는 「사용자 → Codex」가 표시됩니다.' },
+  { name: 'chat-relay', title: '사용자 지시 전달과 지휘 모델의 추가 지시', url: '/#c=@fix', height: 1280, prep: [
+      { scroll: '#scroll', to: '#list .card[data-channel="instruction"]', offset: 120 },
+      { eval: "(() => { const cards=[...document.querySelectorAll('#list [data-channel]')]; if(cards.length !== 3 || cards.some(c=>c.dataset.origin!=='peer'||/reply\\(id=/.test(c.textContent)||c.matches('.note')))throw Error('Expected three clean inbox cards'); })()" }],
+    clip: [{ sel: '#list .card[data-channel="instruction"]' }, { sel: '#list .card[data-channel="answer"]' }], pad: 6,
+    desc: 'Antigravity가 사용자 원문을 지휘 모델 Claude에 전달합니다. Claude가 1번 작업자 Codex에 보낸 추가 지시와 답변도 각자 보낸 모델의 이름으로 표시됩니다.' },
   { name: 'chat-review', title: '자동 검토 턴', url: '/#c=@readme', prep: [{ scroll: '#scroll', to: 'bottom' }],
     clip: [{ sel: '#list .card.user', text: ui('자동 검토') }, { sel: '#list .card.claude:not(.user)', text: D.m.reviewed }], pad: 6, desc: '「자동 검토 → Claude」 요청 카드와 Claude의 검토 답. 이 대화는 고른 대화 줄에서 「자동 검토: Claude가 검토」로 켜 두어 Codex 답이 끝날 때마다 검토 턴이 붙습니다.' },
 

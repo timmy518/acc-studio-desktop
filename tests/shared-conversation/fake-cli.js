@@ -203,6 +203,12 @@ if (who === 'codex' && args[0] === 'app-server') {
           continue;
         }
         reply(m.id, { thread: { id: thread, model }, model, sandbox: { type: 'readOnly' }, approvalPolicy: (m.params || {}).approvalPolicy || 'never', approvalsReviewer: 'user' });
+      } else if (m.method === 'turn/steer' && cfg.recordChoices) {
+        const text = m.params?.input?.find(x => x.type === 'text')?.text;
+        fs.appendFileSync(path.join(path.dirname(LOG), 'fake-steers.jsonl'), JSON.stringify({
+          job: process.env.AGENT_CHAT_JOB, text, thread: m.params?.threadId, turn: m.params?.expectedTurnId,
+        }) + '\n');
+        reply(m.id, {});
       } else if (m.method === 'turn/start') {
         recordChoice(m.method, m.params);
         if (cfg.turnError) out({ id: m.id, error: { code: -32600, message: cfg.turnError.replace('{id}', thread) } });
@@ -392,7 +398,7 @@ function startInbox(sid) {
         if (m.type === 'auth') { authed = m.token === token; continue; }
         const text = m.type === 'user' && m.message ? String(m.message.content || '') : '';
         try { fs.appendFileSync(path.join(path.dirname(LOG), 'fake-inbox.jsonl'), JSON.stringify({ job: process.env.AGENT_CHAT_JOB || '', sid, authed, role: m.message && m.message.role, text }) + '\n'); } catch (e) { /* a convenience */ }
-        const q = authed && text.match(/^\[(?:질문|사용자 지시) #(\d+)/);
+        const q = authed && text.match(/^\[(?:질문|사용자 지시(?: 전달)?) #(\d+)/);
         if (q && cfg.inboxReply) setTimeout(() => reply(Number(q[1]), `가짜 Claude의 답 #${q[1]}`), Number(cfg.inboxReplyDelay) || 50);
       }
     });

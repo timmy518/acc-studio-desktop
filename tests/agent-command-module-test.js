@@ -210,3 +210,17 @@ test('only genuine worker operations and ordinary AI questions pass the local ap
   assert.equal(deniedAssignment({}, 'mcp__another__delegate', {}), '');
   assert.equal(deniedAssignment({}, 'mcp__claude__claude_sessions', {}), '');
 });
+
+test('permission checks distinguish a verbatim user relay from a model editing the instruction', () => {
+  const { deniedAssignment } = require('../src/server/agent-command');
+  const job = { promptSource: { kind: 'user' }, userText: '공개설정 유지하라고 지휘모델한테 전해' };
+  for (const prefix of ['mcp__agentchat__', 'mcp_agentchat_']) {
+    const args = { message: job.userText, as_user_instruction: true };
+    const send = prefix + 'send_to_conversation';
+    assert.equal(deniedAssignment(job, send, args), '');
+    assert.ok(deniedAssignment(job, send, { ...args, message: '비공개로 바꿔' }));
+    assert.ok(deniedAssignment(job, prefix + 'leave_note', args));
+    assert.ok(deniedAssignment({ ...job, worker: {} }, send, args));
+    assert.ok(deniedAssignment({ ...job, mode: 'readonly' }, send, args));
+  }
+});

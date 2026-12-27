@@ -1,4 +1,7 @@
 {
+ "사용자 지시 전달 #{0}": "User request relayed #{0}",
+ "전달 완료 · {0} → {1}": "Delivered · {0} → {1}",
+ "지휘 모델의 추가 지시 #{0}": "Lead guidance #{0}",
  "지휘 모드에서만 작업을 맡길 수 있습니다.": "Only Lead mode can assign tasks.",
  "\nClaude CLI를 띄우지 못함": "\nCould not start Claude CLI",
  " (거부 또는 오류)": " (denied or error)",

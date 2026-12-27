@@ -34,13 +34,15 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { conversation: { type: 'string', description: '대화 이름 또는 id(앞 8자+)' } }, required: ['conversation'] }, annotations: { readOnlyHint: true } },
   { name: 'read_conversation', description: '대화의 최근 턴 읽기(기본 6, 최대 30). before=시각이면 그 이전. 인계·참고용.',
     inputSchema: { type: 'object', properties: { conversation: { type: 'string' }, turns: { type: 'number' }, before: { type: 'string' } }, required: ['conversation'] }, annotations: { readOnlyHint: true } },
-  { name: 'send_to_conversation', description: '작업 중인 모델에 AI 발신 질문만 전송. 새 턴·위임·사용자 지시 전달 불가. wait=true면 reply 대기(180s).',
-    inputSchema: { type: 'object', additionalProperties: false, properties: { conversation: { type: 'string' }, message: { type: 'string' }, wait: { type: 'boolean' }, timeout_sec: { type: 'number' }, agent: { type: 'string', enum: ['claude', 'codex', 'antigravity'], description: '작업 중인 대상 모델' } }, required: ['conversation', 'message'] } },
+  { name: 'send_to_conversation', description: '작업 중인 모델에 질문 또는 사용자 지시 전달. 사용자가 전해 달라고 하면 as_user_instruction=true로 이번 사용자 원문을 전송. 질문·메모로 바꾸지 말 것. 지휘 모델은 agent=lead. wait=true면 reply 대기(180s).',
+    inputSchema: { type: 'object', additionalProperties: false, properties: { conversation: { type: 'string' }, message: { type: 'string' },
+      as_user_instruction: { type: 'boolean', description: '사용자가 전달을 요청한 경우에만 true. message에 이번 요청 원문을 그대로 넣는다. 서버가 사용자 원문과 실제 발신 모델을 보낸다.' },
+      wait: { type: 'boolean' }, timeout_sec: { type: 'number' }, agent: { type: 'string', enum: ['claude', 'codex', 'antigravity', 'lead'], description: '작업 중인 대상 모델. lead는 지휘 모델만 선택' } }, required: ['conversation', 'message'] } },
   { name: 'leave_note', description: '참고용 메모(턴·한도 미소모). 상대가 작업 중이면 [알림]으로 바로, 아니면 다음 턴에 보인다. 예: 인계·파일 충돌 주의.',
     inputSchema: { type: 'object', properties: { conversation: { type: 'string' }, message: { type: 'string' } }, required: ['conversation', 'message'] } },
   { name: 'stop_conversation', description: '다른 대화의 진행·대기 작업 중단(사용자가 명시 지시한 경우만). 중단 메모 자동 기록.',
     inputSchema: { type: 'object', properties: { conversation: { type: 'string' }, reason: { type: 'string' } }, required: ['conversation'] } },
-  { name: 'reply', description: '받은 [질문 #id]에 답한다. 하던 일을 멈추지 말고 다음 단계 전에 짧게.',
+  { name: 'reply', description: '받은 질문에 답하거나 지휘 지시·사용자 지시 전달의 수신을 확인한다. id는 메시지 번호.',
     inputSchema: { type: 'object', properties: { id: { type: 'number' }, message: { type: 'string' } }, required: ['id', 'message'] } },
 ];
 // Only a user-started, writable turn in an existing conversation can ask.
@@ -141,7 +143,8 @@ if(process.env.WORK_CAP){
 }
 async function run(name, a) {
   if (!TOOLS.some(t => t.name === name)) return { error: 'Tool unavailable for this turn: ' + name };
-  if (a?.as_user_instruction != null && a.as_user_instruction !== false) return { error: 'AI messages cannot be user instructions.' };
+  if (a?.as_user_instruction != null && a.as_user_instruction !== false &&
+      (name !== 'send_to_conversation' || a.as_user_instruction !== true)) return { error: 'Invalid user relay request.' };
   if (name === 'work_branch' && String(a?.op) === 'run') return { error: 'Branch tools cannot start a model.' };
   if (name === 'command_workers' && commandRole === 'worker' && a?.op !== 'ask') return { error: 'Workers can only ask their lead.' };
   if (name === 'command_workers' && commandRole) {
@@ -190,7 +193,8 @@ async function run(name, a) {
   if (name === 'stop_conversation') return call('stop', { conversation: a.conversation, reason: a.reason || '' });
   if (name === 'reply') return call('reply', { id: a.id, message: a.message });
   if (name === 'send_to_conversation') {
-    const r = await call('send', { conversation: a.conversation, message: a.message, agent: a.agent || '' });
+    const r = await call('send', { conversation: a.conversation, message: a.message, agent: a.agent || '',
+      as_user_instruction: a.as_user_instruction === true, wait: a.wait === true });
     if (r.error || !a.wait) return r;
     if (r.messageId) { // went into the other model's running turn: wait for its reply (the server also ends the wait when a question reaches this turn)
       const sec = Math.min(Math.max(Number(a.timeout_sec) || 180, 10), 1500, MAX_WAIT || 1500);

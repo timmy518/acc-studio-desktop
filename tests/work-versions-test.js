@@ -391,6 +391,12 @@ async function main(){
     ];
     const grouped=group(example);
     assert.equal(grouped.length,1);assert.equal(grouped[0].data.answer,'fixture answer');
+    const relay={kind:'message',data:{...example[1].data,summary:'keep the setting',inboxJob:trackedTurn.jobId,
+      promptSource:{kind:'peer',agent:'claude',channel:'instruction',number:77}}};
+    const withRelay=group([example[0],example[1],relay,example[2]]);
+    assert.equal(withRelay.length,2);
+    assert.equal(withRelay.find(x=>x.kind==='turn').data.answer,'fixture answer');
+    assert.equal(withRelay.find(x=>x.kind==='message').data.promptSource.channel,'instruction');
     // A missing hook or journal entry must not let a different sender claim a matching turn.
     const assigned={kind:'delegate',agent:'codex',number:1};
     const sameTime=(left,right)=>group([

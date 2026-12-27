@@ -392,7 +392,7 @@ The details are in [mcp.md](mcp.md), [agent-tools.md](agent-tools.md) and [permi
 
 When the window or `send_to_conversation` quotes recent records, `quoteRecent` in `conversation-messaging.js` selects only the sending conversation’s records. `fmtTurn` in `prompts.js` adds a sender and timestamp to each. The quotation includes at most 10 records and 8,000 characters in total.
 
-`send_to_conversation` asks one running model a question in this conversation or another window. `agent-routes.js` validates the sending turn and key and binds delivery to one target job ID.
+`send_to_conversation` sends a message to one running model in this or another conversation. `agent-routes.js` verifies the sending turn and its key, then selects the exact receiving job. `agent="lead"` selects a lead turn. For `as_user_instruction=true`, `agent-command.js` checks the direct input and the server sends the original text it retained.
 
 | Receiving model | How it is put in |
 |---|---|
@@ -402,11 +402,12 @@ When the window or `send_to_conversation` quotes recent records, `quoteRecent` i
 
 The receiving model does not break off the step it is on; it answers with the `reply` tool before moving on to the next step. The answer goes back to the asking side's waiting tool call, or, if no call is waiting, into the asking side's running turn by the same route.
 
-- Questions coming into one turn are passed on one at a time. The next question is passed only after the previous one is answered, 20 minutes pass, or the turn ends. Answers, delegation results and notes ask nothing, so they are passed on right away in order of arrival.
+- Ordinary questions arrive one at a time. Relayed user requests, lead guidance, answers and notes can arrive while another question is open.
 - Even when two sides ask each other at the same time, the waiting side stops waiting the moment the other's question arrives, so they do not stall each other.
 - If the recipient is idle or finishes before delivery, the server starts no replacement turn. Informational messages use `leave_note`.
 - Only a request that the user sends in Lead mode can start workers through `command_workers`. The server checks the lead, model, worker number and usage limits.
 - `job-routes.js` marks direct input and forwards from the window. `turn-runner.js` resolves `promptSource` from job relationships. Hooks persist the value provided through `AGENT_CHAT_PROMPT_SOURCE`. The CLI’s `role: "user"` describes an input channel. Chat and work records read the actual sender through the same functions in `web/chat-ui.js`.
+- `conversation-messaging.js` records the sender, channel and number of a delivered message in `promptSource`. Chat and work history read these fields and the body. Instructions for the model about how to reply stay off the card.
 
 These paths are meant to be confirmed by tests that use fake CLIs (`tests/agent-messages/`). They were not run again with real models while this document was written.
 

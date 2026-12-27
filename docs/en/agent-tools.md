@@ -46,7 +46,7 @@ Apart from the buttons people press, the model in a turn sent from this window (
 | `list_conversations` | Lists conversations and each model's remaining limits | Always |
 | `conversation_status` | One conversation's progress and its last 2 turns | Always |
 | `read_conversation` | Reads one conversation's recent turns | Always |
-| `send_to_conversation` | Ask a running model an AI question | Writable turns, excluding workers |
+| `send_to_conversation` | Ask a running model a question or relay the current user request | Writable turns except workers |
 | `leave_note` | Leaves a note in a conversation (no turn) | Always |
 | `stop_conversation` | Stops the work in another conversation | Except workers in lead mode |
 | `command_workers` | Assigns tasks, collects results or asks the lead a question | Lead mode |
@@ -105,7 +105,7 @@ Permission limits: none.
 
 ### read_conversation
 
-In recent records, `role: "user"` describes the CLI input channel. Use `promptSource.kind` for authorship. The values `user`, `forward`, `delegate` and `peer` identify direct input, a user forward from the window, an AI assignment and an AI message respectively.
+In recent records, `role: "user"` identifies the CLI input channel. Check `promptSource.kind` for the sender. The values are `user` for direct input, `forward` for Forward in the window, `delegate` for an AI assignment and `peer` for model messages. New peer records include the sending model, channel (`question`, `instruction`, `guidance` or `answer`) and message number.
 
 | Argument | Meaning | Default |
 |---|---|---|
@@ -121,7 +121,7 @@ Example: "Pick up what that window was doing" → `list_conversations` → under
 
 ### send_to_conversation
 
-Ask one running model a question. It is identified as an AI message. An idle recipient cannot be contacted this way. No replacement turn is created if the recipient finishes during delivery.
+Send a question or relay a user request to one running model, including the lead in the same conversation. If the recipient is idle or finishes before delivery, the window starts no new turn.
 
 | Argument | Meaning | Default |
 |---|---|---|
@@ -129,11 +129,26 @@ Ask one running model a question. It is identified as an AI message. An idle rec
 | `message` | The text to send | Required |
 | `wait` | Whether to wait for an answer | `false` |
 | `timeout_sec` | How long to wait (seconds) | 180 |
-| `agent` | Recipient model. In this conversation, specify a different model | In another conversation the most recently started eligible running turn is used if omitted |
+| `agent` | Recipient. In the same conversation, select another model. `lead` targets the active lead in the specified conversation. | Most recently started running model in another conversation |
+| `as_user_instruction` | Set to `true` only when the user asks to pass on an instruction. | `false` |
 
-Set `wait=true` to wait for `reply`. Another incoming question may release the wait first. Read-only and plan turns cannot send questions. Use `leave_note` for information.
+Suppose you tell Claude “Tell the lead to keep the project public.” Claude can send the following request with the destination conversation ID in `conversation`.
 
-The server rejects `as_user_instruction=true` and any sender identity a model supplies. A question, answer or note is also refused if any line starts with a reserved label such as `[User instruction]`, `[Forwarded from another conversation]` or `[Delegated task]`. To discuss a label, quote it within a sentence. You can enter your own instructions in the target window or use the window’s forwarding action.
+```json
+{
+  "conversation": "conversation-id",
+  "agent": "lead",
+  "as_user_instruction": true,
+  "message": "Tell the lead to keep the project public.",
+  "wait": true
+}
+```
+
+- Copy the current direct user input into `message`. The server checks the text and sends the complete original request, including any conditions. The card names the model that relayed it, as in **Claude · User request relayed #13 → Codex**.
+- `wait=true` waits for `reply`. An incoming question may release the wait early. Sending a message and receiving an acknowledgement are separate steps. Failed relays never turn into questions or notes.
+- Omit `as_user_instruction` for ordinary questions. Use `leave_note` for reference material. Read-only and plan turns cannot send questions or instructions.
+
+The server rejects supplied sender fields and edits to the user’s request. It also rejects questions, answers and notes with lines that start with reserved markers such as `[User instruction]`, `[Forwarded from another conversation]` or `[Delegated task]`. Quote a marker within a sentence when asking about it.
 
 ### leave_note
 
@@ -468,22 +483,22 @@ The window puts guidance in front of your request before sending it. If anything
 | Fixed instructions | When the global or folder instructions in **Instructions** are on |
 | `[Read-only turn]`, `[Planning turn]` | Antigravity's **Read-only** and **Plan only** turns (a refusal would end the turn, so the model is told beforehand) |
 
-The window tells normal turns to do their own work and treat AI questions and notes as context. Only a direct forward from the window receives the user-forward label. Old headers are used only for display when saved sender data is absent.
+The window tells models to handle ordinary turns themselves and use AI questions, answers and notes for reference. A recipient applies a user request verified and relayed by the server to the current work and acknowledges it with `reply`. Legacy headers are for display only.
 
 ## How messages travel between models
 
-1. The server checks the recipient and binds a numbered question and the sending AI to that turn.
+1. The server selects the exact receiving turn and records the message number and sender. Guidance from the lead goes to the selected worker’s inbox.
 2. The recipient continues its task and responds with `reply`. If it finishes without replying, the sender may receive an excerpt of its final answer.
-3. Undelivered questions expire when the turn ends. Notes remain available in the conversation. Neither becomes a user instruction or another task.
+3. Undelivered requests expire when the turn ends. A chat card shows the sender and message text. Reference material sent through `leave_note` appears as a note.
 
 ## Limits you set
 
-Settings limits apply to permitted questions and Lead assignments. Blank or zero removes only an additional limit. It never enables delegation in normal turns.
+Limits in Settings apply to questions, relayed requests and permitted Lead assignments. A blank or zero removes that extra limit. It leaves assignment permissions unchanged.
 
 | Field | Meaning | Tools blocked |
 |---|---|---|
 | Depth | Maximum depth of an authorized assignment | `command_workers` |
-| Per turn | Questions and authorized assignments combined | `send_to_conversation`, `command_workers`, `ask_gemini_web` |
+| Per turn | Questions, user relays and authorized assignments combined | `send_to_conversation`, `command_workers`, `ask_gemini_web` |
 | Reserve | Preserve a share of the five-hour and weekly allowances | Lead worker selection |
 
 Notes, replies and lookups do not count toward this limit. A worker cannot assign another worker.

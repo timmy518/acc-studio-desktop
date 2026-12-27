@@ -168,3 +168,41 @@ test('a newer worker answer never changes the main resume cursor, model choice o
   assert.equal(f.lastAgentOf(f.a.root, f.a), 'codex');
   assert.deepEqual(f.lastChoiceFor(f.a.root, 'claude'), { model: 'sonnet', effort: 'medium' });
 });
+
+test('a carried instruction is acknowledged like a send, without waiting behind an unanswered question', async t => {
+  const f = fixture(t);
+  const sender = f.job(f.a, 'claude'), receiver = f.job(f.b, 'codex');
+  const text = '공개설정 유지하라고 지휘모델한테 전해';
+  Object.assign(sender, { promptSource: { kind: 'user' }, userText: text });
+  const delivered = [];
+  receiver.child = { steer: async text => { delivered.push(text); return { ok: true, via: 'steer' }; } };
+  const pair = { from: f.msgParty(sender), to: f.msgParty(receiver), meta: { exactJob: true } };
+  const q = f.messenger.post({ ...pair, kind: 'question', text: 'ETA?' });
+  assert.throws(() => f.messenger.post({ ...pair, kind: 'instruction', text: '바꿔' }));
+  const ins = f.messenger.post({ ...pair, kind: 'instruction', text });
+  const guidance = f.messenger.post({ ...pair, kind: 'question', text: 'Keep the scope.', meta: { exactJob:true, guidance:true } });
+  await f.messenger.pump(receiver.id);
+  assert.equal(delivered.length, 3);
+  assert.match(delivered[1], /사용자 지시|User instruction/);
+  assert.ok(delivered[1].includes(text));
+  assert.doesNotMatch(delivered[1], /^\[(?:알림|Note|질문|Question)/);
+  assert.match(delivered[2], /지휘 모델의 추가 지시|Lead guidance/);
+  const waiting = f.messenger.wait(ins.id, 2000, sender.id);
+  assert.ok(f.messenger.reply(receiver, ins.id, '확인했습니다').ok);
+  assert.deepEqual(await waiting, { state: 'answered', answer: '확인했습니다' });
+  assert.equal(q.state, 'delivered');
+  assert.equal(guidance.state, 'delivered');
+  const rows = fs.readFileSync(f.LOG, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  const ack = rows.pop();
+  assert.equal(ack.inboxJob, sender.id);
+  assert.equal(ack.agent, sender.agent);
+  assert.equal(ack.summary, '확인했습니다');
+  assert.deepEqual(ack.promptSource, { kind:'peer', agent:'codex', channel:'answer', number:ins.id });
+  assert.deepEqual(rows.map(e => e.promptSource.channel), ['question', 'instruction', 'guidance']);
+  assert.deepEqual(rows.map(e => e.summary), ['ETA?', text, 'Keep the scope.']);
+  assert.ok(rows.every(e => e.role === 'user' && e.promptSource.kind === 'peer' &&
+    e.promptSource.agent === 'claude' && e.agent === 'codex' && e.inboxJob === receiver.id));
+  assert.equal(f.events.filter(e => e.event === 'conv.message').length, 4);
+  assert.ok(!f.events.some(e => e.event === 'conv.note'));
+  assert.equal(f.queued.length, 0);
+});
