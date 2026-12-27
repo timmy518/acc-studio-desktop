@@ -110,7 +110,7 @@ SITE['/frame-self'] = `<!doctype html><title>Frame</title><iframe src="http://lo
       setTimeout(() => { try { c.kill(); } catch (e) { /* gone */ } resolve([]); }, 8000);
     });
     const base = await mcpTools({}), withB = await mcpTools({ AGENT_CHAT_SETTINGS: '1', AGENT_CHAT_BROWSER: '1' });
-    check('without AGENT_CHAT_BROWSER the browser tool is not offered', base.length === 9 && !base.some(t => t.name === 'browser'), base.map(t => t.name).join(','));
+    check('without AGENT_CHAT_BROWSER the browser tool is not offered', base.length === 7 && !base.some(t => t.name === 'browser'), base.map(t => t.name).join(','));
     const bt = withB.find(t => t.name === 'browser');
     check('with it the browser tool is offered, small, op required', !!bt && JSON.stringify(bt).length < 700 && JSON.stringify(bt.inputSchema.required) === '["op"]' && JSON.stringify(bt.inputSchema.properties.op.enum) === '["open","read","screenshot","wait_user","chrome_read","chrome_click","chrome_fill"]', bt ? JSON.stringify(bt).length : 'none');
 

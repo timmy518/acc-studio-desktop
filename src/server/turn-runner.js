@@ -22,8 +22,11 @@ function createTurnNotes(broadcast) {
   return { preStartNote, flushPreNotes };
 }
 
+const { promptSource } = require('./prompts');
+
 function startEvent(job) {
   return {
+    promptSource: job.promptSource,
     jobId: job.id, agent: job.agent, group: job.sendGroup || null, cwd: job.cwd, mode: job.mode,
     model: job.model || '', effort: job.effort || '', resumeId: job.resumeId, fork: !!job.fork,
     root: job.root || null, cross: !!job.crossFrom, instr: !!job.instr, review: !!job.review,
@@ -73,9 +76,16 @@ function createTurnRunner({
 
   async function startJob(job) {
     // Reserve the queue slot before the first await, including on a cold catalog.
+    job.promptSource = promptSource(job);
     running[job.agent].add(job);
     job.startedAt = new Date().toISOString();
     job.status = 'running';
+    // Also close the queue race on upgrade: an old relay or free-standing
+    // delegation cannot start later when a slot becomes available.
+    if (job.promptSource.kind === 'peer' ||
+        (job.promptSource.kind === 'delegate' && !job.worker && job.delegateFromAgent !== 'gemini')) {
+      return finishJob(job, { ok: false, error: T('지휘 모드에서만 작업을 맡길 수 있습니다.') });
+    }
     try { accounts?.start(job); } catch (e) { return finishJob(job, { ok: false, error: e.message }); }
     if (job.command || job.worker || job.agent === 'codex') {
       if (job.command || job.worker) await command.refreshModels(!!job.queuedWhy, job.worker?.agent);

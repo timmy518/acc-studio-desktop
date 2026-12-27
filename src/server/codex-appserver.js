@@ -18,6 +18,7 @@ const { treeKillOn } = require('./kill-tree');
 const { cliCommand } = require('./cli-command');
 const { addCodexCall } = require('./usage');
 const { T } = require('./i18n');
+const { deniedAssignment } = require('./agent-command');
 const path = require('path');
 
 // How the chat's permission modes map to Codex: its own modes, as in the Codex app (the user's decision, 2026-12-10):
@@ -355,6 +356,15 @@ function createCodexAppServer(deps) {
       }
       if (m.method === 'mcpServer/elicitation/request') {
         const meta = p._meta && typeof p._meta === 'object' ? p._meta : {};
+        if ((p.serverName === 'agentchat' || p.serverName === 'claude') && typeof meta.tool_name === 'string') {
+          const prefix = 'mcp__' + p.serverName + '__';
+          const tool = meta.tool_name.startsWith(prefix) ? meta.tool_name : prefix + meta.tool_name;
+          const denied = deniedAssignment(job, tool, meta.tool_params);
+          if (denied) {
+            deps.onNote(job, denied);
+            return respond(m.id, { action: 'decline', content: null, _meta: null });
+          }
+        }
         // the server name comes from Codex itself; the connector name is whatever the asking server says, so it never stands alone
         const who = (meta.connector_name ? `${short(meta.connector_name, 60)} · ` : '') + T`MCP 서버 ${p.serverName || ''}`;
         if (p.mode === 'url') {

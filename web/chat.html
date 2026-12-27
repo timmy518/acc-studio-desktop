@@ -182,8 +182,8 @@
   <div class="row"><label class="f">턴 시간 제한 <select id="turnLimit"><option value="0">끔</option><option value="30">30분</option><option value="60">1시간</option><option value="120">2시간</option><option value="180">3시간</option><option value="360">6시간</option><option value="720">12시간</option><option value="1440">24시간</option></select></label><span class="is">한 턴이 이 시간을 넘으면 중단합니다. 끄면(기본) 제한 없이 중단 단추로만 멈춥니다. 몇 시간씩 걸리는 작업을 맡긴다면 끈 채로 두세요.</span></div>
   <div class="row"><label class="f">놓친 예약 실행 <select id="missedRuns"><option value="skip">건너뜀</option><option value="1h">1시간 안이면 실행</option><option value="3h">3시간 안이면 실행</option><option value="6h">6시간 안이면 실행</option><option value="12h">12시간 안이면 실행</option><option value="24h">24시간 안이면 실행</option><option value="always">늦어도 실행 (제한 없음)</option></select></label><span class="is">서버가 꺼져 있어 예정 시각을 놓친 예약을, 서버가 다시 켜졌을 때 이 시간 안이면 한 번 실행합니다. 기본은 건너뜀이고, 예약마다 따로 정할 수도 있습니다.</span></div>
   <h3>모델 간 전달·위임</h3>
-  <div class="hint">모델은 작업 중에 다른 모델에게 묻고(그 모델이 작업 중이면 하던 턴에 바로 전달), 스스로 판단해 일을 나눠 맡깁니다. 맡길 때는 5시간·주간 한도가 남은 모델만 고릅니다. 칸을 비워 두면 제한하지 않습니다.</div>
-  <div class="row"><label class="f">단계 제한 <input type="number" id="alDepth" min="0" max="20" placeholder="제한 없음"></label><label class="f">턴당 횟수 <input type="number" id="alPerTurn" min="0" max="100" placeholder="제한 없음"></label><span class="is">단계는 모델이 띄운 턴이 다시 턴을 띄우는 깊이(A→B→C가 2단계), 횟수는 한 턴이 묻거나 보내거나 맡기는 수입니다.</span></div>
+  <div class="hint">일반 모드에서는 작업 중인 모델에 질문하거나 메모를 남길 수 있습니다. 하위 작업은 지휘 모드에서만 배정합니다. AI는 사용자로 지시를 보낼 수 없습니다.</div>
+  <div class="row"><label class="f">단계 제한 <input type="number" id="alDepth" min="0" max="20" placeholder="제한 없음"></label><label class="f">턴당 횟수 <input type="number" id="alPerTurn" min="0" max="100" placeholder="제한 없음"></label><span class="is">단계와 횟수는 지휘 모드의 배정 한도입니다. 질문도 턴당 횟수에 포함됩니다. 빈칸은 한도만 해제합니다.</span></div>
   <div class="row"><label class="f">남길 5시간 한도 % <input type="number" id="alRes5h" min="0" max="100" placeholder="0"></label><label class="f">남길 주간 한도 % <input type="number" id="alResWeek" min="0" max="100" placeholder="0"></label><span class="is">남은 한도가 이 값 이하인 모델에는 맡기지 않습니다. 요금제마다 있는 창만 봅니다.</span></div>
   <h3>커밋 표기</h3>
   <div class="hint">커밋에 사용자와 그 일을 한 모델을 함께 적습니다. 어느 모델을 쓰든 같은 설정이 적용되고, 모델이 직접 만든 커밋에는 저장소에 설치한 commit-msg 훅이 같은 순서를 지키게 합니다.</div>
@@ -392,18 +392,22 @@ function sendKey(s){return userText(s).replace(/\n\((위 파일을 읽어 참고
 function pageRoot(id){const c=state.convs.find(x=>x.members&&x.members.includes(id));if(c)return c.root;for(const k of Object.keys(state.jobs)){const j=state.jobs[k];if(j.sessionId===id&&j.root)return j.root}return id}
 function whoLabel(u,agent){const have=(u.dataset.uagents||'').split(',').filter(Boolean);if(agent&&!have.includes(agent))have.push(agent);const list=Object.keys(NAME).filter(a=>have.includes(a)); // always in the same order, whichever answered first
   u.dataset.uagents=list.join(',');const w=u.querySelector('.who');if(w){w.textContent=(u.dataset.uwho||T('사용자'))+' → '+list.map(a=>NAME[a]).join(' · ');w.className='who '+(list.length>1?'multi':list[0]||'')}}
-// who a request came from: the user, or a model of this window (a delegated sub-task, a message from another conversation, an automatic review, a debate turn)
-function sender(s){s=String(s||'').replace(/^\s+/,'');return /^\[(위임|Delegated task)/.test(s)?T('다른 모델이 맡김'):/^\[(다른 대화의 모델이 보냄|Sent by a model of another conversation)/.test(s)?T('다른 대화의 모델'):/^\[(자동 검토|Auto review)\]/.test(s)?T('자동 검토'):/^\[(토론 모드|Debate \d)/.test(s)?T('토론'):T('사용자')}
+function inputKey(e) {
+  const text=sendKey(e.summary??e.request??e.text);
+  if(!text)return '';
+  const src=inputSource(e);
+  return JSON.stringify([src.kind,src.agent,src.number,text]);
+}
 // several notes in a row fold into one line that opens
 function noteCount(g){g.querySelector('summary').textContent=T('알림 {0}개', g.querySelectorAll('.card.note').length)}
 function putCard(list,c,e){if(e.role==='note'&&!e.geminiWeb){const last=list.lastElementChild;if(last&&last.classList.contains('notes')){last.appendChild(c);noteCount(last);return}
     if(last&&last.classList.contains('note')){const g=document.createElement('details');g.className='notes';g.innerHTML='<summary></summary>';list.replaceChild(g,last);g.appendChild(last);g.appendChild(c);noteCount(g);return}}
   list.appendChild(c)}
 function ultraChip(div,e){if(userText(e.summary)===String(e.summary||'')||div.querySelector('.uchip'))return;const m=div.querySelector('.meta');if(!m)return;const uc=document.createElement('span');uc.className='uchip';uc.title=T('다중 에이전트 워크플로 허용(ultracode)을 켜고 보낸 요청');uc.textContent=T('울트라코드');m.insertBefore(uc,m.querySelector('.ctx,.menuwrap,button'))}
-function sameSend(e){const a=state.ucards&&state.ucards.get(sendKey(e.summary));if(!a)return null;const t=new Date(e.ts).getTime(),r=pageRoot(e.session_id);for(const x of a){if(Math.abs(t-x.t)<=120000&&x.el.isConnected&&pageRoot(x.sid)===r&&!(x.el.dataset.uagents||'').split(',').includes(e.agent))return x.el}return null} // the same model twice means the request was sent again: that is a card of its own
-function noteUser(e,div){div.dataset.uagents=e.agent;div.dataset.uwho=sender(e.summary);if(!state.ucards)state.ucards=new Map();const k=sendKey(e.summary),a=state.ucards.get(k)||[];a.push({t:new Date(e.ts).getTime(),el:div,sid:e.session_id});state.ucards.set(k,a)}
+function sameSend(e){const a=state.ucards&&state.ucards.get(inputKey(e));if(!a)return null;const t=new Date(e.ts).getTime(),r=pageRoot(e.session_id);for(const x of a){if(Math.abs(t-x.t)<=120000&&x.el.isConnected&&pageRoot(x.sid)===r&&!(x.el.dataset.uagents||'').split(',').includes(e.agent))return x.el}return null} // the same model twice means the request was sent again: that is a card of its own
+function noteUser(e,div){div.dataset.uagents=e.agent;div.dataset.uwho=sender(e);div.dataset.origin=inputSource(e).kind;if(!state.ucards)state.ucards=new Map();const k=inputKey(e),a=state.ucards.get(k)||[];a.push({t:new Date(e.ts).getTime(),el:div,sid:e.session_id});state.ucards.set(k,a)}
 // the live request card of the same send gives way to the recorded one, and its models' names move there
-function foldLiveUser(e,div){const k=sendKey(e.summary),t=new Date(e.ts).getTime(),r=pageRoot(e.session_id);
+function foldLiveUser(e,div){const k=inputKey(e),t=new Date(e.ts).getTime(),r=pageRoot(e.session_id);
   for(const u of document.querySelectorAll('#live .card.user')){if(u.dataset.tkey!==k||Math.abs(t-Number(u.dataset.uts||0))>120000)continue;
     const mine=(u.dataset.jobs||'').split(' ').filter(Boolean).some(id=>{const j=state.jobs[id];return j&&(j.sessionId===e.session_id||(j.root&&j.root===r))});if(!mine)continue;
     for(const a of (u.dataset.uagents||'').split(',').filter(Boolean))whoLabel(div,a);u.style.display='none'}}
@@ -415,7 +419,7 @@ function card(e){
     pending._gemini=e;return pending;
   }
   if(e.role==='note'){const nd=document.createElement('div');nd.className='card note '+agentClass(e.agent);nd.dataset.ts=e.ts||'';nd.innerHTML=T('<div class="meta"><span class="who">알림</span><span>{0}', kst(e.ts))+'</span><span>⌂ '+esc(e.project||'?')+'</span><button class="sm" data-pick="'+esc(e.session_id||'')+T('" data-agent="{0}">이 대화 선택</button></div><div class="body">{1}', esc(e.agent||''), md(e.summary||''))+'</div>';return nd}
-  const who=(e.role==='user'?sender(e.summary)+' → ':'')+agentName(e.agent);
+  const who=(e.role==='user'?sender(e)+' → ':'')+agentName(e.agent);
   const div=document.createElement('div');div.className='card '+agentClass(e.agent)+(e.role==='user'?' user':'');div.dataset.sid=e.session_id||'';div.dataset.agent=e.agent||'';div.dataset.ts=e.ts||'';
   const long=String(e.summary||'').length>1200;
   div.innerHTML='<div class="meta"><span class="who '+esc(agentClass(e.agent))+'">'+esc(who)+'</span><span>'+kst(e.ts)+'</span>'+(e.host?'<span class="ctx">'+esc(e.host)+'</span>':'')+'<span class="ctx">⌂ '+esc(e.project||'?')+'</span><span class="ctx" title="'+T('{0}">세션 {1}', esc(e.session_id||''), esc(shortId(e.session_id)))+'</span><button class="sm" data-pick="'+esc(e.session_id||'')+T('" data-agent="{0}">이 대화 선택</button>{1}', esc(e.agent||''), (e.role!=='user'?Object.keys(NAME).filter(a=>a!==e.agent&&!(a==='antigravity'&&state.meta&&state.meta.agy===false)).map(a=>'<button class="sm" data-review="'+esc(a)+'">'+T('{0}에게 검토시키기</button>', esc(NAME[a]))).join(''):''))+'<button class="sm" data-cmd="'+esc(sessionRef(e))+'" title="'+esc(T('이 세션을 가리키는 ID를 복사합니다. 다른 대화나 모델에게 붙여 넣어 이 세션을 가리킬 때 씁니다'))+'">'+esc(T('세션 ID 복사'))+'</button>'+(long?T('<button class="sm" data-more="1">전체 보기</button>'):'')+'</div><div class="body'+(long?' clamp':'')+'">'+md(e.role==='user'?userText(e.summary):e.summary||'')+'</div>';
@@ -1625,22 +1629,47 @@ function attachSteps(div,e){if(!e.session_id)return;div._stepEntry=e;const norm=
 function liveCard(j){
   let div=document.getElementById('live-'+j.jobId);
   if(!div){div=document.createElement('div');div.id='live-'+j.jobId;div.className='card live '+agentClass(j.agent);
-    div.innerHTML='<div class="meta"><span class="who '+esc(agentClass(j.agent))+'">'+T('{0} · 진행 중</span><span>{1}', esc(agentName(j.agent)), kst(j.startedAt||new Date().toISOString()))+'</span><span>⌂ '+esc((j.cwd||'').split(/[\\/]/).pop())+'</span>'+(j.model||j.effort?'<span>'+esc((j.model||T('기본 모델'))+(j.effort?' · '+j.effort:''))+'</span>':'')+(j.instr?T('<span title="고정 지시문이 요청 앞에 붙었습니다">지시문</span>'):'')+(j.review?T('<span title="상대 모델의 답을 자동으로 검토하는 턴">자동 검토</span>'):'')+(j.ultracode?T('<span title="다중 에이전트 워크플로 허용(ultracode)">울트라코드</span>'):'')+(j.forkFrom?T('<span title="원본 대화에서 갈라낸 새 대화의 첫 턴">포크</span>'):'')+(j.relayFrom?T('<span title="다른 대화에서 전달된 요청">{0}', (j.relayBy==='agent'?T('다른 대화의 모델이 보냄'):T('전달됨')))+'</span>':'')+(j.team?T('<span title="팀 작업의 한 단계">팀</span>'):'')+(j.delegateFrom?T('<span title="같은 대화의 다른 모델이 맡긴 하위 작업">{0}가 위임</span>', esc(agentName(j.delegateFrom))):'')+(j.role?T('<span title="이 대화의 역할">역할: {0}', esc(j.role))+'</span>':'')+'<span class="js">'+(j.cross?T('상대의 대화를 읽고 이어 답하는 중'):'')+'</span><button class="sm" data-stopjob="'+T('{0}" title="이 작업만 중단">중단</button></div><div class="body"></div><div class="tools"></div>', esc(j.jobId));
+    div.innerHTML='<div class="meta"><span class="who '+esc(agentClass(j.agent))+'">'+T('{0} · 진행 중</span><span>{1}', esc(agentName(j.agent)), kst(j.startedAt||new Date().toISOString()))+'</span><span>⌂ '+esc((j.cwd||'').split(/[\\/]/).pop())+'</span>'+(j.model||j.effort?'<span>'+esc((j.model||T('기본 모델'))+(j.effort?' · '+j.effort:''))+'</span>':'')+(j.instr?T('<span title="고정 지시문이 요청 앞에 붙었습니다">지시문</span>'):'')+(j.review?T('<span title="상대 모델의 답을 자동으로 검토하는 턴">자동 검토</span>'):'')+(j.ultracode?T('<span title="다중 에이전트 워크플로 허용(ultracode)">울트라코드</span>'):'')+(j.forkFrom?T('<span title="원본 대화에서 갈라낸 새 대화의 첫 턴">포크</span>'):'')+(j.relayFrom&&!j.delegateFrom?T('<span title="다른 대화에서 전달된 요청">{0}', (j.relayBy==='agent'?T('다른 대화의 모델이 보냄'):T('전달됨')))+'</span>':'')+(j.team?T('<span title="팀 작업의 한 단계">팀</span>'):'')+(j.delegateFrom?T('<span title="같은 대화의 다른 모델이 맡긴 하위 작업">{0}가 위임</span>', esc(agentName(j.delegateFrom))):'')+(j.role?T('<span title="이 대화의 역할">역할: {0}', esc(j.role))+'</span>':'')+'<span class="js">'+(j.cross?T('상대의 대화를 읽고 이어 답하는 중'):'')+'</span><button class="sm" data-stopjob="'+T('{0}" title="이 작업만 중단">중단</button></div><div class="body"></div><div class="tools"></div>', esc(j.jobId));
     div.querySelector('button[data-stopjob]').onclick=ev=>{ev.target.disabled=true;fetch('/api/stop',{method:'POST',headers:{'Content-Type':'application/json','X-Agent-Chat':'1'},body:JSON.stringify({jobId:j.jobId})})};
     renderCommandJob(div,j);
     // a batch sent to several models shows the request once, above the models' cards
-    const mate=j.group?[...document.querySelectorAll('#live .card.user')].find(x=>x.dataset.group===j.group):null;
+    const mate=j.group?[...document.querySelectorAll('#live .card.user')].find(x=>x.dataset.group===j.group&&x.dataset.tkey===inputKey(j)):null;
     if(mate){mate.dataset.jobs=(mate.dataset.jobs||'')+' '+j.jobId;whoLabel(mate,j.agent)}
-    else{const u=document.createElement('div');u.className='card user '+agentClass(j.agent);u.innerHTML='<div class="meta"><span class="who '+T('{0}">사용자 → {1}', esc(agentClass(j.agent)), esc(agentName(j.agent)))+'</span><span>'+T('{0}</span><span>보냄</span></div><div class="body">{1}', kst(j.startedAt||new Date().toISOString()), md(userText(j.text)))+'</div>';
-      if(j.worker)u.querySelector('.who').textContent=T('지휘 모델 → {0} #{1}',agentName(j.agent),j.worker.number);
-      u.id='liveu-'+j.jobId;u.dataset.jobs=j.jobId;u.dataset.uagents=j.agent;u.dataset.tkey=sendKey(j.text);u.dataset.uts=String(new Date(j.startedAt||Date.now()).getTime());if(j.group)u.dataset.group=j.group;$('#live').appendChild(u)}
+    else{const u=document.createElement('div');
+      u.className='card user '+(Object.hasOwn(NAME,j.agent)?j.agent:'');
+      u.dataset.uwho=sender(j);u.dataset.origin=inputSource(j).kind;
+      u.innerHTML='<div class="meta"><span class="who"></span><span>'+kst(j.startedAt||new Date().toISOString())+'</span><span>'+esc(T('보냄'))+'</span></div><div class="body">'+md(userText(j.text))+'</div>';
+      whoLabel(u,j.agent);
+      u.id='liveu-'+j.jobId;u.dataset.jobs=j.jobId;u.dataset.uagents=j.agent;u.dataset.tkey=inputKey(j);u.dataset.uts=String(new Date(j.startedAt||Date.now()).getTime());if(j.group)u.dataset.group=j.group;$('#live').appendChild(u)}
     $('#live').appendChild(div);if(state.atBottom&&liveJobVisible(j))scrollBottom()}
   return div;
+}
+// A live upgrade may leave an older queue or replay stream in the host.
+// Prefer its job record to a label inferred from a header the user can quote.
+async function syncLiveSender(j, event, queued) {
+  if (!j.promptSource && (queued || event.replay) &&
+      ((j.worker && !j.delegateFrom) || (!j.worker && legacySource(event.text)!=='user'))) {
+    try {
+      const res=await fetch('/api/job?id='+encodeURIComponent(j.jobId),{cache:'no-store'});
+      if(!res.ok)return;
+      const info=await res.json();
+      if(state.jobs[j.jobId]!==j || j.promptSource || info.id!==j.jobId || info.agent!==j.agent || !info.promptSource?.kind)return;
+      j.promptSource=info.promptSource;
+    } catch { return; }
+  }
+  const u=document.getElementById('liveu-'+j.jobId);
+  if(!u || !j.promptSource)return;
+  const source={...j,text:event.text};
+  u.dataset.uwho=sender(source);
+  u.dataset.origin=inputSource(source).kind;
+  u.dataset.tkey=inputKey(source);
+  whoLabel(u,j.agent);
 }
 function onEvent(type,d){
   const prevSt=(state.jobs[d.jobId]||{}).status;
   const nextSt=type==='job.done'?'done':type==='job.queued'?'queued':type==='job.start'?'running':(prevSt||'running');
   const j=state.jobs[d.jobId]=Object.assign(state.jobs[d.jobId]||{},d,{status:nextSt});
+  if(type==='job.start'||type==='job.queued')syncLiveSender(j,d,type==='job.queued');
   // an event that comes before the job's model and request are known (a note sent before job.start) waits for them: drawn at once,
   // the request card read "사용자 → undefined" with an empty body
   if(!j.agent&&type!=='job.done'&&!document.getElementById('live-'+d.jobId)){(j.early=j.early||[]).push([type,d]);return}
@@ -1730,7 +1759,7 @@ function endMark(card,cls){card.classList.add('ended',cls);card.classList.remove
 // same send is still running, the finished live card gives way to the card drawn from that record. The request itself often has no record
 // yet (the CLIs write a stopped request only with their next finished turn), so the card then brings a request card of its own; a record
 // of that request arriving later folds into it (endedReq).
-function endedReq(e){const a=state.ucards&&state.ucards.get(sendKey(e.summary));if(!a)return null;const t=new Date(e.ts).getTime(),r=pageRoot(e.session_id);for(const x of a){if(x.el.isConnected&&Math.abs(t-x.t)<=120000&&pageRoot(x.sid)===r&&(x.el.dataset.endagents||'').split(' ').includes(e.agent))return x.el}return null}
+function endedReq(e){const a=state.ucards&&state.ucards.get(inputKey(e));if(!a)return null;const t=new Date(e.ts).getTime(),r=pageRoot(e.session_id);for(const x of a){if(x.el.isConnected&&Math.abs(t-x.t)<=120000&&pageRoot(x.sid)===r&&(x.el.dataset.endagents||'').split(' ').includes(e.agent))return x.el}return null}
 function sendSettled(id){for(const u of document.querySelectorAll('#live .card.user')){const ids=(u.dataset.jobs||'').split(' ').filter(Boolean);if(ids.includes(id)&&ids.some(x=>x!==id&&state.jobs[x]&&state.jobs[x].status!=='done'))return false}return true}
 function endedCard(r,ref){const cls=endClass(r);const div=document.createElement('div');div.className='card ended '+cls+' '+agentClass(r.agent);
   div.dataset.endjob=r.jobId;div.dataset.agent=r.agent||'';div.dataset.sid=r.session_id||'';div.dataset.ts=r.ts||'';
@@ -1763,9 +1792,9 @@ function endedOnAnswer(r){if(!r.tail)return false;const norm=x=>String(x||'').re
     return true}
   return false}
 // ref: in the whole view, a record of the same session (its project, host and folder)
-function endedPut(r,ref){const k=sendKey(r.request||''),t=Date.parse(r.started||r.ts),root=pageRoot(r.session_id);let req=null;
+function endedPut(r,ref){const k=inputKey(r),t=Date.parse(r.started||r.ts),root=pageRoot(r.session_id);let req=null;
   for(const x of (k&&state.ucards&&state.ucards.get(k))||[]){if(x.el.isConnected&&Math.abs(x.t-t)<=120000&&pageRoot(x.sid)===root){req=x.el;break}}
-  if(!req&&k&&state.f.user){const from=state.sel||ref||{};const e={role:'user',agent:r.agent,session_id:r.session_id,ts:r.started||r.ts,summary:r.request,project:from.project||'',host:state.sel?'':from.host||'',cwd:from.cwd||''};
+  if(!req&&k&&state.f.user){const from=state.sel||ref||{};const e={role:'user',agent:r.agent,session_id:r.session_id,ts:r.started||r.ts,summary:r.request,promptSource:r.promptSource,worker:r.worker,project:from.project||'',host:state.sel?'':from.host||'',cwd:from.cwd||''};
     req=card(e);req.dataset.endreq=r.jobId;$('#list').insertBefore(req,listAt(e.ts));noteUser(e,req);foldLiveUser(e,req)}
   const div=endedCard(r,ref);
   if(req){whoLabel(req,r.agent);req.dataset.endagents=((req.dataset.endagents||'')+' '+r.agent).trim();endedAfter(req,div,r)}
@@ -2424,6 +2453,12 @@ $('#cfgToggle').onclick=()=>$('#composer').classList.toggle('open');
 function fxFollow(){const w=document.querySelector('.cbar .menuwrap.fx.open');if(w)placeMenu(w)}
 $('#crow').addEventListener('scroll',fxFollow,{passive:true});addEventListener('resize',()=>{fxFollow();crowSync()});
 if(window.ResizeObserver)new ResizeObserver(()=>crowSync()).observe($('#crow'));
+// Stop all can disappear when a job finishes. The open menu moves with its
+// button on phones even though the viewport width has not changed.
+new MutationObserver(()=>{
+  const w=$('#ctxWrap');
+  if(w.classList.contains('open'))placeMenu(w);
+}).observe($('#stop'),{attributes:true,attributeFilter:['style']});
 // ---- settings: what "기본" means for each model, the composer's starting choices, a few switches ----
 function dfAll(){return (state.meta&&state.meta.settings&&state.meta.settings.defaults)||{}}
 function dfOf(a){return dfAll()[a]||{}}

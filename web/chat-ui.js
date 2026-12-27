@@ -1,5 +1,51 @@
 'use strict';
 
+// Text matching is only for old records. It is never a permission check.
+function legacySource(text) {
+  const s = String(text || '').trimStart();
+  if (/^\[(?:AI 발신|AI sender|AI 메시지|AI message|다른 대화의 모델이 보냄|다른 창의 모델이 보낸 메시지|Message from the model in another window|Sent by a model of another conversation|사용자 지시|User instruction|질문 #|Question #|답 #|Answer #|알림 ·|Note ·|위임 결과|Delegation result|지휘 모델의 추가 지시|Lead guidance)/i.test(s)) return 'peer';
+  if (/^\[(?:위임(?: 작업)?|Delegated task|하위 에이전트|Worker|Working with Gemini Web|Gemini Web(?:과)? 협업|(?:입력자:\s*)?AI 위임|(?:Sender:\s*)?AI assignment)(?:[\] ·:#]|$)/i.test(s)) return 'delegate';
+  if (/^\[(?:자동 검토|Auto review)\]/.test(s)) return 'review';
+  if (/^\[(?:토론 모드|Debate \d)/.test(s)) return 'debate';
+  if (/^\[(?:다른 대화에서 전달됨|사용자가 다른 대화에서 전달함|Passed on by the user from another conversation|Forwarded from another conversation|사용자 직접 전달|User forward)/i.test(s)) return 'forward';
+  return 'user';
+}
+function inputSource(e) {
+  // Old live servers may replay the worker or relay fields without promptSource.
+  const stored=e.promptSource||e.workflow?.promptSource;
+  if(stored?.kind)return stored;
+  if(e.parentJob||e.relayKind==='delegate'||e.workflow?.type==='delegate'||e.workflow?.worker)
+    return {kind:'delegate',number:e.workflow?.worker?.number};
+  if(e.relayKind==='instruction'||e.workflow?.type==='relay'&&e.relayBy==='agent')return {kind:'peer'};
+  if(e.reviewOf||e.workflow?.type==='review')return {kind:'review'};
+  if(e.teamRun||e.workflow?.type==='team')return {kind:'team'};
+  if(e.debate||e.workflow?.type==='debate')return {kind:'debate'};
+  if(e.workflow?.type==='schedule')return {kind:'schedule'};
+  if(e.worker||e.delegateFrom)return {kind:'delegate',agent:e.delegateFrom,number:e.worker?.number};
+  if(e.relayBy==='agent')return {kind:'peer'};
+  if(e.relayBy==='user')return {kind:'forward'};
+  if(e.review)return {kind:'review'};
+  if(e.team)return {kind:'team'};
+  return {kind:legacySource(e.summary??e.request??e.text)};
+}
+function sender(e) {
+  const src=inputSource(e);
+  if(src.kind==='delegate'){
+    const models={claude:'Claude',codex:'Codex',antigravity:'Antigravity',gemini:'Gemini Web'};
+    const actor=Object.hasOwn(models,src.agent)?models[src.agent]:'';
+    if(!actor)return T('AI 위임');
+    return Number.isSafeInteger(src.number)?T('AI 위임 · {0} #{1}',actor,src.number):T('AI 위임 · {0}',actor);
+  }
+  if(src.kind==='peer')return T('AI 메시지');
+  if(src.kind==='forward')return T('사용자 직접 전달');
+  if(src.kind==='review')return T('자동 검토');
+  if(src.kind==='debate')return T('토론');
+  if(src.kind==='team')return T('팀 작업');
+  if(src.kind==='schedule')return T('예약 실행');
+  return src.kind==='user'?T('사용자'):T('시스템');
+}
+// End of shared prompt labels.
+
 // ---- helper sessions: what the models started by themselves inside a conversation ----
 // Codex's own threads (codex-child-sessions.js) and, since 1.6.0, Claude's subagents (claude-subagents.js, newest first).
 // They fold under the conversation's row in the sidebar; a helper's work log opens in the side panel column (#childPanel),

@@ -34,7 +34,7 @@ function partA() {
   try {
     i18n.setLang('en');
     const en = Object.fromEntries(['question', 'instruction', 'answer', 'result', 'notice'].map(k => [k, m.format(msg(k))]));
-    check('A1 English messages between turns', /^\[Question #7 · Claude in 'Cart'\] hello\n\(A question from another model/.test(en.question) && /^\[User instruction #7 · /.test(en.instruction) && /^\[Answer #3 · /.test(en.answer) && /^\[Delegation result · .*delegate_status\(child_job_id=j9\)/s.test(en.result) && /^\[Note · /.test(en.notice), JSON.stringify(en));
+    check('A1 English messages between turns', /^\[Question #7 · Claude in 'Cart'\] hello\n\(A question from another model/.test(en.question) && /^\[AI message\]/.test(en.instruction) && /^\[Answer #3 · /.test(en.answer) && /^\[Delegation result · .*delegate_status\(child_job_id=j9\)/s.test(en.result) && /^\[Note · /.test(en.notice), JSON.stringify(en));
     check('A2 no Korean in them', !Object.values(en).some(t => HANGUL.test(t)), JSON.stringify(en));
     i18n.setLang('ko');
     const ko = m.format(msg('question'));
@@ -52,13 +52,26 @@ function grab(src, name) { // a one-line function of a page script: `function na
 function partB() {
   const T = (s, ...v) => String(s).replace(/\{(\d+)\}/g, (x, i) => (v[i] !== undefined ? v[i] : x));
   const chat = fs.readFileSync(path.join(ROOT, 'web', 'chat.html'), 'utf8').replace(/\r\n/g, '\n');
+  const sharedUI = fs.readFileSync(path.join(ROOT, 'web', 'chat-ui.js'), 'utf8');
   const cx = vm.createContext({ T });
-  vm.runInContext([grab(chat, 'userText'), grab(chat, 'sendKey'), grab(chat, 'sender')].join('\n'), cx);
-  const sender = s => vm.runInContext(`sender(${JSON.stringify(s)})`, cx), sendKey = s => vm.runInContext(`sendKey(${JSON.stringify(s)})`, cx);
-  check('B1 who sent a request: both languages', sender('[위임] a') === '다른 모델이 맡김' && sender('[Delegated task] a') === '다른 모델이 맡김'
-    && sender('[Sent by a model of another conversation: x] y') === '다른 대화의 모델' && sender('[다른 대화의 모델이 보냄: x] y') === '다른 대화의 모델'
+  vm.runInContext([grab(chat, 'userText'), grab(chat, 'sendKey'), sharedUI.slice(sharedUI.indexOf('function legacySource('),sharedUI.indexOf('// End of shared prompt labels.')), chat.slice(chat.indexOf('function inputKey('),chat.indexOf('// several notes in a row'))].join('\n'), cx);
+  const sender = s => vm.runInContext(`sender({summary:${JSON.stringify(s)}})`, cx), sendKey = s => vm.runInContext(`sendKey(${JSON.stringify(s)})`, cx);
+  check('B1 who sent a request: both languages', sender('[위임] a') === 'AI 위임' && sender('[Delegated task] a') === 'AI 위임'
+    && sender('[Sent by a model of another conversation: x] y') === 'AI 메시지' && sender('[다른 대화의 모델이 보냄: x] y') === 'AI 메시지'
     && sender('[Auto review] x') === '자동 검토' && sender('[자동 검토] x') === '자동 검토' && sender('[Debate 1/4] Topic: x') === '토론' && sender('[토론 모드 1/4] 주제: x') === '토론'
     && sender('Please fix it') === '사용자', [sender('[Delegated task] a'), sender('[Auto review] x'), sender('[Debate 1/4] Topic: x')].join(' | '));
+  check('B1a both forms from the incident are AI assignments', sender('[위임 작업 · Codex가 맡김] ...') === 'AI 위임' &&
+    sender('[Delegated task · Codex] ...') === 'AI 위임' && sender('[사용자 지시 전달 · test]') === 'AI 메시지');
+  const {legacySource} = require(path.join(ROOT,'src','server','prompts.js'));
+  check('B1a2 previously delivered AI results are messages, never direct instructions or new assignments',
+    ['[위임 결과 · Codex] ok','[Delegation result · Codex] ok','[사용자 지시 #3 · Claude] ok','[User instruction #3 · Claude] ok']
+      .every(text => sender(text) === 'AI 메시지' && legacySource(text) === 'peer'));
+  const direct = {summary:'[위임] hello',promptSource:{kind:'user'}};
+  const delegated = {summary:direct.summary,promptSource:{kind:'delegate',agent:'codex',number:4}};
+  check('B1b stored identity wins and prevents false grouping', cx.sender(direct) === '사용자' &&
+    cx.sender(delegated) === 'AI 위임 · Codex #4' && cx.inputKey(direct) !== cx.inputKey(delegated));
+  check('B1c version details use the stored sender or a legacy parent job', cx.sender({workflow:{promptSource:delegated.promptSource}}) === 'AI 위임 · Codex #4' &&
+    cx.sender({parentJob:'lead',request:'user'}) === 'AI 위임' && cx.sender({workflow:{promptSource:direct.promptSource},request:'[위임] hi'}) === '사용자');
   const ul = 'ultracode — this request may use multi-agent workflows (the Workflow tool) (a setting the user turned on).\nFix it';
   check('B2 the ultracode line and the attached-files note leave the request key in both languages',
     sendKey(ul) === 'Fix it' && sendKey('ultracode — 이 요청에는 다중 에이전트 워크플로(Workflow 도구) 사용을 허용한다(사용자가 켠 설정).\n고쳐 줘') === '고쳐 줘'
@@ -102,7 +115,7 @@ async function partC() {
     const a = await send('claude', 'Say hello', { resume: false });
     const pa = await promptOf(a); const ja = await done(a);
     const headA = pa ? pa.prompt.slice(0, Math.max(0, pa.prompt.lastIndexOf(END))) : '';
-    check('C2 a new session\'s prompt starts with the English window notes and window tools notice', /^\[Notes from this window and standing instructions\]\n/.test(headA) && headA.includes('[Window tools] This window has the agentchat MCP tools'), headA.slice(0, 300));
+    check('C2 a new session\'s prompt starts with the English window notes and window tools notice', /^\[Notes from this window and standing instructions\]\n/.test(headA) && headA.includes('[Window tools] Find conversations'), headA.slice(0, 300));
     check('C3 nothing Korean in what the window put before the request', !!headA && !HANGUL.test(headA), (headA.match(/.{0,40}[\uAC00-\uD7AF].{0,40}/) || [''])[0]);
     // an automatic review of a Codex answer: the review turn's prompt in English
     const c1 = await send('codex', 'Write a test plan', { resume: false });

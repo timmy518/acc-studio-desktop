@@ -48,6 +48,7 @@ function createProjectRecords({
     const cm = sessions.settings.commit || {};
     return {
       AGENT_CHAT_CONV: jobRoot(job) || '',
+      AGENT_CHAT_PROMPT_SOURCE: job?.promptSource ? JSON.stringify(job.promptSource) : '',
       AGENT_CHAT_PROJECT: (job && job.project) || '',
       AGENTS_PROJECT_MAP: PROJECT_MAP,
       AGENT_CHAT_AGENT: (job && job.agent) || '',

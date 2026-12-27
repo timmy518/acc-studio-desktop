@@ -340,11 +340,19 @@ return [
   { name: 'chat-lead-composer', title: '지휘 모드 · 전송 전 확인', url: '/#c=@fix',
     prep: leadSetup(false,true), clip: '#composer', pad: 0, desc: '전송 전 지휘 모델과 하위 인원을 확인하고 변경하거나 지휘를 끌 수 있습니다.' },
   { name: 'chat-lead-running', title: '지휘 모드 · 자동 배정', url: '/#c=@fix', late: true, height: 1240,
-    prep: [...leadSetup(true,true), { click: '#go' }, { waitFor: '#live .who[data-worker="2"]', ms: 15000, wait: 800 }],
+    prep: [...leadSetup(true,true), { click: '#go' }, { waitFor: '#live .who[data-worker="2"]', ms: 15000, wait: 800 },
+      { eval: `(() => {
+        const label = el => el.querySelector('.who')?.textContent || '';
+        const direct = document.querySelector('#live .card.user[data-origin="user"]');
+        const children = [...document.querySelectorAll('#live .card.user[data-origin="delegate"]')];
+        if (!direct || !/^(사용자|User) → /.test(label(direct)) || children.length!==2 ||
+            children.some(el=>!/^(AI 위임|AI assignment) · Claude #[12] → /.test(label(el)))) throw Error('Wrong live prompt sender');
+      })()` }],
     clip: '#live', pad: 2, desc: '주문 금액을 검토하는 두 작업에 지휘 모델이 선택한 모델과 강도, 난이도, 이유가 표시됩니다.',
     after: [{ release: 'lead-demo', wait: 4500 }, { eval: 'location.reload()', wait: 2600 },
       { waitFor: '#list .commandJob', text: lang==='en'?'Rounding tests':'반올림 시험', ms: 10000 },
       { eval: `(() => { const rows=[...document.querySelectorAll('#list .commandJob')];
+        if (![...document.querySelectorAll('#list .card.user[data-origin="delegate"] .who')].some(e=>/Claude #2 → /.test(e.textContent)))throw Error('Wrong saved prompt sender');
         if (rows.length < 3 || !rows.some(e=>e.textContent.includes('gpt-6-luna')&&e.textContent.includes('medium')) || !document.querySelector('#leadBar').hidden)throw Error('Lead history or reset failed'); })()` }] },
   { name: 'chat-composer-multi', title: '입력줄 · 여러 모델', url: '/#c=@rounding', prep: [{ click: '#agBoth', wait: 600 }], clip: '#composer', pad: 0,
     desc: '「여러 모델」을 누른 모습. 첫 줄의 모델 탭을 눌러 받는 모델을 넣고 빼고(고른 탭에 √), 둘째 줄에는 고른 모델마다 「■ 모델 · 강도 ▾」 단추(■는 그 모델의 색)와 Claude 단추 뒤의 「↯ 울트라코드」가 나옵니다. 보낼 대화 안내도 여러 모델로 바뀝니다.' },
@@ -518,9 +526,15 @@ return [
   // taller than the default: the English answers are longer and would run under the composer
   { name: 'chat-multi-answers', title: '여러 모델 답 나란히', url: '/#c=@rounding', height: 1000, prep: [{ scroll: '#scroll', to: 'top' }],
     clip: [{ sel: '#list .card.user', text: D.m.rounding }, { sel: '#list .cmp' }], pad: 6, desc: '한 요청을 세 모델에 함께 보낸 결과. 요청 카드는 하나(사용자 → Claude · Codex · Antigravity)이고 답은 「같은 요청에 대한 답 3개」로 나란히 놓입니다. 「☰ 위아래로 보기」로 바꿀 수 있습니다.' },
-  { name: 'chat-delegation', title: '위임 요청과 결과', url: '/#c=@fix', height: 1200, prep: [{ scroll: '#scroll', to: '#list .card.user', text: ui('다른 모델이 맡김'), offset: 90 }],
-    clip: [{ sel: '#list .card.user', text: ui('다른 모델이 맡김') }, { sel: '#list .card.codex:not(.user)', text: D.m.codexReview }, { sel: '#list .card.claude:not(.user)', text: D.m.reviewSum }], pad: 6,
-    desc: 'Claude가 Codex에게 검토를 맡긴 턴. 「다른 모델이 맡김 → Codex」 요청 카드(맡긴 지시 전문), Codex의 결과 카드, 그 결과를 정리한 Claude의 답.' },
+  { name: 'chat-delegation', title: '위임 요청과 결과', url: '/#c=@fix', height: 1280, prep: [
+      { eval: `(() => {
+        const tags = [...document.querySelectorAll('#list .card.user .who')].map(el=>el.textContent);
+        if (!tags.some(t=>/^(AI 위임|AI assignment) · Claude #1 → Codex$/.test(t)) ||
+            !tags.some(t=>/^(사용자|User) → Codex$/.test(t))) throw Error('Missing sender on saved requests to Codex');
+      })()` },
+      { scroll: '#scroll', to: '#list .card.user', text: ui('AI 위임 · {0} #{1}', 'Claude', 1), offset: 90 }],
+    clip: [{ sel: '#list .card.user', text: ui('AI 위임 · {0} #{1}', 'Claude', 1) }, { sel: '#list .card.codex:not(.user)', text: D.m.codexReview }, { sel: '#list .card.claude:not(.user)', text: D.m.reviewSum }, { sel: '#list .card.user[data-origin="user"]', text: ui('사용자') + ' → Codex' }], pad: 6,
+    desc: 'Codex가 받은 두 요청입니다. Claude가 맡긴 첫 작업에는 「AI 위임 · Claude #1 → Codex」가, 사용자가 직접 보낸 후속 질문에는 「사용자 → Codex」가 표시됩니다.' },
   { name: 'chat-review', title: '자동 검토 턴', url: '/#c=@readme', prep: [{ scroll: '#scroll', to: 'bottom' }],
     clip: [{ sel: '#list .card.user', text: ui('자동 검토') }, { sel: '#list .card.claude:not(.user)', text: D.m.reviewed }], pad: 6, desc: '「자동 검토 → Claude」 요청 카드와 Claude의 검토 답. 이 대화는 고른 대화 줄에서 「자동 검토: Claude가 검토」로 켜 두어 Codex 답이 끝날 때마다 검토 턴이 붙습니다.' },
 

@@ -61,6 +61,19 @@ function appendCentral(lines) {
   catch (e) { try { fs.mkdirSync(path.dirname(LOCAL_PENDING), { recursive: true }); fs.appendFileSync(LOCAL_PENDING, lines.join('')); } catch (e2) { /* lost */ } return false; }
 }
 // The real request: inside <USER_REQUEST>…</USER_REQUEST>, after any context the unified chat put in front of it.
+// The server supplies authorship out of band. Hooks also run independently
+// of the window. Never copy arbitrary names or fields into the conversation.
+function promptSource(raw) {
+  try {
+    const value = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!value || !['user','forward','delegate','peer','review','team','debate','schedule','system'].includes(value.kind)) return;
+    const source = { kind: value.kind };
+    if (['claude','codex','antigravity','gemini'].includes(value.agent)) source.agent = value.agent;
+    if (Number.isSafeInteger(value.number) && value.number > 0) source.number = value.number;
+    return source;
+  } catch { return undefined; }
+}
+
 function userText(raw) {
   let s = String(raw || ''); const m = s.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/); if (m) s = m[1];
   const i = s.lastIndexOf(CONTEXT_END); if (i >= 0) s = s.slice(i + CONTEXT_END.length);
@@ -127,7 +140,7 @@ if (EVENT === 'stop') {
   if (process.env.AGENT_CHAT_PROJECT) base.project_id = process.env.AGENT_CHAT_PROJECT;
   const uts = steps[lastUser] && steps[lastUser].created_at ? new Date(steps[lastUser].created_at).toISOString() : new Date(Date.now() - 1000).toISOString();
   appendCentral([
-    JSON.stringify({ ts: uts, ...base, role: 'user', summary: clip(prompt, MAX_PROMPT) }) + '\n',
+    JSON.stringify({ ts: uts, ...base, role: 'user', promptSource: promptSource(process.env.AGENT_CHAT_PROMPT_SOURCE), summary: clip(prompt, MAX_PROMPT) }) + '\n',
     JSON.stringify({ ts: new Date().toISOString(), ...base, role: 'assistant', summary: clip(answer, MAX_STORE) }) + '\n',
   ]);
   writeState(convId, { lastRecorded: key });

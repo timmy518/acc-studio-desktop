@@ -1,4 +1,5 @@
 {
+ "지휘 모드에서만 작업을 맡길 수 있습니다.": "Only Lead mode can assign tasks.",
  "\nClaude CLI를 띄우지 못함": "\nCould not start Claude CLI",
  " (거부 또는 오류)": " (denied or error)",
  "위임받은 작업 · {0}": "Delegated task · {0}",

@@ -27,7 +27,7 @@
 
 | 파일 | 서버 이름 | 하는 일 | 누가 띄우나 |
 |---|---|---|---|
-| `hooks/agentchat-mcp.js` | `agentchat` | 다른 대화 보기·메시지·위임·설정·옆 패널의 터미널과 브라우저·기록 열람·분기 도구. 각 도구는 이 PC의 대화창 서버 `/api/agent/*`를 부르는 통로입니다. 도구 설명은 [모델이 쓰는 내부 도구](agent-tools.md)에 있습니다. | 창이 턴마다 |
+| `hooks/agentchat-mcp.js` | `agentchat` | 대화 조회·질문·알림·설정·옆 패널·작업 기록. 하위 작업 배정은 사용자가 시작한 지휘 모드에 한정 |
 | `hooks/approval-mcp.js` | `approvals` | `ask` 도구 하나. Claude Code가 승인이 필요한 도구를 쓰려 할 때 이 도구를 부르면, 서버 `/api/approval/ask`로 넘겨 화면에 승인 카드를 띄우고 사용자의 답을 돌려줍니다. 서버에 연결하지 못하거나 11분 안에 답이 없으면 거부합니다. 승인 카드는 10분 뒤 거부로 끝나므로, 1분은 그 거부를 받아 갈 여유입니다. 부를 때마다 턴의 열쇠(`AGENT_CHAT_KEY`)를 붙입니다. | 창이 Claude 턴마다 |
 | `hooks/claude-mcp.js` | `claude-bridge` | `claude_sessions`·`claude_ask`·`claude_resume`. 사용자 PC의 Claude Code(`claude -p`)를 사용자의 Claude 구독으로 실행합니다. | 사용자가 다른 프로그램에 직접 등록 |
 
@@ -113,7 +113,7 @@ agentchat 서버를 Codex 설정 덮어쓰기(`-c`)로 붙입니다. 두 실행 
 | Codex | `-c` 덮어쓰기는 `mcp_servers.agentchat.*`만 더하고 다른 항목은 건드리지 않습니다. 시험(`tests/token-opt`)은 사용자 설정의 `[mcp_servers.claude]`가 꺼지지 않는지 확인합니다. | 사용자의 `config.toml`에 있는 MCP 서버와 훅이 창의 Codex 턴에도 그대로 쓰입니다. |
 | Antigravity | ACP 세션에는 agentchat만 넘깁니다. | Antigravity가 ACP 세션에서 사용자가 따로 등록한 MCP 서버를 함께 불러오는지는 확인하지 못했습니다. 훅(`handoff-agy.js`)은 돈다고 보고 만들었습니다. 다른 모델의 메시지를 받는 통로가 이 훅이기 때문입니다. 실제 Antigravity 턴으로는 확인하지 못했습니다. |
 
-주의: Codex에 `claude-mcp.js`를 등록해 두었다면 창의 Codex 턴에서도 `claude_ask` 등을 부를 수 있습니다. 이렇게 부른 Claude 실행은 창의 턴이 아닙니다. 창의 승인 카드와 기록을 거치지 않고, 그 도구의 `permission_mode`(기본 파일 편집 허용)로 돌며 Claude 구독 한도를 씁니다. 창에서 Codex가 Claude에게 일을 맡기는 정식 경로는 `delegate`입니다.
+**별도 Claude 실행 도구**도 같은 제한을 따릅니다. ACC가 관리하는 턴에서는 `claude_ask`와 `claude_resume`으로 모델을 실행할 수 없습니다. Codex에 앱의 `claude-mcp.js`가 등록된 경우 해당 실행에만 이 서버를 끄며 사용자 설정 파일은 수정하지 않습니다.
 
 ## 자기 MCP 서버를 더하는 법과 승인
 
@@ -159,23 +159,7 @@ args = ["<프로그램 폴더>/hooks/claude-mcp.js"]
 
 ### agentchat-mcp.js — 창 밖 세션에서 대화 도구 쓰기
 
-창의 턴을 위해 만든 서버입니다. 코드로 보면 창 밖 세션에 등록해도 일부는 동작합니다. 다만 실제로 시험하지는 않았습니다.
-- 턴 번호(`AGENT_CHAT_JOB`)가 없으므로 서버는 "어느 턴인지 모르는 호출"로 받습니다.
-- `list_conversations`·`conversation_status`·`read_conversation`은 됩니다.
-- `leave_note`는 보낸 쪽이 "알 수 없는 대화"로 적힙니다.
-- `send_to_conversation`은 상대가 작업 중이어도 실행 중인 턴에 넣지 않고, 안전 권한의 새 턴을 띄웁니다.
-- `stop_conversation`도 됩니다.
-- `delegate`, `reply`, `settings`, `turn_context`는 실행 중인 턴이 필요해 거절됩니다. `terminal`과 `browser`는 창이 `AGENT_CHAT_TERMINAL`·`AGENT_CHAT_BROWSER`를 넘길 때만 목록에 들어가므로, 직접 넣지 않으면 보이지 않고 넣어도 실행 중인 턴이 없어 거절됩니다.
-- 대화창 서버가 이 PC에서 돌고 있어야 하고, `AGENT_CHAT_PORT`를 서버 포트에 맞춰야 합니다.
-
-등록 예(Codex `config.toml`):
-
-```toml
-[mcp_servers.agentchat]
-command = "node"
-args = ["<프로그램 폴더>/hooks/agentchat-mcp.js"]
-env = { AGENT_CHAT_PORT = "<서버 포트>" }
-```
+이 서버는 창이 시작한 턴에 연결합니다. 포트 번호만으로는 대화에 질문을 보내거나 다른 모델을 시작할 수 없습니다. 턴 키와 사용자 창의 권한은 별개입니다. [도구별 권한](agent-tools.md)을 확인하세요.
 
 ### approval-mcp.js
 
@@ -196,7 +180,7 @@ env = { AGENT_CHAT_PORT = "<서버 포트>" }
 모든 도구의 설명과 인수 정의는 매 턴 프롬프트에 함께 들어갑니다. 코드 주석이 이 점을 여러 곳에서 이유로 듭니다. 그래서 다음처럼 해 두었습니다.
 
 - 조건부 도구는 필요한 턴에만 붙입니다. `turn_context`는 맥락 묶음으로 새로 시작한 세션에만, `settings`는 사용자가 직접 보낸 턴에만, `terminal`·`browser`는 그런 턴 가운데 이 PC에 그 기능이 있을 때만 붙습니다.
-- 도구 설명은 짧게 줄여 두었습니다. 시험(`tests/token-opt/token-opt-test.js`)은 기본 도구 정의 전체가 3,600자를 넘지 않는지 확인하고, `settings` 정의가 700자를 넘지 않는지는 `tests/agent-settings`가 확인합니다. 이 문서 기준으로 직접 재어 보니 기본 9개는 3,589자, `settings`를 더하면 4,085자, 조건부 도구가 모두 붙은 13개는 7,229자였습니다.
+- `tests/token-opt/token-opt-test.js`는 일반 턴의 기본 도구 7개를 검사합니다. 목록에 위임 도구가 없고 질문에 사용자 대리 지시 인수가 없는지도 확인합니다.
 - `[창 도구]` 안내문은 매 턴이 아니라 세션마다 한 번 보내고, 같은 세션에서 20턴마다 다시 보냅니다(긴 세션이 압축될 때를 대비).
 
 ## 관련 문서

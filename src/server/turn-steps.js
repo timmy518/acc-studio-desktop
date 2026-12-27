@@ -164,11 +164,11 @@ function createTurnSteps({
       const ended=job.ok?{}:{end:job.end||'error',request:clip(job.text,8000),error:clip(job.error,2000),text:clip(job.text_out,20000)};
       const leadership = job.command ? { command: { mode: job.command.mode, count: job.command.workers?.length }, model: job.model, effort: job.effort } :
         job.worker ? { worker: job.worker } : {};
-      turnStepStore.append(session, { ...leadership, ts: job.finishedAt, started: job.startedAt || job.createdAt || null, jobId: job.id, agent: job.agent, session_id: session, root: job.root || null, ok: !!job.ok, ms: job.startedAt ? Math.max(0, new Date(job.finishedAt) - new Date(job.startedAt)) : 0, tail: String(job.text_out || '').replace(/\s+/g, ' ').trim().slice(-80), ...(getVersions()?{request:safePreview(job.text),error:safePreview(job.error),version:job.version||null,journal:job.fileJournal?.id||null}:{}),...ended,stepsComplete:true,steps:job.steps||[] });
+      turnStepStore.append(session, { ...leadership, promptSource: job.promptSource, ts: job.finishedAt, started: job.startedAt || job.createdAt || null, jobId: job.id, agent: job.agent, session_id: session, root: job.root || null, ok: !!job.ok, ms: job.startedAt ? Math.max(0, new Date(job.finishedAt) - new Date(job.startedAt)) : 0, tail: String(job.text_out || '').replace(/\s+/g, ' ').trim().slice(-80), ...(getVersions()?{request:safePreview(job.text),error:safePreview(job.error),version:job.version||null,journal:job.fileJournal?.id||null}:{}),...ended,stepsComplete:true,steps:job.steps||[] });
     } catch (e) { /* the list is a convenience: a turn never fails over it */ }
   }
   // what the window draws a stopped or failed turn from (its card after a reload); older records have no end: the page guesses it from the reason
-  const endedFields = r => (r.ok === false ? { ok: false, end: r.end || null, error: r.error || '', request: r.request || '', text: r.text || '', started: r.started || null, agent: r.agent || '' } : {});
+  const endedFields = r => (r.ok === false ? { ok: false, ...(r.promptSource && { promptSource: r.promptSource }), end: r.end || null, error: r.error || '', request: r.request || '', text: r.text || '', started: r.started || null, agent: r.agent || '' } : {});
   function turnStepsFor(sessionIds) {
     const out = [];
     for (const id of sessionIds) {

@@ -352,24 +352,21 @@ When you select a conversation, a banner appears above the records. The banner k
 - **Keep in mind**: every turn costs one more call to the reviewer model. Per-conversation settings are saved on the server. Failed turns, debate statements and team steps are not reviewed.
 - **One-off review**: buttons like **Ask Codex to review** in an answer card's **⋯** menu hand only that one answer to another model for review ([section 6](#6-what-you-can-do-from-a-turn-card)).
 
-### 4.9 Delegation the models decide on
+### 4.9 AI assignments and sender labels
 
-- **What**: this is not something a person presses. While working, a model decides on its own to hand a sub-task to a model from another company in the same conversation (conversation tool `delegate`). The tools models use are in [Internal tools the models use](agent-tools.md).
-- **What you see**: the delegating turn's card gets the note **Delegated to Codex: …**, the delegated turn's progress card shows the **Delegated by Claude** mark, and its request card shows **Handed over by another model**. When it finishes, the delegating turn gets the note **✓ Codex delegate task done: …**.
-- **Rules**:
-  - Regular `delegate` requires a different provider and an installed model. Use [lead mode](lead-mode.md) to run multiple instances of a model.
-  - The delegated turn's permission is read-only by default, and even if the model asks for more, it cannot exceed the delegating turn's permission ([Permissions](permissions.md#7-permissions-of-turns-started-by-delegation-forwarding-and-the-like)).
-  - It does not delegate to models with no 5-hour or weekly limit left. `models` in `list_conversations` tells the model how much limit is left (only the windows in the plan; for Claude the weekly window per model, for Antigravity the window of the model family in use).
-  - When the model delegates without waiting for the result (`wait=false`), the result comes into the delegating turn as `[Delegation result]` as soon as it is done. If the delegating turn has already finished, it is left in the conversation as a note. When waiting, it waits 600 seconds by default and up to 1,500 seconds.
-- **Limits you set**: in **Forwarding and delegation between models** in ⚙ Settings, you set **Depth limit** (how deep a turn started by a model can start further turns; A→B→C is 2 levels), **Times per turn** (how many times one turn may ask, send or delegate), **5-hour limit % to keep** and **Weekly limit % to keep**. Leave a box empty for no limit (the default). Saved on the server.
+Select **Options ▾ → Lead mode** before sending a request to let the lead divide the work. Manual selection uses the workers you picked. Automatic selection stays within the available choices. See [Lead mode](lead-mode.md) for configuration and stopping work.
+
+- **Normal turns** cannot launch a new turn for another model. This applies in Auto and Bypass.
+- **Direct input** shows `User → Claude`. **AI assignments** show labels such as `AI assignment · Claude #1 → Codex`. Identical content from different senders stays separate.
+- **Saved sender information** takes precedence over text. Headers such as `[Delegated task]` or `[Delegated task · …]` serve as hints only for older records with no sender. Opening a past assignment never repeats it.
 
 ### 4.10 Working models asking each other questions
 
-- **What**: when a model talks to another conversation (or another model in the same conversation) with `send_to_conversation` and the other model's turn is running right now, the question goes into that running turn instead of starting a new turn.
+- **Questions** go to one running model through `send_to_conversation`. A model cannot relay instructions as the user.
 - **Delivery routes**: Claude receives through its session inbox (the window's Claude turns run with the `crossSessionInbound: accept` setting), Codex through app-server's `turn/steer`, and Antigravity through a hook that runs before every model call (`hooks/handoff-agy.js`).
 - **Answers**: the receiving model does not interrupt the step it is on, and answers with the `reply` tool before its next step. The answer goes back to the tool call that was waiting, or, if nobody is waiting, into the asking side's running turn.
 - **Order and timing**: questions to one turn are handed over one at a time. It moves to the next question once the previous one is answered, 20 minutes pass, or the turn ends. Answers, delegation results and notes are handed over right away in the order they arrive. Even if two models ask each other at the same moment, nothing stalls, because a waiting call ends as soon as it receives the other's question.
-- **When it cannot be put in**: if the other turn is not running, a new turn starts in that conversation as before (the progress card shows **Sent by a model in another conversation**). If the other turn ends without answering, the asking side gets a note saying so, with the end of the last answer.
+- **If the recipient is idle or finishes before delivery**, no new turn starts. Use `leave_note` for information. To start work elsewhere, send directly or use the forwarding action in the window.
 - **Keep in mind**: Read-only and Plan only turns cannot send to other conversations or stop them (notes are allowed). The code behind this is `src/server/agent-messages.js` and `src/server/claude-inbox.js`.
 
 ### 4.11 Notes
@@ -495,7 +492,7 @@ At the right of a record card's head are **⧉** (copy content) and **⋯** (thi
 | **Reuse the same request** | Answer cards | Puts the request text this answer replied to into the input box. Sending it adds a new turn to the same conversation. |
 | **Work history** | All cards | Opens this conversation's work record screen (`/versions#c=…`). |
 
-The sender shown on a request card is one of **User**, **Handed over by another model**, **Model in another conversation**, **Auto review** and **Debate**.
+Request cards identify the source, including user input, a direct user forward, an AI assignment, an AI message, automatic review, debate, team work or a scheduled run. See [examples](screens.md).
 
 ---
 

@@ -144,7 +144,7 @@ When you leave the model or effort on **Default** in the composer, the values se
 - **Concurrent runs** counts each model separately. With the default of 3, a Codex turn can start even when three Claude turns are running. Raising the limit starts eligible requests automatically. Lowering it lets active turns finish.
 - **Unlimited** removes only ACC Studio’s per-model concurrency limit. The same model still serves requests in order within a conversation or session. Claude requests still wait for Claude CLI updates. Provider usage limits still apply.
 - [Lead mode](lead-mode.md) workers have separate sessions and can run concurrently in one conversation. A lead uses one slot. A limit of three allows a lead and two workers on the same provider.
-- A job in a separate copy created by `work_branch` can run alongside the original conversation. It counts toward any numeric limit you set.
+- Creating a branch copy does not start a model or use a concurrency slot.
 - The window, the `settings` tool and `POST /api/setting` all change the same setting. In the API, send `{"parallel":"unlimited"}` to select **Unlimited** or `{"parallel":3}` to restore the default.
 - When saving, the window sends the last value it read as `ifParallel`. If another window changed it first, the server returns HTTP 409 and keeps the newer setting. Check the refreshed value and select the one you want.
 - With **Turn time limit** off (the default) a turn runs without a limit and only the stop button ends it. Leave it off if you hand over work that takes hours. A server where nothing was ever chosen on screen starts from the environment variable `AGENT_CHAT_JOB_TIMEOUT_MS` (milliseconds, default 0 = off). A turn stopped by the limit ends with "Stopped: timed out (n min)".
@@ -156,12 +156,12 @@ When you leave the model or effort on **Default** in the composer, the values se
 
 ### 1-4. Forwarding and delegation between models
 
-While working, a model asks other models questions and, at its own judgement, hands work to other models. This group limits how often and how deep that goes. All four boxes are empty by default, and an empty box means no limit. The forwarding feature itself is in [agent-tools.md](agent-tools.md).
+**Normal turns can ask questions or leave notes. Lead mode enables worker assignments.** Limits further constrain permitted calls. Clearing a field never authorizes normal-turn delegation or sending as the user.
 
 | Name (on screen) | What it does | Default | Values | Takes effect | Saved in | Agent |
 |---|---|---|---|---|---|---|
-| Depth limit | How deep a turn started by a model can start further turns. A→B→C is 2 levels | Empty (no limit) | Empty or 0–20 | Next request | Server | `agentLimits.depth` (approval) |
-| Times per turn | How many asks, sends and hand-offs to other models one turn can make in total | Empty (no limit) | Empty or 0–100 | Next request | Server | `agentLimits.perTurn` (approval) |
+| Depth | Maximum depth for authorized Lead work. Workers cannot delegate again | Blank | 0–20 | Next request | Server | Approval required |
+| Per turn | Total questions and authorized worker assignments | Blank | 0–100 | Next request | Server | Approval required |
 | 5-hour limit % to keep | Work is not handed to a model whose 5-hour limit has this much or less left | Empty (0) | Empty or 0–100 | Next request | Server | `agentLimits.reserve5h` (approval) |
 | Weekly limit % to keep | Work is not handed to a model whose weekly limit has this much or less left | Empty (0) | Empty or 0–100 | Next request | Server | `agentLimits.reserveWeek` (approval) |
 
@@ -323,10 +323,10 @@ With automatic review on, every time an answer in this conversation finishes, an
 
 | Name (on screen) | What it does | Default | Values | Takes effect | Saved in | Agent |
 |---|---|---|---|---|---|---|
-| Auto review | Who reviews | Off | Off, Codex reviews, Claude reviews, Antigravity reviews, Claude and Codex review each other | Next answer | Server (per conversation) | `conversation.review` |
-| Review settings → Review permission | The permission of the review turn | Read-only | Read-only, Safe (edits automatic, commands ask) | Next answer | Server (per conversation) | `conversation.review.perm` |
-| Review settings → Reviewer model (per model) | The model Codex, Claude or Antigravity uses when reviewing | Default (the ⚙ default model) | The models of section 1-1 | Next answer | Server (per conversation) | `conversation.review.claude.model`, `conversation.review.codex.model`, `conversation.review.antigravity.model` |
-| Review settings → Effort (per model) | The effort of the review turn | Default (the ⚙ default effort) | The efforts of section 1-1 | Next answer | Server (per conversation) | `conversation.review.claude.effort`, `conversation.review.codex.effort` (Antigravity's is part of the model) |
+| Auto review | Who reviews | Off | Off, Codex reviews, Claude reviews, Antigravity reviews, Claude and Codex review each other | Next answer | Server (per conversation) | Read only |
+| Review settings → Review permission | The permission of the review turn | Read-only | Read-only, Safe (edits automatic, commands ask) | Next answer | Server (per conversation) | Read only |
+| Review settings → Reviewer model (per model) | The model Codex, Claude or Antigravity uses when reviewing | Default (the ⚙ default model) | The models of section 1-1 | Next answer | Server (per conversation) | Read only |
+| Review settings → Effort (per model) | The effort of the review turn | Default (the ⚙ default effort) | The efforts of section 1-1 | Next answer | Server (per conversation) | Read only |
 | Review settings → Review prompt | Text added when asking for a review. `{who}` is replaced by the name of the model that answered | Empty (built-in prompt) | Up to 2,000 characters | Next automatic review | Server (**shared by all conversations**) | `reviewPrompt` (approval) |
 
 - With **Claude and Codex review each other**, Codex reviews Claude's answers and Claude reviews Codex's answers. Antigravity's answers are not reviewed in this mode. In the other modes, the reviewing model does not review its own answers.
@@ -625,13 +625,7 @@ These are all 44 keys in `src/server/agent-settings.js`. A model cannot change a
 | `conversation.instructions` | Fixed instructions · This folder only (that conversation's working folder) | Approval | From the next turn |
 | `conversation.instructions.on` | Fixed instructions · folder On | Approval | From the next turn |
 | `conversation.instructions.apply` | Fixed instructions · folder Applies to | Approval | From the next turn |
-| `conversation.review` | Auto review | | From the next answer |
-| `conversation.review.perm` | Review settings · Review permission | | From the next answer |
-| `conversation.review.claude.model` | Review settings · Claude model | | From the next answer |
-| `conversation.review.claude.effort` | Review settings · Claude effort | | From the next answer |
-| `conversation.review.codex.model` | Review settings · Codex model | | From the next answer |
-| `conversation.review.codex.effort` | Review settings · Codex effort | | From the next answer |
-| `conversation.review.antigravity.model` | Review settings · Antigravity model (effort included) | | From the next answer |
+| `conversation.review` and its subkeys | Review, permission, model and effort | Read only | Change directly in the window |
 
 Areas the tool declares "out of scope": schedules and digests, teams, starting debates, project registration and assignment, automatic backup and the secret vault, the Codex **Always allow** list, and values saved in each browser (turn-finished notification, the model chosen in the composer).
 
@@ -664,7 +658,7 @@ Of the values hard-coded as constants that cannot be changed on screen or throug
 | What | Value | Meaning |
 |---|---|---|
 | Approval card | 10 minutes (4 minutes 30 seconds for Codex app-use approval) | If you do not answer, it counts as declined |
-| Time to wait for a delegation result | 600 seconds by default, 30–1,500 seconds (set by the model when it calls) | Past that, the delegation keeps running and its result comes into that turn later |
+| Lead waiting for results | Default 600 seconds, maximum 1,500 seconds | Check pending assignments again with `wait` in `command_workers` |
 | Missed schedules | **Skip** 3 minutes, **Run when the server starts** 6 hours | Later than this, that run is skipped |
 | Cluster worker offline judgement | 45 seconds | If the heartbeat is older than this, no work is assigned |
 
@@ -728,7 +722,7 @@ These are differences confirmed in the code.
 - `src/server/job-routes.js` — `/api/send`, `/api/relay`, `/api/fork`
 - `src/server/window-status.js` — `GET /api/instructions`
 - `src/server/conversation-messaging.js` — `agentLimitsOf`
-- `src/server/agent-routes.js` — `settings`, `delegate`
+- `src/server/agent-routes.js` checks permissions for AI communication and settings.
 - `src/server/model-choices.js` — `createModelChoices`, `AGENTS`, `MODES`, `EFFORT_RE`
 - `src/server/window-settings.js` — `applySetting`, `setInstructions`, `setConvRole`, `setConvReview`, `setConvFlags`, `setConvName`, `defaultsOf`, `applyDefaults`, `supportsPersistent`, `defaultCwd`, `turnTimeoutMs`
 - `web/chat.html` — ⚙ Settings panel, composer, conversation menu, each panel, localStorage keys

@@ -1,7 +1,7 @@
 'use strict';
 // Verifies the two zero-behavioral-change token optimizations kept under Option B:
 //   1. agentchat-mcp.js keeps the exact 8 tool names, schemas, enums, required fields and annotations while trimming prose.
-//   2. live-view.js sends streamlined TOOLS_HEAD once per session (new, external-resume, cross-agent, 20-turn refresh, failed-turn retry) instead of repeating it on every turn, while leaving claude-mcp and handoff hooks untouched (no AGENT_CHAT_HANDED, no mcp_servers.claude.enabled=false).
+//   2. live-view.js sends streamlined TOOLS_HEAD once per session (new, external-resume, cross-agent, 20-turn refresh, failed-turn retry) instead of repeating it on every turn, without exposing a second model launcher.
 // No real model is ever called (port 47855, isolated temp dirs).
 const cp = require('child_process');
 const fs = require('fs');
@@ -60,27 +60,22 @@ async function testMcpSchema() {
   const tools = await mcpTools();
   const names = tools.map(t => t.name);
   // reply (2026-12-09): answering a [질문 #n] that another model put into this running turn (agent-messages.js)
-  const expectedNames = ['list_conversations', 'conversation_status', 'read_conversation', 'send_to_conversation', 'leave_note', 'stop_conversation', 'delegate', 'delegate_status', 'reply'];
-  ok(JSON.stringify(names) === JSON.stringify(expectedNames), 'agentchat-mcp exposes exact 9 tool names in exact order');
+  const expectedNames = ['list_conversations', 'conversation_status', 'read_conversation', 'send_to_conversation', 'leave_note', 'stop_conversation', 'reply'];
+  ok(JSON.stringify(names) === JSON.stringify(expectedNames), 'agentchat-mcp exposes exact 7 tool names in exact order');
   ok(JSON.stringify(byNameOf(tools).reply.inputSchema.required) === JSON.stringify(['id', 'message']), 'reply requires id and message');
   const byName = Object.fromEntries(tools.map(t => [t.name, t]));
   const propKeys = n => Object.keys((byName[n].inputSchema || {}).properties || {});
   ok(JSON.stringify(propKeys('list_conversations')) === JSON.stringify(['query', 'limit']), 'list_conversations schema keys preserved');
-  ok(JSON.stringify(propKeys('send_to_conversation')) === JSON.stringify(['conversation', 'message', 'as_user_instruction', 'include_recent_turns', 'wait', 'timeout_sec', 'agent']), 'send_to_conversation schema keys preserved');
-  ok(JSON.stringify(propKeys('delegate')) === JSON.stringify(['agent', 'instruction', 'skill', 'permission', 'files', 'model', 'effort', 'wait', 'timeout_sec']), 'delegate schema keys preserved');
-  const files = byName.delegate.inputSchema.properties.files;
-  ok(files.type === 'array' && !('maxItems' in files) && files.description.includes('개수 제한 없음'), 'delegate offers the full attachment list without a file count cap');
-  ok(JSON.stringify(byName.delegate.inputSchema.properties.permission.enum) === JSON.stringify(['readonly', 'safe', 'auto']), 'delegate permission enum preserved');
-  ok(JSON.stringify(byName.delegate.inputSchema.properties.agent.enum) === JSON.stringify(['claude', 'codex', 'antigravity']), 'delegate agent enum preserved');
-  ok(JSON.stringify(byName.delegate.inputSchema.required) === JSON.stringify(['agent', 'instruction']), 'delegate required fields preserved');
-  ok(byName.list_conversations.annotations.readOnlyHint === true && byName.read_conversation.annotations.readOnlyHint === true && byName.conversation_status.annotations.readOnlyHint === true && byName.delegate_status.annotations.readOnlyHint === true, 'readOnlyHint annotations preserved on all 4 read tools');
+  ok(JSON.stringify(propKeys('send_to_conversation')) === JSON.stringify(['conversation', 'message', 'wait', 'timeout_sec', 'agent']), 'send_to_conversation schema keys preserved');
+  ok(!byName.delegate && !byName.delegate_status && !byName.command_workers, 'normal turns expose no delegation tools');
+  ok(!propKeys('send_to_conversation').includes('as_user_instruction'), 'ordinary questions cannot assume user authority');
+  ok(byName.list_conversations.annotations.readOnlyHint === true && byName.read_conversation.annotations.readOnlyHint === true && byName.conversation_status.annotations.readOnlyHint === true, 'readOnlyHint annotations preserved on all 3 read tools');
   const raw = JSON.stringify(tools);
   ok(raw.length < 3600, `agentchat-mcp schema trimmed (${raw.length} chars < 3600)`);
-  ok(/cua/.test(byName.delegate.description) && /web__run/.test(byName.delegate.description) && /safe/.test(byName.delegate.description) && /1500/.test(byName.delegate.description), 'delegate description retains CUA, browser, safe permission and 1500s cap');
-  // with the settings, terminal and browser tools on, they come after the 9 and leave the 9 (and their cap) as they were
+  // with the settings, terminal and browser tools on, they come after the 7 and leave the 7 (and their cap) as they were
   const on = await mcpTools({ AGENT_CHAT_SETTINGS: '1', AGENT_CHAT_TERMINAL: '1', AGENT_CHAT_BROWSER: '1' });
   const extra = on.slice(tools.length);
-  ok(JSON.stringify(on.slice(0, tools.length)) === raw && JSON.stringify(extra.map(t => t.name)) === JSON.stringify(['settings', 'terminal', 'browser']), 'settings, terminal and browser come after the 9 tools, which stay the same (' + on.map(t => t.name).join(',') + ')');
+  ok(JSON.stringify(on.slice(0, tools.length)) === raw && JSON.stringify(extra.map(t => t.name)) === JSON.stringify(['settings', 'terminal', 'browser']), 'settings, terminal and browser come after the 7 tools, which stay the same (' + on.map(t => t.name).join(',') + ')');
   ok(extra.every(t => JSON.stringify(t).length < 700), `each of them stays small (${extra.map(t => t.name + ' ' + JSON.stringify(t).length).join(', ')} chars < 700)`);
 }
 
@@ -201,13 +196,13 @@ require(process.env.LV_FILE);
     caps = readCaps();
     ok(!caps[1].prompt.includes('[창 도구]') && caps[1].prompt === 'turn 2 claude', 'Turn 2 on resumed session omits repeated TOOLS_HEAD completely: ' + JSON.stringify(caps[1].prompt));
 
-    // 3) Cross-agent handoff (Codex joins sid1) -> receives TOOLS_HEAD, keeps claude-mcp enabled, does NOT emit AGENT_CHAT_HANDED
+    // 3) Cross-agent handoff (Codex joins sid1) -> receives TOOLS_HEAD, disables the independent Claude launcher, does NOT emit AGENT_CHAT_HANDED
     let r3 = await req('POST', '/api/send', { agent: 'codex', text: 'codex join', cwd: work, mode: 'safe', resume: true, sessionId: sid1 }, port);
     await waitJob(r3.json.jobId);
     caps = readCaps();
     const codexCap1 = caps[2];
     ok(codexCap1.prompt.includes('[창 도구]'), 'Cross-agent Codex Turn 1 receives TOOLS_HEAD');
-    ok(!codexCap1.args.includes('mcp_servers.claude.enabled=false'), 'codexToolArgs keeps mcp_servers.claude enabled');
+    ok(codexCap1.args.includes('mcp_servers.claude.enabled=false'), 'the managed Codex process cannot use the independent Claude launcher');
     ok(codexCap1.handed === '', 'Cross-agent turn leaves handoff hooks untouched (no AGENT_CHAT_HANDED)');
 
     // 4) Codex Turn 2 -> omits TOOLS_HEAD

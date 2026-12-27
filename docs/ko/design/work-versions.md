@@ -88,7 +88,7 @@
 
 ## 2차 고도화 (네이티브 `jj`·`Dolt`·다언어 병합·세션 되감기·다단계 DAG·NAS/Tailscale 분산)
 
-- **기존 멀티모델 협업 복원**: 작업공간 분기 대화에서도 `work_version`과 기존 `agentchat` 기본 도구 9개(`delegate`, `read_conversation`, `send_to_conversation`, `leave_note` 등)를 함께 사용할 수 있습니다(`hooks/agentchat-mcp.js`, `src/server/live-view.js`).
+- **작업공간 협업**에서는 `work_version`과 대화 조회·질문·메모 같은 기본 창 도구를 함께 사용할 수 있습니다. 일반 턴에서 다른 모델을 실행할 수 없습니다.
 - **네이티브 Jujutsu(`jj 0.48.0`) 백엔드 (`src/studio/vcs/studio-jj.js`)**: 스테이징 없는 커밋, `jj op log`, 다단계 `jj undo`/`jj op restore`, 일급 충돌 커밋, `jj workspace add` 격리 작업공간을 지원합니다.
 - **다언어 심볼 선점 + 전 언어 3-way 텍스트 병합 (`src/studio/core/studio-symbols.js`, `src/studio/core/studio-merge.js`)**: JS/TS/Python/Rust/Go/Java/C/C++ 최상위 선언 선점과 `git merge-file` 기반 모든 텍스트 파일 3-way 병합(git이 없는 PC에서는 일반 텍스트의 자동 병합 대신 "git이 없어 할 수 없다"고 알림), 충돌 시 인라인 `<<<<<<< main / ======= / >>>>>>> task` 편집 해결을 지원합니다.
 - **다중 런타임·보안 게이트 & 의존성 기반 스택 (`src/studio/ops/studio-gate.js`, `src/studio/core/studio-operations.js`)**: 시크릿 노출 검사, Python `py_compile`, 커스텀 명령 게이트(`gates.commands`: `pytest`, `python -m unittest`, `npm test` 등), import/require 의존성 위상 정렬 스택 분할을 지원합니다.

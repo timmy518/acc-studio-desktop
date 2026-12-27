@@ -97,7 +97,7 @@ Whichever method is used, the contents of the following are not saved.
 
 | What | Description | Where to see it on screen |
 |---|---|---|
-| The original request | What you typed in the composer | The **User → <model>** card in the turn details, the turn card in the combined record per conversation |
+| Original request | Input text and sender for the turn | Sender card in turn details and the turn card in the conversation feed |
 | The prompt actually sent to the model | The final version, including the `[Notes from this window and standing instructions]` the window puts in front, the role, project work guidelines, input material excerpts, branch handover text and so on | **Context forwarded to the model** in the turn details |
 | Fixed instructions | The instructions applied to that folder and model | `instructions` in **Agent setup**, and inside the prompt above |
 | Interim messages and thinking | What the model said while using tools, and the thinking or summaries the CLI emitted | **Interim message**, **Thinking** and **Summarize** in **Steps** |
@@ -341,7 +341,7 @@ If concurrent work left the editor of a file uncertain, a review can restore the
 </p>
 
 1. Banner: the folder name and full path, **Combined record of this conversation** (goes to that conversation's combined record; if that conversation was deleted, **(deleted conversation)** appears instead, not a link, with the tooltip **The conversation that made this version was deleted**. Deleting a conversation keeps the versions and file contents it made in this view; it only leaves the **Combined record per conversation** list), **＋ Register this folder as a project (local only)** for unregistered folders, and **Open parent work** if there is a parent version.
-2. The **User → <model>** card: the original request and the time it was sent.
+2. The sender card shows the original text, time and source, for example **User → Claude** or **AI assignment · Claude #1 → Codex**.
 3. The model card: status (green **Succeeded**, red **Failed or stopped**), end time, **Run history (n)**, answer, error.
    - **Run history** is the event list of a tracked-folder turn. It shows, with times: **Work started**, **Session linked**, **Run environment** (the model and tool list the CLI reported), **Approval request**, **Approval response**, **Run note**, **Same folder used at once**, **Extra context forwarded**, tool steps, **Tool result · <state> · Exit code n** (first 4,000 characters of the body; beyond that, **(only part of the output saved)**), and **<model> edit tools finished · <file>**.
 4. The **Code changes** card (section 3.5). If there are no files from the end point: **Could not save the files at finish.**
@@ -519,9 +519,9 @@ Details are in [agent-tools.md](agent-tools.md) and [features.md](features.md). 
 This is only an overview. The design and details are in [design/work-versions.md](design/work-versions.md) and [design/context-versions.md](design/context-versions.md).
 
 - **The `work_branch` tool**: a tool for models, given to turns that run in a project folder registered with the work record (a tracked folder). There is no screen for people to click. The flow is:
-  1. `fork`: copies the current state of the folder to make a copy one model takes on.
-  2. `run`: that model works one turn in the copy. One turn can hand off work up to 6 times.
-  3. `diff`: shows the files changed in the copy and the diff.
+  1. `fork` copies the folder. Choosing an owner does not launch a model.
+  2. The former `run` request is rejected. Use [Lead mode](lead-mode.md) to assign work.
+  3. `diff` shows recorded changes to the copy.
   4. `merge`: a 3-way merge of the state before the branch, the current folder, and the copy's end state. Where changes overlap, the model chooses which side to use. New files excluded by the project's `.gitignore` are not written.
   - Checks before merging: the path, security (secrets) and syntax checks must pass, and if the project has tests, the tests must pass too. A project with no tests merges without them unless its setup has `allowNoTests: false`.
   - By permission: **Read-only** and **Plan only** turns get only `status` and `diff`; **Safe** turns ask with a **Merge branch** approval card before merging; **Auto** turns merge as soon as the checks pass. **Bypass** turns merge without asking even when the project requires human review ([permissions.md](permissions.md)).

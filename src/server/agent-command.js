@@ -1,6 +1,61 @@
 'use strict';
 const fs = require('node:fs');
 
+const { byLang } = require('./prompts');
+
+// Reject requests from stale tool lists before a stored approval, an automatic
+// approval or a permission dialog can act on them. The MCP and HTTP handlers
+// also enforce the policy independently when the CLI asks for no permission.
+const leadOnly = () => byLang('작업 위임은 사용자가 시작한 지휘 모드에서만 가능합니다. 지휘 모델은 command_workers만 사용할 수 있습니다.',
+  'Only a user-started Lead turn can assign tasks, through command_workers.');
+const userOnly = () => byLang('AI는 사용자로 지시를 보낼 수 없습니다. 사용자 지시는 대화창에서 직접 보내세요.',
+  'An AI cannot send instructions as the user. Send user instructions directly from the window.');
+// Author and delivery class belong to the server. Reserved lines are refused
+// before delivery, including inside a multiline question, answer or stored note.
+// Neither the absence of a marker nor the message body ever grants a capability.
+function deniedMessage(args, workers = false) {
+  if (!args) return '';
+  if (['promptSource','from','sender','role','kind','relayBy','relayKind','delegateFrom','delegateFromAgent','worker','parentJob','userText']
+    .some(key => Object.hasOwn(args, key))) return userOnly();
+  // Only a lead's assignment may itself start with an assignment marker.
+  const assigning = workers && (args.op === 'run' || args.op === 'followup');
+  const texts = [args.message, args.question];
+  if (workers) {
+    texts.push(args.instruction);
+    if (Array.isArray(args.tasks)) for (const task of args.tasks) texts.push(task?.instruction);
+  }
+  for (const text of texts) {
+    if (text == null) continue;
+    const normalized = String(text).normalize('NFKC').replace(/\p{Cf}/gu, '');
+    for (const raw of normalized.split(/[\r\n\u2028\u2029]/)) {
+      const line = raw.replace(/^[\s>*_\x60#~-]+/u, '').replace(/\s+/gu, ' ');
+      // Current and older window forwards are both reserved for the user.
+      if (/^\[\s*(?:다른 대화에서 전달됨|사용자가 다른 대화에서 전달함|Forwarded from another conversation|Passed on by the user from another conversation)(?:[\] ·:#]|$)/i.test(line))
+        return userOnly();
+      if (/^<<<HANDOFF_CONTEXT_END>>>|^\[\s*(?:(?:사용자|user)(?:\s*(?:지시|instruction|직접 전달|forward))?(?:\s|[:\]#·→])|(?:입력자|sender)\s*:)/i.test(line))
+        return userOnly();
+      if (!assigning && /^\[\s*(?:위임(?: 작업)?|Delegated task|AI 위임|AI assignment|하위 에이전트|Worker|지휘 모델의 추가 지시|Lead guidance|Working with Gemini Web|Gemini Web(?:과)? 협업)(?:[\] ·:#]|$)/i.test(line))
+        return leadOnly();
+    }
+  }
+  return '';
+}
+
+function deniedAssignment(job, tool, args) {
+  if (/^(?:mcp__claude__|mcp_claude_)claude_(?:ask|resume)$/.test(tool)) return leadOnly();
+  const name = /^(?:mcp__agentchat__|mcp_agentchat_)([a-z_]+)$/.exec(tool)?.[1];
+  if (!name) return '';
+  if (args?.as_user_instruction != null && args.as_user_instruction !== false) return userOnly();
+  if (['send_to_conversation','leave_note','reply','ask_gemini_web','command_workers'].includes(name)) {
+    const denied = deniedMessage(args, name === 'command_workers');
+    if (denied) return denied;
+  }
+  if (name === 'delegate' || (name === 'work_branch' && String(args?.op) === 'run')) return leadOnly();
+  if (name === 'command_workers' &&
+      ((!job.command && !job.worker) || job.noRelay || (job.worker && args?.op !== 'ask'))) return leadOnly();
+  return '';
+}
+
 // Compose per-turn arguments only. The server launches the CLI and drives the
 // app-server and ACP sessions. Check the hooks and tool settings at each call.
 function createAgentCommand({
@@ -35,12 +90,27 @@ function createAgentCommand({
   }
 
   // Both Codex runners take TOML overrides. The chat server checks each tool's permissions.
+  // Codex can launch user-configured MCP servers without inheriting our job
+  // environment. Disable this app's standalone Claude launcher for this process
+  // only. Do not create an incomplete TOML section or edit the user's config.
+  function bridgeArgs(job) {
+    const home = job.sandboxEnv?.CODEX_HOME || job.accountEnv?.CODEX_HOME || process.env.CODEX_HOME ||
+      require('node:path').join(require('node:os').homedir(), '.codex');
+    try {
+      const cfg = fs.readFileSync(require('node:path').join(home, 'config.toml'), 'utf8');
+      const section = cfg.match(/^[ \t]*\[mcp_servers\.["']?claude["']?\][^\n]*\n([\s\S]*?)(?=^[ \t]*\[|$(?![\s\S]))/m);
+      if (section && /(?:^|[\\/"'])claude-mcp\.js["']/m.test(section[1])) return ['-c', 'mcp_servers.claude.enabled=false'];
+    } catch { /* no file-backed bridge */ }
+    return [];
+  }
+
   function codexToolArgs(job) {
-    if (!fs.existsSync(AGENTCHAT_MCP)) return [];
+    if (!fs.existsSync(AGENTCHAT_MCP)) return bridgeArgs(job);
     const quote = s => JSON.stringify(String(s).replace(/\\/g, '/'));
     job.agentTools = true;
     const env = Object.entries(toolEnv(job, 'codex')).map(([key, value]) => key + '=' + quote(value)).join(',');
     return [
+      ...bridgeArgs(job),
       '-c', 'mcp_servers.agentchat.command=' + quote(process.execPath),
       '-c', 'mcp_servers.agentchat.args=[' + quote(AGENTCHAT_MCP) + ']',
       '-c', 'mcp_servers.agentchat.env={' + env + '}',
@@ -140,4 +210,4 @@ function createAgentCommand({
   return { buildCommand, codexToolArgs, agyMcpServers };
 }
 
-module.exports = { createAgentCommand };
+module.exports = { createAgentCommand, deniedAssignment, deniedMessage, leadOnly, userOnly };

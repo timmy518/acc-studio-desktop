@@ -90,6 +90,11 @@ async function run() {
     assert.ok(dispatched.pending, JSON.stringify(dispatched));
     const [a, b] = dispatched.workers.map(x => x.id);
     await until(() => promptOf(a) && promptOf(b));
+    assert.deepEqual((await details(lead)).promptSource, {kind:'user'});
+    for (const [n, id] of [a,b].entries()) {
+      assert.deepEqual((await details(id)).promptSource, {kind:'delegate', agent:'claude', number:n+1});
+      assert.match(promptOf(id), /\[입력자: AI 위임 · claude\]/);
+    }
     assert.equal((await details(a)).mode, 'safe');
     assert.equal((await details(b)).mode, 'readonly');
     assert.equal((await details(b)).root, root);

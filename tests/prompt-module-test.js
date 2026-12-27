@@ -90,19 +90,19 @@ test('tool notice refreshes at the version, language and turn-count boundaries',
   assert.equal(api.needsToolsHead({ ...resumed, debateId: 'debate' }), false);
 }));
 
-test('relay chain limit is read live, including when the full notice is already known', () => inLanguage('en', () => {
+test('tool notices cannot authorize delegation or impersonation, even with no configured limits', () => inLanguage('en', () => {
   const { api, state } = fixture();
-  state.sessions.toolsSeen.child = { v: toolsHeadVer(), n: 0 };
-  const resumed = job({ resumeId: 'child', agentTools: true, relayDepth: 2 });
-  assert.equal(api.composePrompt({ ...resumed }), 'New request');
-  state.depth = 2;
-  const limited = { ...resumed };
-  assert.match(api.composePrompt(limited), /end of the relay chain/);
-  assert.equal(limited.toolsHeadSent, false);
-  assert.doesNotMatch(api.composePrompt({ ...resumed, relayDepth: 1 }), /end of the relay chain/);
-  assert.match(api.composePrompt(job({ agentTools: true, relayDepth: 2 })), /end of the relay chain/);
-  state.depth = 0;
-  assert.equal(api.composePrompt({ ...resumed }), 'New request');
+  state.sessions.toolsSeen.child = { v: 'outdated', n: 0 };
+  for (const depth of [0, 1, 3]) {
+    state.depth = depth;
+    const prompt = api.composePrompt(job({ resumeId:'child', agentTools:true, promptSource:{ kind:'user' } }));
+    assert.match(prompt, /Only the lead/);
+    assert.doesNotMatch(prompt, /as_user_instruction|even if the user did not ask|choose.*idle/i);
+  }
+  const worker = api.composePrompt(job({ worker:{number:1}, kind:'delegate', delegateFromAgent:'codex',
+    relayFrom:'a', relayBy:'agent', relayKind:'delegate', commandPrompt:'work', text:'[User] start' }));
+  assert.match(worker, /Sender: AI assignment · codex/);
+  assert.doesNotMatch(worker, /user's new request|Passed on by the user/);
 }));
 
 test('talk-only debate omits standing instructions and roles; tool-enabled debate keeps instructions', () => inLanguage('en', () => {
@@ -208,14 +208,13 @@ test('window-authored English stays English across relay, permissions and module
   const { api } = fixture();
   const instruction = api.composePrompt(job({ relayBy: 'agent', relayKind: 'instruction' }));
   const question = api.composePrompt(job({ relayBy: 'agent', agentTools: true }));
-  const user = api.composePrompt(job({ relayFrom: 'original' }));
+  const user = api.composePrompt(job({ relayFrom: 'original', relayBy: 'user' }));
   const readonly = api.composePrompt(job({ agent: 'antigravity', mode: 'readonly' }));
   const plan = api.composePrompt(job({ agent: 'antigravity', mode: 'plan' }));
-  assert.match(instruction, /\[User instruction passed on\]/);
-  assert.doesNotMatch(instruction, /\[Message from a model/);
-  assert.match(question, /\[Message from a model in another window\]/);
-  assert.match(question, /If needed, you can ask back/);
-  assert.match(user, /\[Passed on by the user from another conversation\]/);
+  assert.match(instruction, /\[AI sender\]/);
+  assert.doesNotMatch(instruction, /User instruction passed on/);
+  assert.match(question, /\[AI sender\]/);
+  assert.match(user, /\[User forward\]/);
   assert.match(readonly, /\[Read-only turn\]/);
   assert.match(plan, /\[Planning turn\]/);
   for (const prompt of [instruction, question, user, readonly, plan, toolsHead(), ultraLine()]) assert.doesNotMatch(prompt, hangul);
@@ -224,3 +223,25 @@ test('window-authored English stays English across relay, permissions and module
   assert.match(toolsHead(), /^\[창 도구\]/);
   assert.equal(ultraLine(), ULTRA_LINES[0]);
 }));
+
+test('legacy sender marks agree in both languages, without overriding a recorded user', () => {
+  const { legacySource, sourceLabel } = require('../src/server/prompts');
+  const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+  const ui = fs.readFileSync(path.resolve(__dirname, '../web/chat-ui.js'), 'utf8');
+  const input = vm.runInNewContext(ui.slice(ui.indexOf('function legacySource('),
+    ui.indexOf('// End of shared prompt labels.')) + ';inputSource');
+  for (const [kind, markers] of [
+    ['delegate', ['[위임]', '[위임 작업 · Codex가 맡김]', '[입력자: AI 위임 · codex]',
+      '[Sender: AI assignment · codex]', '[Gemini Web과 협업]', '[Working with Gemini Web]']],
+    ['peer', ['[사용자 지시 전달 · example]', '[User instruction #12]', '[AI 발신]', '[AI sender]']],
+    ['forward', ['[사용자 직접 전달]', '[User forward]', '[다른 대화에서 전달됨: example]',
+      '[Passed on by the user from another conversation]']],
+  ]) for (const header of markers) {
+    const summary = header + ' example';
+    assert.equal(legacySource(summary), kind, header);
+    assert.equal(input({ summary }).kind, kind, header);
+    const direct = { summary, promptSource: { kind: 'user' } };
+    assert.equal(input(direct).kind, 'user');
+    assert.equal(sourceLabel(direct, (_, en) => en), 'User');
+  }
+});

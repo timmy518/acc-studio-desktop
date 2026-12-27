@@ -243,7 +243,7 @@ A model's button opens its menu upward. The picture shows **GPT-6.3-Astra** with
 
 The small button with a bar and a percent (for example **23%**) in the row under the input box shows how full the context window of the receiving model's session is in the selected conversation. Under **Multiple models** it shows the highest of the models that are in; with no session of that model yet (a new conversation, for example) it shows **—**. When usage reaches **New session threshold** in ⚙ Settings, the button turns warning yellow, and hovering shows **Past the new-session mark (200k tokens): the next turn goes on in a new session**.
 
-Click the button to open its menu. The head says **Context usage** and **tick = new session at 200k tokens**; below that each company has a row with its name and model, the **estimate** and **In progress** marks and the time it was measured, a bar in the model's colour (the bright upright tick is the new-session threshold), and **23% used (46k of 200k tokens)**. Where the values come from and what they mean is in [context usage in features.md](features.md#111-context-usage).
+Click the button to open its menu. On phones, the menu stays on screen when the last job ends and **Stop all** disappears. The head says **Context usage** and **tick = new session at 200k tokens**; below that each company has a row with its name and model, the **estimate** and **In progress** marks and the time it was measured, a bar in the model's colour (the bright upright tick is the new-session threshold), and **23% used (46k of 200k tokens)**. Where the values come from and what they mean is in [context usage in features.md](features.md#111-context-usage).
 
 <p align="center">
   <img src="../images/en/dark/chat-debate.png" alt="Debate mode" width="100%">
@@ -271,7 +271,7 @@ Clicking **… ▾** opens the **Project of the new conversation** menu (by fold
   <img src="../images/en/dark/chat-card-user.png" alt="Request card" width="701">
 </p>
 
-The card on the right. At its top are the sender → receiving model and the time. Besides **User**, the sender can be **Handed over by another model**, **Model in another conversation**, **Auto review** or **Debate**. A request sent with Ultracode on is marked **Ultracode**. ⧉ copies the content, and ⋯ is this turn's menu.
+The request card on the right shows the sender, receiving model and time. Direct input shows **User → Claude**. A lead’s task shows **AI assignment · Claude #1 → Codex**. The card also indicates Ultracode when enabled. Use ⧉ to copy the content or ⋯ to open the turn menu.
 
 **Answer card and the ⋯ menu**
 
@@ -375,13 +375,20 @@ A note left by the model of another conversation also arrives in the receiving c
 
 When you send one request to several models, there is one request card (**User → Claude · Codex · Antigravity**) and the answers are placed side by side as **N answers to the same request**. Switch with **☰ Stack vertically** and **⇄ Side by side** (remembered on this device).
 
-**Delegation**
+**Direct input and AI assignments**
 
 <p align="center">
   <img src="../images/en/dark/chat-delegation.png" alt="Delegation request and result" width="100%">
 </p>
 
-When a model hands work to another model in the same conversation, a **Handed over by another model → (model)** request card is created and the answer of the model that took the work is attached below it. The model that handed it over receives that result and continues its own answer. The full delegation instruction is shown as is in the request card. Details are in [agent-tools.md](agent-tools.md).
+| Entry point | Sender on the card |
+|---|---|
+| Select Codex in the composer and send | **User → Codex** |
+| Forward directly to a conversation in the window | **User forward → Claude** |
+| Claude assigns its first task to Codex in Lead mode | **AI assignment · Claude #1 → Codex** |
+| A running model sends a question, answer or note | **AI message** or the type of message with the sending model |
+
+AI assignments and AI messages have a bordered sender label and a dashed left edge. A direct request keeps its solid left edge, even when both cards name the same recipient. Identical text from different senders stays on separate cards. New records use the sender assigned by the server. If an old record omits the sending model, the card shows only the known information, such as **AI assignment → Codex**. Legacy headers are consulted only for records with no saved sender.
 
 **Automatic review**
 

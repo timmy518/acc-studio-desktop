@@ -14,7 +14,7 @@
 //   { write, text }                    a new file in the working folder
 //   { ask: tool, input }               an approval card (POST /api/approval/ask, as hooks/approval-mcp.js does); waits for the answer
 //   { settings: key, value }           a settings change through the window (POST /api/agent/settings); waits for the answer
-//   { delegate: agent, instruction }   a sub-task for another model (POST /api/agent/delegate); waits for its result
+//   { workers: tasks }   run selected workers via the Lead service
 //   { agent: { type, description, prompt, model, ms, steps } }   (Claude) a subagent the way Claude Code 2.1.341 prints one: the Agent
 //                                      call, task_started, the agent's own messages (parent_tool_use_id) with task_progress after each
 //                                      of its tool calls ({ say } { grep } { read } { exec }), task_notification and the call's result;
@@ -131,7 +131,7 @@ if (who === 'codex' && args[0] === 'app-server') {
     const u = sc.usage || {}, input = (u.input || 1800) + (u.cache || 42000), output = u.output || 950;
     out({ method: 'thread/tokenUsage/updated', params: { threadId: thread, turnId: tid, tokenUsage: { total: {}, last: { inputTokens: input, cachedInputTokens: u.cache || 42000, cacheWriteInputTokens: 0, outputTokens: output, reasoningOutputTokens: 0, totalTokens: input + output }, modelContextWindow: 258400 } } });
     const base = { agent: who, host: HOST, cwd, project: path.basename(cwd), session_id: thread };
-    fs.appendFileSync(LOG, JSON.stringify({ ts: started, ...base, role: 'user', summary: said }) + '\n' + JSON.stringify({ ts: new Date().toISOString(), ...base, role: 'assistant', summary: sc.answer || '' }) + '\n');
+    fs.appendFileSync(LOG, JSON.stringify({ ts: started, ...base, role: 'user', promptSource: JSON.parse(process.env.AGENT_CHAT_PROMPT_SOURCE || 'null'), summary: said }) + '\n' + JSON.stringify({ ts: new Date().toISOString(), ...base, role: 'assistant', summary: sc.answer || '' }) + '\n');
     note('item/completed', { type: 'agentMessage', id: iid(), text: sc.answer || '', phase: 'final_answer' });
     out({ method: 'turn/completed', params: { threadId: thread, turn: { id: tid, status: 'completed', error: null, items: [] } } });
     void model;
@@ -306,9 +306,6 @@ async function turn() {
     } else if (s.workers) {
       const reply = await post('/api/agent/command_workers', { op: 'run', tasks: s.workers });
       if (!reply.ok) throw Error(reply.error || 'Workers failed');
-    } else if (s.delegate) {
-      const r = await post('/api/agent/delegate', { agent: s.delegate, instruction: s.instruction, permission: s.permission || 'readonly' });
-      if (who === 'claude') await toolCall('mcp__agentchat__delegate', { agent: s.delegate, instruction: s.instruction }, async () => ({ out: String(r.answer || r.error || '') }));
     } else if (s.note) {
       const r = await post('/api/agent/note', { conversation: s.conversation || process.env.AGENT_CHAT_CONV || sid, message: s.note });
       if (r.error) process.stderr.write('note: ' + r.error + '\n');
@@ -325,7 +322,7 @@ async function turn() {
 
   const answer = sc.answer || '';
   const base = { agent: who, host: HOST, cwd, project: path.basename(cwd), session_id: sid };
-  const rec = [JSON.stringify({ ts: started, ...base, role: 'user', summary: said })];
+  const rec = [JSON.stringify({ ts: started, ...base, role: 'user', promptSource: JSON.parse(process.env.AGENT_CHAT_PROMPT_SOURCE || 'null'), summary: said })];
   if (!sc.fail) rec.push(JSON.stringify({ ts: new Date().toISOString(), ...base, role: 'assistant', summary: answer }));
   fs.appendFileSync(LOG, rec.join('\n') + '\n');
   if (sc.rateLimit && who === 'claude') out({ type: 'rate_limit_event', rate_limit_info: sc.rateLimit, uuid: crypto.randomUUID(), session_id: sid });

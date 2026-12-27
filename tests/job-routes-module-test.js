@@ -44,8 +44,8 @@ function fixture() {
       defaultCwd: () => __dirname, norm: p => p, shouldVersion: () => false, registry: { group: key => key === 'valid' },
     },
   };
-  async function call(route, body = {}, method = 'POST') {
-    const req = { method, body: typeof body === 'string' ? body : JSON.stringify(body) };
+  async function call(route, body = {}, method = 'POST', headers = {}) {
+    const req = { method, headers, body: typeof body === 'string' ? body : JSON.stringify(body) };
     const url = new URL('/api/' + route, 'http://test');
     const handler = createJobRoutes(deps).match(req, url);
     return handler ? handler(req, {}, url) : null;
@@ -185,6 +185,8 @@ test('forwarding quotes members and uses the receiving model and effort', async 
   const job = jobs.get(result.data.jobId);
   assert.equal(job.root, 'target');
   assert.equal(job.relayFrom, 'root');
+  assert.equal(job.promptSource.kind, 'forward');
+  assert.equal(job.relayBy, 'user');
   assert.equal(job.agent, 'codex');
   assert.equal(job.effort, 'high');
   assert.match(job.text, /quoted text/);
@@ -343,4 +345,20 @@ test('lists larger than the JSON request limit arrive in full, in order and only
   assert.equal(transfers.size, 0);
   assert.equal((await call('send', { fileList: { listId: other.data.listId, count: 2 } })).code, 409);
   assert.equal(jobs.size, 1);
+});
+
+test('the window fixes authorship before queuing and rejects tool credentials and forged senders', async () => {
+  const { call, jobs } = fixture();
+  const body = { text: '[위임 작업 · example] request', cwd: __dirname, agent: 'claude' };
+  for (const route of ['send','relay','fork']) {
+    for (const field of ['as_user_instruction','promptSource','delegateFrom','relayBy','worker','jobId']) {
+      assert.equal((await call(route, { ...body, [field]: 'user' })).code, 403);
+    }
+    for (const field of ['x-agent-key','x-work-key','x-work-cap']) {
+      assert.equal((await call(route, body, 'POST', { [field]:'key' })).code, 403);
+    }
+  }
+  assert.equal(jobs.size, 0);
+  const result = await call('send', body);
+  assert.deepEqual(jobs.get(result.data.jobId).promptSource, { kind:'user' });
 });

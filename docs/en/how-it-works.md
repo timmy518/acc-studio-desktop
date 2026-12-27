@@ -71,12 +71,12 @@ The parts are as follows.
 - `src/server/usage-log.js` stores usage records. `src/server/usage.js` reads current records and model aliases, normalizes token counts, estimates costs and builds reports. It requests limit information through a callback.
 - `src/server/snapshot-git.js` reads the automatic snapshot setting and runs Git. `src/server/snapshots.js` saves and restores snapshots. It checks for running jobs before a restore and holds off restarts until the restore finishes. `server-timers.js` schedules old reference cleanup for 20 seconds after startup. `src/server/history-routes.js` reads the latest list on each request. `src/server/project-routes.js` handles manual snapshots and restores. Set `dry` on a restore request to preview the changes.
 - `src/server/claude-cli.js` reads the model name and version for each alias from local Claude turn startup events and `claude -p /cost`. It refreshes the model cache when the CLI executable changes size or modification time. It also runs `claude update`. `server-timers.js` schedules the checks. `window-status.js` serves the model list and update status through `/api/meta`. During an update, `job-queue.js` queues incoming Claude turns.
-- `src/server/subscription-limits.js` stores readings for all three tools in `usage-limits.json` with a timestamp for each window. It marks a reading stale in the usage panel at its reset time. Both `list_conversations` and `delegate` check the five-hour and weekly windows that apply to the target model against the user’s reserves.
+- `src/server/subscription-limits.js` stores readings for all three tools in `usage-limits.json` with a timestamp for each window. It marks a reading stale in the usage panel at its reset time. Both `list_conversations` and `command_workers` check the five-hour and weekly windows that apply to the target model against the user’s reserves.
 - `src/server/codex-limits.js` handles Codex limit events from the local server and workers. If a turn reports only the five-hour usage, the weekly reading and its timestamp, plan and credit balance stay intact. The module accepts a session file reading only if it is newer than the current one. In `subscription-limits.js`, `noteLimits` saves the result and notifies the page.
 - `src/server/agy-cli.js` runs `agy models` in the background and returns the cached list immediately. The list is reused for an hour. After a failed lookup, another request can retry after five minutes. Opening or resuming an ACP session updates the same cache if the session supplies a nonempty list. The module also converts the remaining percentages from `agy -p /usage` to usage. `server-timers.js` schedules the startup checks.
 - `src/server/claude-limits.js` matches Claude turn events to the window names used by `/usage` and reconciles duplicate entries in older records. It reads the CLI cache in `.claude.json` and runs `claude -p /usage` when a refresh is due. `server-timers.js` schedules background checks. `history-routes.js` handles `/api/usage`. A turn event updates only the windows it reports. A full snapshot replaces all Claude windows.
 - `src/server/open-session.js` checks the Claude app’s session index and local Codex records and opens sessions in a desktop app or terminal. `conversation-routes.js` checks that `/api/open` requests come from this PC and validates the session ID.
-- When a model calls `work_branch`, `agent-routes.js` checks that the `/api/work-branch` request came from this PC and carries the running turn’s branch key. `src/server/work-branch.js` assigns branch tasks to other models and asks for merge approval when required. `src/studio/core/studio-branch.js` creates the copies and merges the files.
+- `work_branch` checks the local running turn and branch key. `src/server/work-branch.js` manages copies, comparisons, merges, approval and closing. It cannot launch a model.
 - `src/server/model-catalog.js` queries the local Codex CLI for its model list and saves the Codex and Antigravity lists received from workers in `worker-models-cache.json`. It gets the local Antigravity list from `agyModels` in `agy-cli.js`.
 - `src/server/model-choices.js` supplies the same model lists and effort options to the window and the `settings` tool. The selected Codex model must support `persistent` to use that effort. `window-settings.js` checks model support when saving and applying defaults. `job-routes.js` checks explicit choices on incoming requests.
 - `src/server/conversation-batches.js` keeps track of which requests were sent together. For older conversations, it finds distinct models that received the same first request in the same folder within two minutes. `job-routes.js` uses the first request to choose which conversation the batch will continue.
@@ -153,7 +153,7 @@ When you select a file, the page sends its name, type and size to `POST /api/upl
 5. In `src/server/job-queue.js`, `enqueue` calls `blockedBy` to check the following conditions in order. The first match gives the reason for waiting.
    - `update` — Only Claude turns wait for a Claude CLI update to finish.
    - `limit` — Other turns fill the model’s available slots even after excluding the earlier turn in this conversation. For example, lowering the limit to one while two conversations run prevents the window from offering to interrupt either one. Set `parallel` to 1, 2, 3 (default), 4 or the string `"unlimited"`. Unlimited skips only this check. Provider usage limits still apply.
-   - `lane` — The same model already has a turn running in this conversation or session. Before the root session is known, turns in the same send group (`group`) count as one conversation. This check excludes turns running in separate copies created by `work_branch` (`branchOf`).
+   - `lane` waits when the same model is working in the same conversation or session. Before a primary session exists, the send group identifies the conversation.
 6. A turn starts immediately if nothing blocks it. When it enters the queue, `queuedView` builds the `job.queued` event with its position (`position`) and reason for waiting (`reason`). If either changes when `pump` checks the queue, the server sends the event again. Reconnecting pages also receive the current values.
 7. When a turn ends, the concurrency setting changes or a Claude CLI update finishes, `pump` starts eligible turns. A request from another conversation can start ahead of one waiting for its own conversation to finish.
 8. The page offers **Run now** only for `lane`. A call to `/api/preempt` invokes `preemptJob`, which interrupts only the same model’s running turns in this conversation or session and moves the chosen request to the front of the queue. For `limit`, the card offers **Concurrency settings**. For `update`, the request waits for the update to finish.
@@ -392,7 +392,7 @@ The details are in [mcp.md](mcp.md), [agent-tools.md](agent-tools.md) and [permi
 
 When the window or `send_to_conversation` quotes recent records, `quoteRecent` in `conversation-messaging.js` selects only the sending conversation’s records. `fmtTurn` in `prompts.js` adds a sender and timestamp to each. The quotation includes at most 10 records and 8,000 characters in total.
 
-When a model sends a question to a model in another conversation with `send_to_conversation` and the receiving turn is **running**, no new turn is started; the message is put into that turn (`src/server/agent-messages.js`). How it is put in differs by model.
+`send_to_conversation` asks one running model a question in this conversation or another window. `agent-routes.js` validates the sending turn and key and binds delivery to one target job ID.
 
 | Receiving model | How it is put in |
 |---|---|
@@ -404,9 +404,9 @@ The receiving model does not break off the step it is on; it answers with the `r
 
 - Questions coming into one turn are passed on one at a time. The next question is passed only after the previous one is answered, 20 minutes pass, or the turn ends. Answers, delegation results and notes ask nothing, so they are passed on right away in order of arrival.
 - Even when two sides ask each other at the same time, the waiting side stops waiting the moment the other's question arrives, so they do not stall each other.
-- When the receiving turn is **idle** or cannot take messages, a question becomes a new turn of that model in that conversation, as before, and the other kinds are left as a note line (`role: note`) in that conversation's shared record. The next turn sees the note.
-- Handing work to another model with `delegate` creates a new turn (kind `delegate`). Handed over with `wait=false`, the result comes into the handing turn as `[Delegation result]` as soon as it is done.
-- You can set the number of hops, the number per turn and the subscription limits to keep in reserve in the settings; left empty, there is no limit. The settings screen is in [settings.md](settings.md).
+- If the recipient is idle or finishes before delivery, the server starts no replacement turn. Informational messages use `leave_note`.
+- Only a request that the user sends in Lead mode can start workers through `command_workers`. The server checks the lead, model, worker number and usage limits.
+- `job-routes.js` marks direct input and forwards from the window. `turn-runner.js` resolves `promptSource` from job relationships. Hooks persist the value provided through `AGENT_CHAT_PROMPT_SOURCE`. The CLI’s `role: "user"` describes an input channel. Chat and work records read the actual sender through the same functions in `web/chat-ui.js`.
 
 These paths are meant to be confirmed by tests that use fake CLIs (`tests/agent-messages/`). They were not run again with real models while this document was written.
 
@@ -603,7 +603,7 @@ flowchart TB
 - `src/server/login-limit.js` — `createLoginLimiter`, `addressKey`
 - `src/server/token-files.js` — `settle`, `legacyDirFor`
 - `src/server/approvals.js` — `createApprovals`, `askTool`, `approvalAsk`, `approvalSummary`, `approvalDecide`, `pendingApprovals`, `approvalsOf`, `codexAllowed`, `codexAllow`, `revokeCodex`, `forgetCodexSessions`
-- `src/server/agent-routes.js` — `createAgentRoutes`, `settingsToolOn`, `keyOk`, `requestApproval`, `decideApproval`, `agent`, `send`, `delegate`, `ownJob`
+- `src/server/agent-routes.js` — `createAgentRoutes`, `settingsToolOn`, `keyOk`, `requestApproval`, `decideApproval`, `agent`, `send`, `leadOnly`, `ownJob`
 - `src/server/agent-settings.js` — `createAgentSettings`
 - `src/server/window-settings.js` — `createWindowSettings`, `applySetting`, `applyDefaults`, `codexEffortModel`, `supportsPersistent`, `defaultCwd`, `turnTimeoutMs`
 

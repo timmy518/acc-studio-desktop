@@ -286,3 +286,22 @@ test('a live update with an unfinished request body cannot pass a normal restart
   assert.equal((await call('/api/reload')).code, 503);
   assert.deepEqual(calls, ['exit']);
 });
+
+test('model credentials never reach window or cluster handlers, even with window credentials', async () => {
+  const { call, calls } = fixture();
+  for (const key of ['x-agent-key', 'x-work-key', 'x-work-cap']) {
+    const headers = { [key]: 'turn-credential', cookie: 'agentchat_local=fixture', 'x-window-key': 'window' };
+    for (const url of ['/worker', '/cluster', '/version', '/team', '/job', '/api/window-key',
+      '/api/cluster/dispatch-agent', '/api/work-versions/sample/studio', '/api/relay', '/api/approval/decide']) {
+      assert.equal((await call(url, { headers })).code, 403, key+' '+url);
+    }
+    assert.equal((await call('/version', { headers, method: 'GET' })).code, 403);
+  }
+  assert.deepEqual(calls, []);
+  for (const url of ['/api/agent/send','/api/approval/ask','/api/work-branch','/api/studio-agent']) {
+    // No model routes installed in this fixture. The request can reach normal dispatch.
+    assert.equal((await call(url, { headers: { 'x-agent-key': 'fixture' } })).code, 404, url);
+  }
+  assert.equal((await call('/version')).code, 200);
+  assert.deepEqual(calls, ['version']);
+});

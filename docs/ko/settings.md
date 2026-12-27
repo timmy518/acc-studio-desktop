@@ -144,7 +144,7 @@ ACC는 별칭과 계정을 구분하는 값만 PC에 저장합니다. Google 비
 - 「동시 실행」은 모델마다 따로 셉니다. 예를 들어 기본값 3이면 Claude 턴 세 개가 실행 중이어도 Codex 턴을 시작할 수 있습니다. 한도를 높이면 실행 가능한 요청이 자동으로 시작됩니다. 한도를 낮춰도 진행 중인 턴은 중단되지 않습니다.
 - 「무제한」은 ACC Studio의 모델별 동시 실행 한도만 없앱니다. 같은 대화나 세션에서 같은 모델에 보낸 요청은 차례로 실행합니다. Claude CLI 업데이트 중에는 Claude 요청이 기다립니다. 서비스 제공자의 사용량 제한도 그대로입니다.
 - [지휘 모드](lead-mode.md)의 하위 작업은 독립 세션이라 같은 대화에서도 동시에 실행할 수 있습니다. 지휘 모델도 한 자리를 사용합니다. 설정이 3이면 같은 실행 도구로 지휘자 1명과 하위 작업 2개가 함께 실행됩니다.
-- `work_branch`로 만든 별도 사본의 작업은 원본 대화와 동시에 실행할 수 있습니다. 숫자로 한도를 정하면 이 작업도 셉니다.
+- 분기 사본을 만드는 것만으로는 모델을 실행하거나 동시 실행 슬롯을 사용하지 않습니다.
 - 화면, `settings` 도구와 `POST /api/setting` 모두 같은 설정을 바꿉니다. API에서는 `{"parallel":"unlimited"}`로 무제한을 선택하고 `{"parallel":3}`으로 기본값을 복원합니다.
 - 창은 저장할 때 마지막으로 읽은 값도 `ifParallel`에 담아 보냅니다. 다른 창이 먼저 값을 바꿨으면 서버가 HTTP 409로 응답하고 현재 설정을 유지합니다. 화면에 다시 표시된 값을 확인한 뒤 원하는 값을 고르세요.
 - 「턴 시간 제한」을 끄면(기본) 턴은 제한 없이 돌고 중단 단추로만 멈춥니다. 몇 시간씩 걸리는 작업이 있으면 끈 채로 두세요. 화면에서 한 번도 고르지 않은 서버는 환경변수 `AGENT_CHAT_JOB_TIMEOUT_MS`(밀리초, 기본 0 = 끔)를 처음 값으로 씁니다. 시간이 지나 멈춘 턴은 「시간 초과(n분)로 중단」으로 끝납니다.
@@ -156,12 +156,12 @@ ACC는 별칭과 계정을 구분하는 값만 PC에 저장합니다. Google 비
 
 ### 1-4. 모델 간 전달·위임
 
-모델은 작업 중에 다른 모델에게 묻고, 스스로 판단해 다른 모델에게 일을 맡깁니다. 이 묶음은 그 횟수와 깊이를 제한합니다. 네 칸 모두 기본은 비어 있고, 비어 있으면 제한하지 않습니다. 모델 간 전달 기능 자체는 [agent-tools.md](agent-tools.md)를 보세요.
+기본 동작은 **일반 모드에서 질문·메모, 지휘 모드에서 하위 작업 배정**입니다. 각 한도는 허용된 호출을 더 제한합니다. 값을 비워도 일반 모델이 위임하거나 사용자 권한으로 전송할 수 없습니다.
 
 | 이름(화면) | 하는 일 | 기본값 | 고를 수 있는 값 | 적용 | 저장 | 에이전트 |
 |---|---|---|---|---|---|---|
-| 단계 제한 | 모델이 띄운 턴이 다시 턴을 띄우는 깊이. A→B→C가 2단계입니다 | 비어 있음(제한 없음) | 비움 또는 0~20 | 다음 요청 | 서버 | `agentLimits.depth` (승인) |
-| 턴당 횟수 | 한 턴이 다른 모델에게 묻기·보내기·맡기기를 합쳐 할 수 있는 수 | 비어 있음(제한 없음) | 비움 또는 0~100 | 다음 요청 | 서버 | `agentLimits.perTurn` (승인) |
+| 단계 제한 | 사용자가 허용한 지휘 작업의 최대 깊이. 작업자는 재위임할 수 없음 | 빈칸 | 0~20 | 다음 요청부터 | 서버 | 승인 필요 |
+| 턴당 횟수 | 질문과 허용된 하위 작업 배정 횟수의 합계 | 빈칸 | 0~100 | 다음 요청부터 | 서버 | 승인 필요 |
 | 남길 5시간 한도 % | 5시간 한도가 이 값 이하로 남은 모델에는 맡기지 않습니다 | 비어 있음(0) | 비움 또는 0~100 | 다음 요청 | 서버 | `agentLimits.reserve5h` (승인) |
 | 남길 주간 한도 % | 주간 한도가 이 값 이하로 남은 모델에는 맡기지 않습니다 | 비어 있음(0) | 비움 또는 0~100 | 다음 요청 | 서버 | `agentLimits.reserveWeek` (승인) |
 
@@ -323,10 +323,10 @@ ACC는 별칭과 계정을 구분하는 값만 PC에 저장합니다. Google 비
 
 | 이름(화면) | 하는 일 | 기본값 | 고를 수 있는 값 | 적용 | 저장 | 에이전트 |
 |---|---|---|---|---|---|---|
-| 자동 검토 | 누가 검토할지 | 끔 | 끔, Codex가 검토, Claude가 검토, Antigravity가 검토, Claude·Codex 서로 검토 | 다음 답 | 서버(대화별) | `conversation.review` |
-| 검토 설정 → 검토 권한 | 검토 턴의 권한 | 읽기만 | 읽기만, 안전 (편집 자동, 명령은 물어봄) | 다음 답 | 서버(대화별) | `conversation.review.perm` |
-| 검토 설정 → 검토 모델 (모델별) | Codex·Claude·Antigravity가 검토할 때 쓸 모델 | 기본(⚙ 기본 모델) | 1-1절의 모델 | 다음 답 | 서버(대화별) | `conversation.review.claude.model`, `conversation.review.codex.model`, `conversation.review.antigravity.model` |
-| 검토 설정 → 강도 (모델별) | 검토 턴의 강도 | 기본(⚙ 기본 강도) | 1-1절의 강도 | 다음 답 | 서버(대화별) | `conversation.review.claude.effort`, `conversation.review.codex.effort` (Antigravity는 모델에 포함) |
+| 자동 검토 | 누가 검토할지 | 끔 | 끔, Codex가 검토, Claude가 검토, Antigravity가 검토, Claude·Codex 서로 검토 | 다음 답 | 서버(대화별) | 조회만 |
+| 검토 설정 → 검토 권한 | 검토 턴의 권한 | 읽기만 | 읽기만, 안전 (편집 자동, 명령은 물어봄) | 다음 답 | 서버(대화별) | 조회만 |
+| 검토 설정 → 검토 모델 (모델별) | Codex·Claude·Antigravity가 검토할 때 쓸 모델 | 기본(⚙ 기본 모델) | 1-1절의 모델 | 다음 답 | 서버(대화별) | 조회만 |
+| 검토 설정 → 강도 (모델별) | 검토 턴의 강도 | 기본(⚙ 기본 강도) | 1-1절의 강도 | 다음 답 | 서버(대화별) | 조회만 |
 | 검토 설정 → 검토 지시문 | 검토를 시킬 때 붙이는 글. `{who}` 자리에 답한 모델 이름이 들어갑니다 | 비어 있음(내장 지시문) | 2000자까지 | 다음 자동 검토 | 서버(**모든 대화 공통**) | `reviewPrompt` (승인) |
 
 - 「Claude·Codex 서로 검토」에서는 Claude 답은 Codex가, Codex 답은 Claude가 검토합니다. Antigravity 답은 이 방식에서 검토하지 않습니다. 다른 방식에서는 검토 모델이 자기 답은 검토하지 않습니다.
@@ -625,13 +625,7 @@ ACC는 별칭과 계정을 구분하는 값만 PC에 저장합니다. Google 비
 | `conversation.instructions` | 고정 지시문 · 이 폴더만(그 대화의 작업 폴더) | 승인 | 다음 턴부터 |
 | `conversation.instructions.on` | 고정 지시문 · 폴더 사용 | 승인 | 다음 턴부터 |
 | `conversation.instructions.apply` | 고정 지시문 · 폴더 적용 | 승인 | 다음 턴부터 |
-| `conversation.review` | 자동 검토 | | 다음 답부터 |
-| `conversation.review.perm` | 검토 설정 · 검토 권한 | | 다음 답부터 |
-| `conversation.review.claude.model` | 검토 설정 · Claude 모델 | | 다음 답부터 |
-| `conversation.review.claude.effort` | 검토 설정 · Claude 강도 | | 다음 답부터 |
-| `conversation.review.codex.model` | 검토 설정 · Codex 모델 | | 다음 답부터 |
-| `conversation.review.codex.effort` | 검토 설정 · Codex 강도 | | 다음 답부터 |
-| `conversation.review.antigravity.model` | 검토 설정 · Antigravity 모델(강도 포함) | | 다음 답부터 |
+| `conversation.review` 및 하위 키 | 자동 검토·권한·모델·강도 | 조회만 | 대화창에서 직접 변경 |
 
 도구가 "대상 아님"으로 밝히는 영역: 예약·다이제스트, 팀, 토론 시작, 프로젝트 등록·지정, 자동 백업·암호 금고, Codex 「항상 허용」 목록, 각 브라우저에 저장되는 값(완료 알림, 입력줄에서 고른 모델).
 
@@ -664,7 +658,7 @@ ACC는 별칭과 계정을 구분하는 값만 PC에 저장합니다. Google 비
 | 무엇 | 값 | 뜻 |
 |---|---|---|
 | 승인 카드 | 10분 (Codex 앱 사용 승인은 4분 30초) | 답하지 않으면 거부로 처리됩니다 |
-| 위임 결과를 기다리는 시간 | 기본 600초, 30~1,500초 (모델이 호출할 때 정함) | 넘으면 위임은 계속 돌고 결과는 나중에 그 턴에 들어갑니다 |
+| 지휘 모델의 결과 대기 | 기본 600초, 최대 1,500초 | 시간 초과 시 진행 중인 작업은 `command_workers`의 `wait`로 다시 확인 |
 | 놓친 예약 | 「건너뜀」 3분, 「보충 실행」 6시간 | 이보다 늦으면 그 회차를 건너뜁니다 |
 | 클러스터 워커 오프라인 판정 | 45초 | 하트비트가 이보다 오래되면 작업을 배정하지 않습니다 |
 
@@ -728,7 +722,7 @@ ACC는 별칭과 계정을 구분하는 값만 PC에 저장합니다. Google 비
 - `src/server/job-routes.js` — `/api/send`, `/api/relay`, `/api/fork`
 - `src/server/window-status.js` — `GET /api/instructions`
 - `src/server/conversation-messaging.js` — `agentLimitsOf`
-- `src/server/agent-routes.js` — `settings`, `delegate`
+- `src/server/agent-routes.js` — 모델 통신과 설정 변경 권한 확인
 - `src/server/model-choices.js` — `createModelChoices`, `AGENTS`, `MODES`, `EFFORT_RE`
 - `src/server/window-settings.js` — `applySetting`, `setInstructions`, `setConvRole`, `setConvReview`, `setConvFlags`, `setConvName`, `defaultsOf`, `applyDefaults`, `supportsPersistent`, `defaultCwd`, `turnTimeoutMs`
 - `web/chat.html` — ⚙ 설정 패널, 입력줄, 대화 메뉴, 각 패널, localStorage 키

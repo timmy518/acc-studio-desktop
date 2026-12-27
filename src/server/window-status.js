@@ -135,6 +135,7 @@ function createWindowStatus({
       for (const j of running[a]) {
         send('job.start', {
           ...(j.command && { command: j.command }), ...(j.worker && { worker: j.worker, delegateFrom: j.delegateFromAgent }),
+          promptSource: j.promptSource, relayFrom: j.relayFrom || null, relayBy: j.relayBy || null,
           jobId: j.id, agent: j.agent, group: j.sendGroup || null, cwd: j.cwd, mode: j.mode,
           model: j.model || '', effort: j.effort || '', resumeId: j.resumeId, root: jobRoot(j) || null,
           sessionId: j.sessionId || null, fork: !!j.fork, forkFrom: j.forkFrom || null,

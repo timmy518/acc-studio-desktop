@@ -76,6 +76,16 @@ test('SSE replay follows model order, then the active ID snapshot and pending ap
   assert.equal(f.changes.length, 0);
 });
 
+test('window reconnection replays the two actual senders without deriving them from the same text', async () => {
+  const f = fixture();
+  const user = {kind:'user'}, assigned = {kind:'delegate', agent:'claude', number:3};
+  f.active('claude', 'lead', {text:'[위임] request', promptSource:user});
+  f.active('codex', 'child', {text:'[위임] request', promptSource:assigned});
+  const {res} = await f.request('events');
+  const senders = Object.fromEntries(frames(res).filter(e=>e.type==='job.start').map(e=>[e.data.jobId,e.data.promptSource]));
+  assert.deepEqual(senders, {lead:user, child:assigned});
+});
+
 test('replay carries only the unsaved tail when steps already hold the answer', async () => {
   const f = fixture();
   f.active('codex', 'c', { text_out: 'saved tail', sayBuf: 'tail', steps: [{ kind: 'say', text: 'saved' }], effort: 'persistent' });

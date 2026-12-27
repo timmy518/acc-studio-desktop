@@ -168,6 +168,15 @@ function createJobRoutes({
       let body;
       try { body = JSON.parse(await readBody(req) || '{}'); }
       catch { return json(res, 400, { error: 'bad json' }); }
+      if (action === send || action === relay || action === fork) {
+        // Never let model credentials or caller-supplied origin fields cross
+        // from the tool API to a user submission, even with a window cookie.
+        if (['x-agent-key', 'x-work-key', 'x-work-cap'].some(key => req.headers?.[key] != null) ||
+            ['promptSource', 'as_user_instruction', 'relayBy', 'relayKind', 'delegateFrom', 'delegateFromAgent', 'worker', 'jobId']
+              .some(key => Object.hasOwn(body || {}, key))) {
+          return json(res, 403, { error: byLang('입력자는 서버에서 지정합니다.', 'The server assigns the sender.') });
+        }
+      }
       return action(res, body, req);
     };
   }
@@ -289,7 +298,7 @@ function createJobRoutes({
     const ultracode = agent === 'claude' && b.ultracode === true;
     if (ultracode && !/\bultracode\b/i.test(text)) text = ultraLine() + '\n' + text;
     const job = {
-      id: nextJobId(),
+      id: nextJobId(), promptSource: { kind: 'user' },
       fromLocal: isLoopback ? !!isLoopback(req) : undefined,
       agent,
       text,
@@ -386,6 +395,7 @@ function createJobRoutes({
     if (!j) return json(res, 404, { error: 'no such job' });
     return json(res, 200, {
       id: j.id,
+      promptSource: j.promptSource,
       ...(j.command && { command: j.command }), ...(j.worker && { worker: j.worker }),
       agent: j.agent,
       status: j.status,
@@ -433,7 +443,7 @@ function createJobRoutes({
       fork: false,
       status: 'new',
       createdAt: new Date().toISOString(),
-      relayFrom: fromRoot || 'user',
+      relayFrom: fromRoot || 'user', relayBy: 'user', promptSource: { kind: 'forward' },
       kind: 'relay'
     };
     attachToConversation(job, toRoot, false);
@@ -471,7 +481,7 @@ function createJobRoutes({
       forkFrom: root,
       cutTs,
       members,
-      kind: 'fork'
+      kind: 'fork', promptSource: { kind: 'user' }
     };
     if (agent === 'claude' && conv.latest && conv.latest.claude && !cutTs) { job.resumeId = conv.latest.claude; job.fork = true; }
     const name = String(b.name || '').trim().slice(0, 80) || `${conv.name || '대화'} (포크)`;

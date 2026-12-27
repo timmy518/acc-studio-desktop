@@ -172,6 +172,21 @@ test('the two-minute window runs from the first request and each session is grou
   ]);
 });
 
+test('repair separates AI work from a direct send even with identical text and time', t => {
+  const { api, entry } = fixture(t);
+  const direct = {kind:'user'};
+  const summary = '[위임] 사용자가 직접 인용한 내용';
+  entry('direct', 'claude', 0, {summary, promptSource:direct});
+  entry('also-direct', 'codex', 1, {summary, promptSource:direct});
+  entry('delegated', 'antigravity', 2, {summary, promptSource:{kind:'delegate', agent:'claude'}});
+  for (const [n,kind] of ['delegate','review','peer','forward','team','schedule','system','unknown'].entries()) {
+    const plain = 'same body ' + n;
+    entry('human-' + n, 'claude', 10+n, {summary:plain, promptSource:direct});
+    entry('other-' + n, 'codex', 10+n, {summary:plain, promptSource:{kind}});
+  }
+  assert.deepEqual(api.splitSends().map(({into,from})=>({into,from})), [{into:'direct', from:['also-direct']}]);
+});
+
 test('automatic requests in both languages and short text are excluded even when identical', t => {
   const { api, entry } = fixture(t);
   const summaries = ['1234567', '[Auto review] inspect', '[자동 검토] 변경 사항', '[Fork] compare', '[포크] 변경 사항', '[Note · helper] reminder', '[위임] 작업을 시작해'];

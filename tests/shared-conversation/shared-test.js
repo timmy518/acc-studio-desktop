@@ -164,13 +164,15 @@ const fake = o => fs.writeFileSync(path.join(ST, 'fake.json'), JSON.stringify(o)
   ok(a.ok === true && a.toId === c3.root && !a.same_conversation, 'a note to another conversation is as before');
   const safe = await caller(c3.root, 'safe');
   a = await agent('send', { jobId: safe, conversation: c3.root, message: '이 대화로 보내기' });
-  ok(a.error && /delegate/.test(a.error) && !a.jobId, 'a same-conversation send requires a target model');
+  ok(a.error && /agent/.test(a.error) && !a.jobId, 'a same-conversation send requires a target model');
   a = await agent('send', { jobId: safe, conversation: c3.root, message: '이 대화로 보내기', agent: 'codex' });
   ok(/자기 자신/.test(a.error) && !a.jobId, 'a turn cannot send to itself');
   const solo = doneOf(r10.jobId).d.sessionId;
   const alone = await caller(solo, 'readonly');
   a = await agent('note', { jobId: alone, conversation: solo, message: '혼자 쓰는 대화에 남기려는 알림' });
-  ok(/leave_note/.test(a.error) && !a.ok, 'a conversation with one model takes no note from itself');
+  ok(/같은 대화에서는 작업 중인 다른 모델/.test(a.error) && !a.ok && !a.toId, 'a conversation with one model takes no note from itself');
+  a = await agent('read', { jobId: alone, conversation: solo, turns: 4 });
+  ok(a.me === true && !a.turns.some(t => t.role === 'note' && /혼자 쓰는 대화/.test(t.text)), 'the refused note was not recorded');
   ok(await waitDone([mine, safe, alone]), 'all live helper turns finished');
   list = await convs();
   const c11 = list.find(c => c.root === c1.root) || { members: [], latest: {} };

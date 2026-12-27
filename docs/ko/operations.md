@@ -296,7 +296,7 @@ Codex 앱 서버가 요청별 사용량을 보내면 캐시를 포함한 그 요
 - 구독 로그인용 토큰(`CLAUDE_CODE_OAUTH_TOKEN`, `CODEX_ACCESS_TOKEN`)과 Vertex용 Google 설정(`GOOGLE_CLOUD_PROJECT` 등)은 지우지 않습니다. 작성자의 자동 실행 루프는 서버 목록에 더해 `ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`, `AZURE_OPENAI_API_KEY`도 지웁니다.
 - **Antigravity 유료 크레딧 차단:** Antigravity CLI는 「AI 크레딧 사용(Use AI Credits)」이 켜져 있을 때만 유료 크레딧을 씁니다. 서버는 `~/.gemini/antigravity-cli/settings.json`의 `useG1Credits`나 `~/.gemini/config/config.json`의 `userSettings.useAiCredits`가 켜져 있으면 Antigravity 턴을 실행하지 않고 "Antigravity 설정에 「AI 크레딧 사용(Use AI Credits)」이 켜져 있어 실행하지 않았습니다. …"로 끝냅니다. 또 턴마다 CLI에 `useG1Credits: false`를 넘깁니다.
   - 이 차단을 푸는 환경변수는 `AGY_ALLOW_CREDITS=1`입니다. 켜면 크레딧 설정이 켜진 채로 실행하고, 턴에 "주의: 「AI 크레딧 사용」이 켜진 채로 실행합니다(AGY_ALLOW_CREDITS=1). 구독 한도를 넘기면 유료 크레딧이 쓰일 수 있습니다."라는 알림을 붙입니다.
-- **한도가 바닥난 모델에는 맡기지 않음:** 모델이 다른 모델에게 일을 맡길 때(`delegate`), 5시간·주간 창에 남은 한도가 없거나 ⚙ 설정에서 남겨 두기로 한 비율 이하인 모델은 고르지 않습니다([agent-settings.md](agent-settings.md)).
+- **사용 한도 확인**은 지휘 모델이 하위 작업을 배정할 때 적용됩니다. 5시간·주간 잔여량이 없거나 설정한 예비 비율 이하인 모델은 배정 대상에서 제외됩니다.
 - `claude -p /usage`가 모델 턴이나 토큰 사용을 보고하면 서버는 그 사용을 `limits`로 기록합니다. 이후 서버를 다시 시작할 때까지 이 명령의 실행 간격을 최소 24시간으로 늘립니다. 모델 이름 확인용 명령(`claude -p /cost`)이 턴이나 토큰 사용을 보고하면 그 사용도 기록하고 해당 CLI 빌드에서는 모델 이름 확인을 중단합니다.
 - 컨텍스트 사용률의 창 크기는 `claude -p /context --model <모델>`을 세션 없이 돌려 읽습니다. 모델 호출 없이 확인한 창 크기는 저장해 다시 씁니다. 결과에 턴 수, 비용 또는 토큰 사용량이 잡히면 해당 조회를 `limits`로 기록하고 이후 조회를 하루 한 번으로 제한합니다([settings.md](settings.md#2-2-컨텍스트-사용률)).
 
@@ -528,7 +528,7 @@ Codex 앱 서버가 요청별 사용량을 보내면 캐시를 포함한 그 요
 - `src/server/approvals.js` — 승인 요청과 응답(`askTool`, `approvalAsk`, `approvalDecide`), 대기 목록(`pendingApprovals`), Codex 허용 기록 조회와 철회(`codexAllowed`, `revokeCodex`)
 - `src/server/agent-command.js` — 모델별 CLI 실행 인수와 창 도구 설정(`buildCommand`), Codex 두 실행 방식의 공통 도구 인수(`codexToolArgs`), Antigravity ACP 도구 설정(`agyMcpServers`)
 - `src/server/window-access.js` — 접속 허용 여부(`authed`), 로그인과 복구 요청(`guest`), 다른 기기 로그아웃(`logoutAll`), 로그인 시도 제한
-- `src/server/conversation-messaging.js` — 대화 찾기와 대상 모델 결정, 실행 중인 턴에 메시지 전달, 최근 기록 인용과 새 턴 연결
+- `src/server/conversation-messaging.js` — 질문을 실행 중인 턴에 연결하고, 전달할 수 없으면 새 턴 없이 종료합니다.
 - `src/server/project-records.js` — 턴의 프로젝트 결정, 세션 연결, 훅이 읽는 프로젝트 지도 갱신과 시작 시 기록 정정
 - `src/server/agy-acp.js` — Antigravity의 실행 방식과 크레딧 설정 확인, ACP 세션 연결, 권한 요청, 응답과 도구 기록
 - `src/server/cli-events.js` — CLI와 워커의 출력 해석(`handleLine`), 도구 결과와 압축 시점 기록, Claude 로그인 오류 안내(`authHint`)
@@ -538,7 +538,7 @@ Codex 앱 서버가 요청별 사용량을 보내면 캐시를 포함한 그 요
 - `src/server/window-status.js` — 창의 모델·폴더·연결 상태, 지시문 조회, 실시간 이벤트와 재접속 시 작업·승인 카드 복원
 - 작업 기록 저장소가 바뀐 1.8.1은 서버를 한 번 재시작해야 합니다. 실행 중인 턴이 모두 끝난 뒤 적용하세요. 로컬 DB에서 정정한 연결은 `detached_versions`에, 확인한 변경 목록과 커밋 번호는 `reviewed_changes`에 따로 남습니다. 원본 스냅샷은 보존됩니다. [작업 기록](version-control.md)
 - `src/server/command-workers.js` — [지휘 모드](lead-mode.md)의 직접 지정과 자동 선택, 모델·강도·한도 검증, 하위 작업 제어와 결과 회수. 1.8.0을 처음 설치할 때는 시작 코드가 바뀌므로 작업이 끝난 뒤 서버를 한 번 재시작합니다.
-- `src/server/agent-routes.js` — 창 도구 요청에서 턴 열쇠를 확인하고 대화 조회·전달·위임·중단과 설정 변경을 처리합니다. 분기 작업과 Studio 도구는 각각의 별도 열쇠를 확인합니다.
+- `src/server/agent-routes.js` — 턴 열쇠 검증, 질문·메모·중단·설정 권한 확인, 일반 위임과 사용자 사칭 거부.
 - `src/server/job-routes.js` — 화면에서 보낸 요청의 첨부와 작업 폴더를 확인하고 대화·모델·강도를 정해 대기열에 넣습니다. 작업 상태 조회와 중단, 답변 전달, 대화 포크도 처리합니다.
 - `src/server/collaboration-routes.js` — 팀 구성과 실행, 토론 시작과 중단, 예약 편집·수동 실행, 다이제스트 조회와 생성 요청을 처리합니다. 대화별 역할과 자동 검토도 같은 경로에서 설정합니다.
 - `src/server/project-routes.js` — 프로젝트 목록과 폴더 등록, 대화별 프로젝트 지정, 작업 폴더 생성, Git 초기화와 스냅샷 생성·복원 요청을 처리합니다.

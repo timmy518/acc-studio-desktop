@@ -240,7 +240,7 @@ async function waitIdle(ms = 60000) { // every job the server started has ended 
   log('  ! jobs still running'); return false;
 }
 async function send(agent, text, o = {}) {
-  const r = await post('/api/send', { agent, text, cwd: o.cwd || PROJECT, mode: o.mode || 'safe', resume: o.resume !== false, sessionId: o.sessionId, group: o.group, groupAgents: o.groupAgents, model: o.model || '', effort: o.effort || '' });
+  const r = await post('/api/send', { agent, text, command: o.command, cwd: o.cwd || PROJECT, mode: o.mode || 'safe', resume: o.resume !== false, sessionId: o.sessionId, group: o.group, groupAgents: o.groupAgents, model: o.model || '', effort: o.effort || '' });
   if (!r.jobId) throw Error('send failed: ' + JSON.stringify(r).slice(0, 300));
   return r.jobId;
 }
@@ -266,10 +266,17 @@ async function seed(st) {
   await post('/api/instructions', { scope: 'global', text: D.global, on: true, apply: 'both' });
   await post('/api/instructions', { scope: 'folder', cwd: PROJECT, text: D.folderInstr, on: true, apply: 'both' });
 
-  log('seed: conversation 1 (Claude, fix → coupon → review by delegation)');
+  log('seed: conversation 1 (Claude, fix → coupon → review in Lead mode)');
   let id = await send('claude', REQ.fix, { resume: false }); await waitDone([id]); C.fix = rootOfJob(id);
   id = await send('claude', REQ.coupon, { sessionId: C.fix }); await waitDone([id]);
-  id = await send('claude', REQ.review, { sessionId: C.fix }); await waitDone([id], 90000); await sleep(1500);
+  id = await send('claude', REQ.review, { sessionId: C.fix,
+    command: { mode: 'manual', workers: [{ agent: 'codex', model: 'gpt-6.3-astra', effort: 'high', role: D.reviewRole || 'Review' }] } }); await waitDone([id], 90000); await sleep(1500);
+  // Same recipient, different authors. Use an actual direct send after the
+  // worker finishes, so the recorded cards exercise both server identities.
+  if (want({ name: 'chat-delegation' })) {
+    const direct = await send('codex', REQ.directReview, { sessionId: C.fix });
+    await waitDone([direct]);
+  }
   await post('/api/name', { root: C.fix, name: N.fix });
   await post('/api/role', { root: C.fix, name: D.role.name, prompt: D.role.prompt });
 

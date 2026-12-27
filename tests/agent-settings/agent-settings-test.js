@@ -62,9 +62,9 @@ function mcpTools(env) { // the tool list agentchat-mcp.js offers with the given
   if ((await call('GET', '/api/meta')).status !== 0) { console.error(`port ${PORT} is already in use on this PC; stop whatever uses it and run again`); process.exit(2); }
   // ---- the MCP side: the tool appears only when the server says so ----
   const base = await mcpTools({}), withSet = await mcpTools({ AGENT_CHAT_SETTINGS: '1' });
-  check('without AGENT_CHAT_SETTINGS the tool list is unchanged', base.length === 9 && !base.some(t => t.name === 'settings'), base.map(t => t.name).join(','));
+  check('without AGENT_CHAT_SETTINGS the tool list is unchanged', base.length === 7 && !base.some(t => t.name === 'settings'), base.map(t => t.name).join(','));
   const st = withSet.find(t => t.name === 'settings');
-  check('with AGENT_CHAT_SETTINGS the settings tool is offered', !!st && withSet.length === 10, withSet.map(t => t.name).join(','));
+  check('with AGENT_CHAT_SETTINGS the settings tool is offered', !!st && withSet.length === 8, withSet.map(t => t.name).join(','));
   check('its schema is small and asks only for op', st && JSON.stringify(st).length < 700 && JSON.stringify(st.inputSchema.required) === '["op"]' && JSON.stringify(st.inputSchema.properties.op.enum) === '["list","get","set"]', st ? JSON.stringify(st).length + '' : 'none');
 
   fake({ args: true, delay: { claude: 300 } });
@@ -129,7 +129,7 @@ function mcpTools(env) { // the tool list agentchat-mcp.js offers with the given
     const r6 = await tool(a, { op: 'set', key: 'conversation.name', value: '설정 시험 대화' });
     check('a conversation setting changes this conversation by default', r6.ok === true && (await tool(a, { op: 'get', key: 'conversation.name' })).value === '설정 시험 대화', JSON.stringify(r6));
     const r7 = await tool(a, { op: 'set', key: 'conversation.review', value: 'codex' });
-    check('auto review can be switched on for this conversation', r7.ok === true && (await tool(a, { op: 'get', key: 'conversation.review' })).value === 'codex', JSON.stringify(r7));
+    check('models cannot enable automatic review to launch work', !!r7.error && (await tool(a, { op: 'get', key: 'conversation.review' })).value !== 'codex', JSON.stringify(r7));
     check('another conversation is reached by name', (await tool(s, { op: 'get', key: 'conversation.pinned', conversation: '설정 시험 대화' })).conversation !== undefined, '');
 
     // ---- a read-only turn ----
@@ -141,8 +141,7 @@ function mcpTools(env) { // the tool list agentchat-mcp.js offers with the given
     // ---- the tool goes only to turns the user sent ----
     const dl = await call('POST', '/api/agent/delegate', { jobId: a, agent: 'codex', instruction: '시험: 한 줄로 답하라', permission: 'readonly', wait: false });
     const child = dl.json && dl.json.childJobId;
-    const ca = child ? await until(() => argsOf(child), 15000) : null;
-    check('a delegated turn does not get the settings tool', !!ca && /AGENT_CHAT_JOB/.test(ca) && !/AGENT_CHAT_SETTINGS/.test(ca), ca ? ca.slice(0, 200) : JSON.stringify(dl.json).slice(0, 200));
+    check('a model may not create a child from this turn', !child && !!dl.json?.error, JSON.stringify(dl.json).slice(0,200));
 
     // Resolve the window default before checking model-specific reasoning levels.
     const setCodex = cfg => call('POST', '/api/setting', { defaults: { codex: cfg } });

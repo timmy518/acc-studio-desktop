@@ -149,7 +149,7 @@ Results come back like this.
 **What is different when a NAS server sends a conversation turn to a worker** (from reading the code):
 
 - Sessions are not continued on the worker. The coordinator assigns a random session number, and for a continuing turn it puts the recent record of this conversation (within 12,000 characters of the shared record) in front of the prompt as `[Earlier record — …]`.
-- The worker's CLI run gets only the approval bridge, not the window tools (`agentchat`). So a turn that ran on a worker cannot use window tools such as `send_to_conversation` and `delegate`.
+- Remote CLI workers receive the approval bridge only. They have no window tools for contacting other conversations or assigning work.
 - The worker runs the CLI with `AGENTS_HANDOFF_SKIP=1` so that the hooks on that device do not record. Instead, for a successful turn the coordinator writes the request and answer directly into the shared record on the NAS. A failed turn is not kept in the shared record.
 - Working folder: without a repository address, the default is the worker's temporary working folder. If the worker was started with `--vault-state <…\handoff\state>`, the folder two levels above it is taken as the NAS data folder, `/data/...` paths inside the container are mapped to the same place on the NAS share, and the CLI runs in that folder. In that case the NAS project files are changed directly through the share.
 - The coordinator waits up to 10 minutes for a conversation turn job and sends the same 10 minutes as the time limit. The upper limit a worker accepts is 15 minutes.

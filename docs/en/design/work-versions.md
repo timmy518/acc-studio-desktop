@@ -88,7 +88,7 @@ In the setup JSON's `routing`, set the start node `entry` and `nodes`. Condition
 
 ## Second upgrade (native `jj` and `Dolt`, multi-language merge, session rewind, multi-step DAG, NAS/Tailscale distribution)
 
-- **Restoring existing multi-model collaboration**: in workspace branch conversations too, `work_version` can be used together with the 9 existing default `agentchat` tools (`delegate`, `read_conversation`, `send_to_conversation`, `leave_note` and so on) (`hooks/agentchat-mcp.js`, `src/server/live-view.js`).
+- **Workspace collaboration** combines `work_version` with base tools for reading conversations, questions and notes. A normal turn cannot launch another model.
 - **Native Jujutsu (`jj 0.48.0`) backend (`src/studio/vcs/studio-jj.js`)**: supports commits without staging, `jj op log`, multi-step `jj undo`/`jj op restore`, first-class conflict commits, and isolated workspaces with `jj workspace add`.
 - **Multi-language symbol claims + 3-way text merge for all languages (`src/studio/core/studio-symbols.js`, `src/studio/core/studio-merge.js`)**: supports claims on top-level declarations in JS/TS/Python/Rust/Go/Java/C/C++, 3-way merging of every text file based on `git merge-file` (on a PC without git, plain text files are not merged automatically and the merge says git is missing), and resolving conflicts by editing inline `<<<<<<< main / ======= / >>>>>>> task` markers.
 - **Multiple runtimes, security gates and dependency-based stacks (`src/studio/ops/studio-gate.js`, `src/studio/core/studio-operations.js`)**: supports secret exposure checks, Python `py_compile`, custom command gates (`gates.commands`: `pytest`, `python -m unittest`, `npm test` and so on), and splitting stacks by topological sort of import/require dependencies.

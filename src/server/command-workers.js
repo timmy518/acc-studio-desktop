@@ -251,6 +251,7 @@ function createCommand({
       attachments: [], status: 'new', createdAt: new Date().toISOString(),
       kind: 'delegate', relayKind: 'delegate', relayDepth: (lead.relayDepth || 0) + 1,
       delegateFrom: lead.id, delegateFromAgent: lead.agent, worker,
+      promptSource: { kind: 'delegate', agent: lead.agent, number: worker.number },
     };
     if (previous) previous.continued = id;
     const row = { id, worker, mode, requested };

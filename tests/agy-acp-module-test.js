@@ -94,6 +94,23 @@ test('print fallback and paid credit settings are read anew before each turn', t
   assert.equal(createAgyPolicy({ HOME, AGY_PRINT: true }).agyPrintFor({ mode: 'auto' }), true);
 });
 
+test('Antigravity declines cached assignments before checking the bypass mode or prior approval', async () => {
+  const f = fixture();
+  for (const mode of ['safe', 'auto', 'bypass', 'readonly', 'plan']) {
+    for (const [name, input] of [
+      ['mcp_agentchat_delegate', {}], ['mcp_agentchat_work_branch', { op: 'run' }],
+      ['mcp_agentchat_command_workers', { op: 'run' }],
+      ['mcp_agentchat_send_to_conversation', { as_user_instruction: true }],
+      ['mcp_claude_claude_ask', {}], ['mcp_claude_claude_resume', {}],
+    ]) {
+      const job = { ...f.job, agentTools: true, mode, allowTools: new Set([name]) };
+      assert.equal(await f.agyPermission(job, permission('other', name, input)), 'reject_once');
+      assert.match(job.agyWhy, /지휘|사용자|Lead|user/);
+    }
+  }
+  assert.equal(f.of('ask').length, 0);
+});
+
 test('one-time options, card contents and the exact names of window tools', async () => {
   const f = fixture(), j = f.job;
   j.agentTools = true;

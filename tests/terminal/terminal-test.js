@@ -95,7 +95,7 @@ const cardFor = jobId => call('GET', '/api/approval/list').then(r => ((r.json &&
   }
   // ---- the MCP side ----
   const base = await mcpTools({}), withTerm = await mcpTools({ AGENT_CHAT_TERMINAL: '1' });
-  check('without AGENT_CHAT_TERMINAL the base tool list is unchanged (9 tools, no terminal)', base.length === 9 && !base.some(t => t.name === 'terminal'), base.map(t => t.name).join(','));
+  check('without AGENT_CHAT_TERMINAL the base tool list is unchanged (7 tools, no terminal)', base.length === 7 && !base.some(t => t.name === 'terminal'), base.map(t => t.name).join(','));
   const tt = withTerm.find(t => t.name === 'terminal');
   check('with AGENT_CHAT_TERMINAL the terminal tool is offered, small, op required', !!tt && JSON.stringify(tt).length < 900 && JSON.stringify(tt.inputSchema.required) === '["op"]' && tt.inputSchema.properties.op.enum.join(',') === 'run,read,wait,write,kill,ask_user,list', tt ? String(JSON.stringify(tt).length) : 'none');
 
@@ -275,8 +275,7 @@ const cardFor = jobId => call('GET', '/api/approval/list').then(r => ((r.json &&
 
     const dl = await call('POST', '/api/agent/delegate', { body: { jobId: aj, agent: 'codex', instruction: '시험: 한 줄로 답하라', permission: 'readonly', wait: false } });
     const child = dl.json && dl.json.childJobId;
-    const ca = child ? await until(() => argsOf(child), 15000) : null;
-    check('a delegated turn does not get the terminal tool', !!ca && /AGENT_CHAT_JOB/.test(ca) && !/AGENT_CHAT_TERMINAL/.test(ca), ca ? ca.slice(0, 200) : JSON.stringify(dl.json).slice(0, 200));
+    check('a model may not create a child from this turn', !child && !!dl.json?.error, JSON.stringify(dl.json).slice(0,200));
     r = await call('POST', '/api/agent/terminal', { body: { jobId: aj, op: 'run', command: 'echo remote' }, headers: remote });
     check('another device cannot call the tool route', r.status === 403 && !events.some(e => e.type === 'term.open' && e.data.command === 'echo remote'), `${r.status} ${r.text.slice(0, 100)}`);
     const bg = await tool(aj, { op: 'run', command: 'sleep 5000 && echo bg', timeout_sec: 1 });

@@ -139,7 +139,7 @@ test('the complete start event precedes setup notes and later notes are immediat
   assert.equal(f.job.preNotes, null);
   assert.deepEqual(f.events, [
     ['job.start', {
-      jobId: 'id', agent: 'claude', group: 'group', cwd: '/work', mode: 'safe', model: 'model', effort: 'high',
+      promptSource: { kind: 'review' }, jobId: 'id', agent: 'claude', group: 'group', cwd: '/work', mode: 'safe', model: 'model', effort: 'high',
       resumeId: 'thread', fork: true, root: 'root', cross: true, instr: true, review: true, ultracode: true,
       forkFrom: 'from', relayFrom: 'relay', relayBy: 'codex', role: 'role', team: 'team',
       delegateFrom: 'antigravity', text: 'request', startedAt: f.job.startedAt,
@@ -261,4 +261,13 @@ test('a queued worker refreshes its CLI before launch and cannot run a withdrawn
   assert.equal(f.launches.length, 0);
   assert.equal(f.results[0].error, 'withdrawn');
   assert.equal(f.calls.includes('defaults'), false);
+});
+
+test('a queued AI task or impersonating relay from an older server cannot launch after upgrade', async () => {
+  for (const fields of [{kind:'delegate', delegateFrom:'old'}, {kind:'relay', relayBy:'agent', relayKind:'instruction'}]) {
+    const f = fixture({ ...fields, promptSource:{kind:'user'} });
+    await f.run();
+    assert.deepEqual(f.launches, []);
+    assert.equal(f.results[0].ok, false);
+  }
 });

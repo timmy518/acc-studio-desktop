@@ -288,8 +288,8 @@ test('an automatic protected merge waits for approval and bypass does not transf
     assert.deepEqual(await workBranch(me, { op: 'merge', branch: 'b' }), { ok: false, branch: 'b', error: '턴이 끝나 합치지 않았다.' });
     check.mock.restore();
   }
-  await workBranch(parent, { op: 'run', branch: 'b', instruction: 'review', wait: false });
-  assert.deepEqual(jobs.map(job => job.mode), ['safe']);
+  await assert.rejects(workBranch(parent, run), /지휘/);
+  assert.deepEqual(jobs, []);
 });
 
 // Capture module-scoped dependencies without leaving the stub in the require cache.

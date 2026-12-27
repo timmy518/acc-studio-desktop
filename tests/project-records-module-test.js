@@ -140,6 +140,15 @@ test('map updates coalesce and include in-flight sessions with the latest assign
   assert.equal(f.maps.length, 3);
 });
 
+test('the hook gets the input source assigned to this job, even without a project', t => {
+  const f = fixture(t);
+  assert.equal(f.projEnv({agent:'claude'}).AGENT_CHAT_PROMPT_SOURCE, '');
+  for (const promptSource of [{kind:'user'}, {kind:'delegate', agent:'codex', number:4}, {kind:'forward'}]) {
+    const env = f.projEnv({agent:'claude', promptSource});
+    assert.deepEqual(JSON.parse(env.AGENT_CHAT_PROMPT_SOURCE), promptSource);
+  }
+});
+
 test('the CLI receives the resolved model and current commit credit settings', t => {
   const f = fixture(t);
   const job = { agent: 'claude', model: 'alias', project: 'project', root: 'a' };

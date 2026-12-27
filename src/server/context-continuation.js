@@ -60,7 +60,7 @@ function createContextContinuation({
     if (!tr.dropped) return;
     const older = cache.entries.filter(e => job.members.has(e.session_id)).slice(0, tr.dropped);
     const shown = older.slice(-CROSS_INDEX_MAX);
-    const who = e => e.role === 'user' ? `${byLang('사용자', 'User')} → ${NAME[e.agent] || e.agent}` : e.role === 'note' ? byLang('알림', 'Note') : (NAME[e.agent] || e.agent);
+    const who = e => e.role === 'user' ? `${require('./prompts').sourceLabel(e, byLang)} → ${NAME[e.agent] || e.agent}` : e.role === 'note' ? byLang('알림', 'Note') : (NAME[e.agent] || e.agent);
     const gone = older.length - shown.length;
     const parts = [byLang(`[앞부분 목차 · ${older.length}개${gone > 0 ? `, 가장 오래된 ${gone}개는 목차에서도 생략` : ''}]`, `[Table of contents of the earlier part · ${older.length}${gone > 0 ? `, the oldest ${gone} left out of it too` : ''}]`) + '\n' + shown.map(e => `${String(e.ts).slice(0, 16)} ${who(e)}: ${String(e.summary || '').replace(/\s+/g, ' ').trim().slice(0, 90)}`).join('\n')];
     if (turnCtx && hasAgentChatMcp()) { // job.agentTools is set later, by buildCommand

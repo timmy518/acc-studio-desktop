@@ -84,7 +84,7 @@
 | **chat-approval-merge**<br>[그림](dark/chat-approval-merge.png) | **「분기 합치기」 승인 카드** · 1366px<br>모델이 작업 분기(work_branch)를 프로젝트 폴더에 합치려 할 때 뜨는 승인 카드. 합칠 분기, 바뀌는 파일, 시험·보안·설정 파일 포함 여부. | 재현: 실제 분기 없이 같은 승인 경로(/api/approval/ask)로 같은 문구의 카드를 띄움 |
 | **chat-notes**<br>[그림](dark/chat-notes.png) | **「알림 N개」 묶음** · 1366px<br>같은 대화의 다른 모델(여기서는 Codex)이 작업 중에 남긴 알림이 이어지면 「알림 2개」 한 줄로 접힙니다. 펼친 모습과 그 위의 요청 카드. | 실제 |
 | **chat-multi-answers**<br>[그림](dark/chat-multi-answers.png) | **여러 모델 답 나란히** · 1366px<br>한 요청을 세 모델에 함께 보낸 결과. 요청 카드는 하나(사용자 → Claude · Codex · Antigravity)이고 답은 「같은 요청에 대한 답 3개」로 나란히 놓입니다. 「☰ 위아래로 보기」로 바꿀 수 있습니다. | 실제 |
-| **chat-delegation**<br>[그림](dark/chat-delegation.png) | **위임 요청과 결과** · 1366px<br>Claude가 Codex에게 검토를 맡긴 턴. 「다른 모델이 맡김 → Codex」 요청 카드(맡긴 지시 전문), Codex의 결과 카드, 그 결과를 정리한 Claude의 답. | 실제 |
+| **chat-delegation**<br>[그림](dark/chat-delegation.png) | **위임 요청과 결과** · 1366px<br>Codex가 받은 두 요청입니다. Claude가 맡긴 첫 작업에는 「AI 위임 · Claude #1 → Codex」가, 사용자가 직접 보낸 후속 질문에는 「사용자 → Codex」가 표시됩니다. | 실제 |
 | **chat-review**<br>[그림](dark/chat-review.png) | **자동 검토 턴** · 1366px<br>「자동 검토 → Claude」 요청 카드와 Claude의 검토 답. 이 대화는 고른 대화 줄에서 「자동 검토: Claude가 검토」로 켜 두어 Codex 답이 끝날 때마다 검토 턴이 붙습니다. | 실제 |
 | **chat-panel-settings**<br>[그림](dark/chat-panel-settings.png) | **⚙ 설정 패널** · 1366px<br>⚙ 설정에서 화면 언어, AI 계정 관리, 모델별 기본값, 창을 처음 열었을 때(받는 모델·권한·작업 폴더), 동작(제목 붙이기·동시 실행 「무제한」 선택·새 세션 기준), 모델 간 전달·위임 제한, 커밋 표기(작성자·모델을 공동 작성자로 적기·커밋 주인), 옆 패널(다른 기기에서 터미널 입력·브라우저 조작 허용), 이 기기(턴이 끝나면 소리와 알림으로 알리기). 「이 기기」만 이 브라우저에 저장되고 나머지는 서버에 저장됩니다. (화면 테마는 하나라 고르는 칸이 없습니다.) | 실제 |
 | **chat-panel-accounts**<br>[그림](dark/chat-panel-accounts.png) | **⚙ 설정 · AI 계정 관리** · 1366px<br>실행 PC의 CLI 로그인과 잔여 한도, 대화별 계정 선택. Antigravity에서는 저장한 별칭을 선택한 뒤 Google에서 다시 로그인합니다. | 실제 |

@@ -42,20 +42,16 @@ function fixture(t) {
   return { ...api, row, job, sessions, cache, a, b, queued, events, LOG, update: rows => { usage = rows; } };
 }
 
-test('quoted relays use only the sending conversation and retain instruction boundaries', t => {
+test('quoted history distinguishes user input and AI tasks even with identical content', t => {
   const f = fixture(t);
-  f.cache.entries.push(f.row(f.a.root, 'old'), f.row('a-more', 'one', 'user'), f.row(f.b.root, 'never'), f.row(f.a.root, 'two'));
-  const me = f.job(f.a, 'claude');
-  const j = f.relayTurn(me, f.b, 'codex', 'continue', true, 2);
-  assert.equal(j, f.queued[0]);
-  assert.equal(j.resumeId, f.b.root);
-  assert.equal(j.relayKind, 'instruction');
-  assert.equal(j.relayDepth, 1);
-  assert.equal(j.mode, 'safe');
-  const [quote, instruction] = j.text.split(CONTEXT_END);
-  assert.match(quote, /one[\s\S]+two/);
-  assert.doesNotMatch(quote, /old|never/);
-  assert.ok(instruction.endsWith('continue'));
+  const text = '[위임] check';
+  f.cache.entries.push({ ...f.row(f.a.root, text, 'user'), promptSource: { kind: 'user' } },
+    { ...f.row(f.a.root, text, 'user'), promptSource: { kind: 'delegate', agent: 'codex' } });
+  const quoted = f.quoteRecent(new Set(f.a.members), 2);
+  assert.match(quoted, /사용자 → Claude/);
+  assert.match(quoted, /AI 위임 · Codex → Claude/);
+  assert.deepEqual(f.turnsOf(f.a, 2).map(r => r.promptSource.kind), ['user','delegate']);
+  assert.equal(f.relayTurn, undefined);
 });
 
 test('quote limits apply after membership filtering', t => {
@@ -78,11 +74,7 @@ test('relays reuse current usage records, ignoring helper calls', t => {
   assert.equal(f.lastChoiceFor(f.b.root, 'codex').model, 'first');
   f.update([{ session_id: f.b.root, agent: 'codex', model: 'second', effort: 'persistent' },
     { root: f.b.root, agent: 'codex', model: 'helper', kind: 'helper' }]);
-  const j = f.relayTurn(me, f.b, 'codex', 'message', false, 0);
-  assert.equal(j.model, 'second');
-  assert.equal(j.effort, 'persistent');
-  assert.equal(j.text.includes(CONTEXT_END), false);
-  assert.equal(j.relayKind, 'peer');
+  assert.deepEqual(f.lastChoiceFor(f.b.root, 'codex'), { model: 'second', effort: 'persistent' });
 });
 
 test('hidden conversations are visible only to their own model and ambiguous names stay ambiguous', t => {
@@ -130,19 +122,18 @@ test('native forks do not mark the parent busy and a queue stays distinct from a
   assert.equal(f.convSummary(f.a).busy, false);
 });
 
-test('undeliverable questions start one relay, subject to the configured depth', async t => {
+test('missed questions expire without waking the recipient, even from older callers', async t => {
   const f = fixture(t);
   const sender = f.job(f.a, 'claude'), receiver = f.job(f.b, 'codex');
   const ask = () => f.messenger.post({ kind: 'question', text: 'ask', from: f.msgParty(sender), to: f.msgParty(receiver) });
   ask();
   await tick();
-  assert.equal(f.queued.length, 1);
-  assert.equal(f.queued[0].relayFrom, f.a.root);
+  assert.equal(f.queued.length, 0);
   sender.relayDepth = 1;
   f.sessions.settings.agentLimits = { depth: 1, perTurn: 1 };
   ask();
   await tick();
-  assert.equal(f.queued.length, 1);
+  assert.equal(f.queued.length, 0);
   assert.equal(f.overTurnLimit(sender), '');
   assert.ok(f.overTurnLimit(sender));
 });

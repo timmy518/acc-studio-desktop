@@ -22,6 +22,8 @@ window.fetch=async(url,opts)=>{
  let data={};const u=String(url);
  if(u==='/api/sessions')data={sessions:testConvs};
  else if(u==='/api/meta')data={folders:[],defaultCwd:'C:/work',settings:{},sessions:{},local:true,agy:false,models:{claude:[{slug:'claude',name:'Claude'}],codex:[{slug:'codex',name:'Codex'}],claudeEfforts:[],codexLevels:[]}};
+ else if(u==='/api/job?id=quoted-replay')data={id:'quoted-replay',agent:'claude',promptSource:{kind:'user'}};
+ else if(u==='/api/job?id=queued-ai')data={id:'queued-ai',agent:'claude',promptSource:{kind:'delegate',agent:'codex',number:3}};
  else if(u.startsWith('/api/entries'))data={entries:fakeEntries,total:fakeEntries.length,logSize:0,now:new Date().toISOString()};
  else if(u.startsWith('/api/steps?')){const q=new URL(u,location.href).searchParams;stepCalls.push(u);
    if(q.get('view')==='turn'){const t=fakeTurns[q.get('job')];data=t?{steps:t}:{error:'none'}}
@@ -266,6 +268,47 @@ try{
  await selectConv(testConvs.find(c=>c.root==='sess-q'));await until(()=>$('#list [data-endjob="q1"]'),'the stopped first turn in its conversation');await tick();
  check('the reason of a stop is drawn in the page\\'s language, whatever language the server wrote it in',($('#list [data-endjob="q1"] .endwhy')||{}).textContent==='사용자가 중단',($('#list [data-endjob="q1"] .endwhy')||{}).textContent);
  check('and in its own conversation',$('#list').querySelectorAll('[data-endjob="q1"]').length===1&&$('#list').querySelectorAll('.card.user').length===1,{order:order(),ended:$('#list').querySelectorAll('[data-endjob="q1"]').length,users:[...$('#list').querySelectorAll('.card.user')].map(c=>c.className+' '+c.textContent.slice(0,40))});
+ // Authorship is server metadata, including when a user quotes an AI's task verbatim.
+ const collision='[위임] 똑같은 작업 문구', tagOf=el=>el?.querySelector('.who')?.textContent;
+ const sources=[
+   {jobId:'auth-user',agent:'claude',promptSource:{kind:'user'}},
+   {jobId:'auth-ai',agent:'codex',promptSource:{kind:'delegate',agent:'claude',number:2}}
+ ];
+ for(const j of sources)onEvent('job.start',{...j,root:'sess-q',sessionId:'sess-q',startedAt:iso(32*60000),text:collision,group:'auth-pair'});
+ const first=$('#liveu-auth-user'), second=$('#liveu-auth-ai');
+ check('live: a human quote and an AI assignment are separate even with matching text, time and group',
+   tagOf(first)==='사용자 → Claude'&&first.dataset.origin==='user'&&tagOf(second)==='AI 위임 · Claude #2 → Codex'&&second.dataset.origin==='delegate',
+   [tagOf(first),tagOf(second)]);
+ onEvent('job.start',{jobId:'old-assign',root:'sess-q',agent:'claude',sessionId:'sess-q',startedAt:iso(33*60000),
+   text:'[위임 작업 · Codex(GPT)가 맡김] 지난 요청\\n<<<HANDOFF_CONTEXT_END>>>\\n[위임] 자료 확인'});
+ check('live: old long assignment headers cannot become a user card',tagOf($('#liveu-old-assign'))==='AI 위임 → Claude',tagOf($('#liveu-old-assign')));
+ const oldAI=$('#liveu-old-assign');
+ check('one recipient: AI and human senders also differ in border shape without relying on colour',
+   getComputedStyle(first).borderLeftStyle==='solid'&&getComputedStyle(oldAI).borderLeftStyle==='dashed'&&
+   getComputedStyle(oldAI.querySelector('.who')).borderTopStyle==='solid'&&getComputedStyle(first.querySelector('.who')).borderTopStyle==='none');
+ const older={agent:'claude',root:'sess-q',sessionId:'sess-q',text:collision,startedAt:iso(35*60000)};
+ onEvent('job.start',{...older,jobId:'quoted-replay',replay:true});
+ onEvent('job.queued',{...older,jobId:'queued-ai',position:1,worker:{number:3}});
+ onEvent('job.queued',{...older,jobId:'late-ai',position:2,worker:{number:4}});
+ onEvent('job.start',{...older,jobId:'late-ai',worker:{number:4},promptSource:{kind:'delegate',agent:'codex',number:4}});
+ await tick();
+ const quoted=$('#liveu-quoted-replay'), queuedAI=$('#liveu-queued-ai'), lateAI=$('#liveu-late-ai');
+ check('legacy stream: a quoted assignment on replay uses the server record and the direct user grouping key',
+   tagOf(quoted)==='사용자 → Claude'&&quoted.dataset.origin==='user'&&quoted.dataset.tkey===first.dataset.tkey,tagOf(quoted));
+ check('legacy stream: the queued worker shows the exact assigning AI from its job record',
+   tagOf(queuedAI)==='AI 위임 · Codex #3 → Claude'&&queuedAI.dataset.origin==='delegate',tagOf(queuedAI));
+ check('queue to running: late sender identity updates the original card, no duplicate',
+   tagOf(lateAI)==='AI 위임 · Codex #4 → Claude'&&document.querySelectorAll('#liveu-late-ai').length===1,tagOf(lateAI));
+
+ for(const id of Object.keys(state.jobs))delete state.jobs[id];$('#live').innerHTML='';
+ fakeEntries.length=0;
+ for(const [n,j] of sources.entries())fakeEntries.push({role:'user',agent:j.agent,session_id:'sess-q',ts:iso(32*60000+n),summary:collision,promptSource:j.promptSource});
+ fakeEntries.push({role:'user',agent:'claude',session_id:'sess-q',ts:iso(33*60000),summary:'[위임] 자료 확인'},
+   {role:'user',agent:'claude',session_id:'sess-q',ts:iso(34*60000),summary:'[사용자 지시 전달 · 테스트] 과거 AI 메시지'});
+ state.entries=[];state.lastTs='';state.polledOnce=false;await poll();await tick();
+ const origins=[...$('#list').querySelectorAll('.card.user')].map(tagOf);
+ check('reload: conflicting original senders remain distinct, legacy AI messages stay AI-labelled',
+   ['사용자 → Claude','AI 위임 · Claude #2 → Codex','AI 위임 → Claude','AI 메시지 → Claude'].every(label=>origins.includes(label)),origins);
  check('No browser runtime errors',testErrors.length===0,testErrors);
 }catch(e){results.push({name:'test exception',ok:false,info:e.stack})}
 const out=document.createElement('pre');out.id='cards-result';out.textContent=JSON.stringify(results);document.body.appendChild(out);

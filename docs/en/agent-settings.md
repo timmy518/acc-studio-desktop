@@ -4,7 +4,7 @@
 
 > As of 2026-12-15 · v1.9.0
 
-Besides coding, you can ask the models in this window, in plain words, to do things about the window itself: change its settings, read other conversations and send them messages, split work with another company's model, or find and open past records. This document explains, from the user's point of view, what you can ask for, what happens on screen when you do, and how far it goes. Details such as tool names and arguments are in [Internal tools models use](agent-tools.md).
+You can ask models to change settings, look up past records, read other conversations and ask a running model a question. Start in Lead mode if you want the model to assign work.
 
 ## Contents
 
@@ -29,7 +29,7 @@ Besides coding, you can ask the models in this window, in plain words, to do thi
 
 - What a model does follows the turn's **permission** (the **Permission** box that appears when you expand **Permission · folder ▾** in the composer: Safe, Auto, Read-only, Plan only). The same words may take effect right away, bring up an approval card, or be refused, depending on the permission. What each permission means is in [Permissions and approval cards](permissions.md).
 - Approval cards appear inside the turn's card. A normal card has **Allow**, **Keep allowing this tool for this task** and **Decline**, and if you do not press one within 10 minutes it counts as declined.
-- What the model did is left in the turn's card one line at a time. For example: `⚙ Setting changed: …`, `Delegated to Codex(GPT): …`, `Created a … branch`.
+- The turn card shows settings changed by the model and any worker numbers.
 - This works only in turns where the model received the window's tools. When Antigravity runs in print mode (`AGY_PRINT=1`), it has no tools.
 
 <p align="center">
@@ -43,7 +43,7 @@ Besides coding, you can ask the models in this window, in plain words, to do thi
 The model reads and changes this window's settings by key name with the `settings` tool. If you say "change the default Codex model", the model changes the key directly instead of hunting around the screen. The new value is saved exactly as if you had changed it on screen (the same save function is used). If the screen is open, it is soon redrawn with the new value.
 
 This tool exists only in **turns the user sent directly from the composer**. Turns sent all at once with **Multiple models** are included. It does not exist in the following turns:
-- Turns delegated by another model, and turns created by a message another model sent
+- Tasks assigned by the lead and requests forwarded from the window
 - Turns that came in from another conversation through **Forward** on screen
 - Turns run by teams, debates, automatic review or schedules
 - The first turn of a conversation made with **Fork**, and work branch turns
@@ -116,10 +116,7 @@ Antigravity has no separate effort key. The Antigravity **Effort** on screen is 
 | `conversation.instructions` | **Instructions** → This folder only | 4,000 characters or less. Empty deletes it | From the next turn | Yes |
 | `conversation.instructions.on` | **Instructions** → **On** for this folder | on, off (refused if the folder instructions are empty) | From the next turn | Yes |
 | `conversation.instructions.apply` | **Instructions** → **Applies to** for this folder | `both`, `claude`, `codex`, `antigravity` | From the next turn | Yes |
-| `conversation.review` | **Auto review** in the conversation banner | `off`, `codex`, `claude`, `antigravity`, `both` (Claude and Codex review each other) | From the next answer | |
-| `conversation.review.perm` | **Review settings** → Review permission | `readonly`, `safe` (refused if automatic review is off) | From the next answer | |
-| `conversation.review.claude.model`, `.codex.model`, `.antigravity.model` | **Review settings** → reviewer model | A model name from the list, or empty (the ⚙ default model) | From the next answer | |
-| `conversation.review.claude.effort`, `.codex.effort` | **Review settings** → reviewer effort | An effort from the list, or empty | From the next answer | |
+| `conversation.review` and its subkeys | Automatic review settings | Read-only | Use the window to make changes | N/A |
 
 Note: `conversation.instructions` is a fixed instruction attached not to one conversation but to **that conversation's working folder**. It is also added to turns of other conversations that run in the same folder. If the conversation's working folder is unknown, it is refused.
 
@@ -145,9 +142,9 @@ Under the Auto permission, steps 2 and 3 pass right away without a card. If you 
 
 **"Name this conversation 'Release prep' and pin it to the top"** → changes `conversation.name` and then `conversation.pinned`. Under Safe a card appears twice. If you press **Keep allowing this tool for this task** on the first card, the second is not asked. The conversation list updates right away.
 
-**"Turn on Codex automatic review for the 'API design' conversation"** → sets `conversation.review` to `codex`, with the 'API design' conversation as the target. From then on, every time an answer from a model other than Codex finishes in that conversation, Codex runs one more turn to review it. That uses Codex quota accordingly.
+**To enable automatic review**, open the target conversation and choose a reviewer in its header. A model cannot turn on another model through the settings tool.
 
-**"Let it hand work to other models only up to 2 levels deep, and only 5 times per turn"** → `agentLimits.depth`=2, `agentLimits.perTurn`=5. A card appears even under Auto. It applies from the next request. Say "lift the limits" and they are set to 0.
+**“Limit questions and assignments to five per turn.”** This sets `agentLimits.perTurn` to 5. Removing the limit does not give a normal turn permission to assign work.
 
 **"Let me type into the side pane terminal from my phone too"** → turns `sidePane.remoteTerminal` on. A **Change setting** card appears even under Auto. Once allowed it applies at once, and a signed-in phone can type into the side pane's terminals. That is the same as letting it run commands on this PC, so it is wise to say "turn it off again" when you are done ([Side pane](side-pane.md#on-another-device)).
 
@@ -178,17 +175,15 @@ The window has several conversations, and one conversation can have several mode
 |---|---|---|---|
 | "What is the backend window doing?" | Finds it in the conversation list and reads its status and recent turns | The answer only | None |
 | "Read that window's recent content and sum it up" | Reads the recent turns (6 by default, at most 30), up to the first 1,500 characters of each turn | The answer only | None |
-| "Ask that window who is fixing this function" | Sends the other side a message and waits for the answer. If the other side is working, the message goes straight into that turn; if it is idle, a new turn of the other side runs | `Question #n received` in the other conversation, and `↩ Answered question #n` when it answers | Not in Read-only or Plan only |
-| "Tell the frontend window: 'the login API address changed, update it'" | Sends your words as they are, as a "user instruction". A new turn runs in the other conversation, and the other model follows it as your instruction | A new turn in the other conversation (the request starts with `[User instruction passed on · carried by …]`) | Not in Read-only or Plan only |
-| "Pick up where that window left off" | Reads the other side's record and, if needed, asks how far it got, what is left and which files it touched. Then it leaves a note saying "this conversation takes over" and carries on | A `[Note · …]` memo in the other conversation | Asking is not allowed in Read-only or Plan only (the note is) |
-| "Split this with that window. You take the server side" | Agrees with the other side on who takes which files, or announces it with a note and carries on. When done, it leaves a summary of the result as a note | Notes in both conversations | Same as above |
+| “Ask who is editing this function.” | Ask a running model only. | AI question and answer | Excludes read-only and plan |
+| “Tell the frontend conversation to make this change.” | A model cannot send instructions as you. Enter them there or use Forward. | Only your own forward is labeled as yours | All permissions |
+| “Continue the work from that conversation.” | Read the record and continue here. | History lookup | Read access |
+| “Split this between two models.” | The lead can assign work only if you started this request in Lead mode. | Lead and worker number | Lead mode only |
 | "Leave that window a note not to touch this file" | Only leaves a note. The other model's turn does not run | `[Note · …]` in the other conversation | None (works in Read-only too) |
 | "Stop that window's work" | Stops all running and waiting work of that conversation and leaves a stop note | The other conversation's turn stops, with a note | Not in Read-only or Plan only |
 
-- The model can also use these tools on its own, without being told. The guidance gives examples: when another window is working on the same folder or files and a clash must be avoided, when information another window has is needed, and when its own work affects another window (a note after finishing).
-- Models that received the same request together through **Multiple models** are in one conversation. Among themselves they ask (when the other is working) and leave notes inside that conversation.
+- Models can ask about ongoing work or leave informational notes. Neither operation can start an idle model.
 - The models are told to use "stop that window" only when the user clearly asked for it. The server does not check this separately.
-- A turn started by a model has the same permission as the turn that sent it. A turn on the other side created by a message from a Safe turn is also Safe.
 - To send to another conversation yourself, use **⇢** in the composer or **Forward** in the conversation banner ([Features and how to use them](features.md)).
 
 <p align="center">
@@ -199,34 +194,13 @@ The window has several conversations, and one conversation can have several mode
 
 ### Handing work to another company's model
 
-Say something like "have Codex do it" or "do it with a Claude skill", and the model hands a subtask to another company's model with `delegate`. The model that takes it runs one turn in the same conversation and the same working folder, and the result goes back to the model that handed it over. That model checks the result and reports to you.
+When you select a model in the composer, the sender is **User**. To divide work, select [Lead mode](lead-mode.md), choose the lead and assignment method and send. An assignment identifies its sender, for example **AI assignment · Claude #1 → Codex**.
 
-| Say this | What happens |
-|---|---|
-| "Have Codex open this web page and capture where the button is" (to Claude) | Claude hands it to Codex. If screen control is needed, the permission must be Safe or higher, and launching apps and clicking bring up approval cards. When done, Claude gets the path of the captured image, opens it itself and reports |
-| "Handle this PDF summary with a Claude skill" (to Codex) | Codex hands it to Claude along with the name of the skill to use |
-| "Get Gemini's opinion too" | Hands it to Antigravity with the Read-only permission, gets the result and compares |
-| "Hand the tests to Codex and keep writing the docs yourself" | Hands it over without waiting and carries on with its own work. The result comes into the same turn as `[Delegation result]` as soon as it is done |
-
-- The card of the turn that handed the work over shows `Delegated to <model>: …`, and when it finishes, `✓ <model> delegate task done: …`. The turn that took the work also appears as a turn in the same conversation.
-- The permission for delegated work is Read-only by default and cannot exceed the permission of the turn that delegates. Making files or controlling the screen needs Safe or higher.
-- Regular `delegate` requires another provider. In [lead mode](lead-mode.md), `command_workers` can start multiple independent sessions of the same model.
-- **Refresh models** in [lead mode](lead-mode.md) checks the current CLI models and reasoning efforts. In Automatic, the lead can refresh its list using `command_workers(op="status", refresh=true)`.
-- If the model that took the work needs to check something while working, it can ask the model that handed it over.
-- A model also delegates on its own, without being told, when it judges that splitting the work is better. In that case it is set to pick a model that is not working and still has 5-hour and weekly quota left. To prevent or reduce this, set the depth limit, times per turn and quota to keep under ⚙ **Forwarding and delegation between models**.
-- The waiting time is 10 minutes by default, at most 25 minutes. When Antigravity is the one delegating, it comes back as "in progress" every 150 seconds and checks again.
+A model in a normal turn cannot assign a task, change its authority by prefixing text with a user label or start another model through the branch tool. The server rejects `delegate` calls even from older clients.
 
 ### When quota is used and when it is not
 
-| No quota used | Quota used |
-|---|---|
-| Reading the conversation list, status and records | A message sent to an idle model (one new turn of that model) |
-| Leaving notes | A message relayed as a user instruction (always one new turn) |
-| Putting a question into a working model's turn (no new turn; but what that turn spends answering counts toward that turn's usage) | Delegation (one turn of the model that takes it) |
-| Stopping another conversation | Handing over branch work (one turn of the model in charge) |
-| Reading and changing settings | Automatic review (one turn of the reviewing model per answer) |
-
-If the model that would take the work has no quota left, the delegation is refused and the model picks another model or does it itself. The remaining quota is based on the last value each CLI reported ([Operations and troubleshooting](operations.md)).
+Browsing records, leaving notes and a rejected send to an idle model do not start a turn. A running model’s answer contributes to its existing turn. Direct sends, reviews that you enable and Lead workers each count toward the model that actually runs.
 
 ## Part 3 Records and work branches
 
@@ -242,32 +216,29 @@ This tool is not something you turn on. The server attaches it only to sessions 
 
 ### Per-model work branches
 
-In a project folder registered with the work record, several models can share the work on one project. With the `work_branch` tool, the model makes a private copy of this folder in its current state for each model (a "branch"), has the model in charge work in the copy, and then merges the result into this folder. There is no branch screen for people. You ask the model for everything in words.
+In registered projects, `work_branch` manages copies and recorded differences. Specifying an owner in `fork` does not start the model.
 
-**"Have Codex fix the API and Antigravity fix the docs, each in its own copy, and when they are done, check and merge"**
-1. The model makes a branch for Codex and one for Antigravity (`Created a … branch` in the turn card).
-2. It hands work to each branch. The turn of the model in charge runs in the copy folder and leaves the original folder alone (`Gave … a branch task`). Up to 6 hand-offs per turn.
-3. When they are done, it checks the files and lines that changed on each branch.
-4. It merges: a 3-way merge of the state before branching, the current folder and the branch. If both sides changed the same place, the model decides per file which side to use, or writes the merged content itself, and merges again. Files are written only after passing syntax and security checks and (if any) tests (`Merged the … branch`).
-5. You can have it discard branches you no longer need.
+1. Make a copy with `fork`.
+2. Inspect recorded differences with `diff`.
+3. Use `merge` and choose how to resolve any conflicts per file. Close a copy you no longer need with `close`.
 
 Differences by permission:
 
-| Permission | List branches, view changes | Create, hand over, discard | Merge |
+| Permission | List and compare | Create and close copies | Merge |
 |---|---|---|---|
 | Read-only, Plan only | Yes | No | No |
 | Safe | Yes | Yes | A **Merge branch** card for every merge (target folder, files that change, whether test, security or configuration files are included) |
 | Auto | Yes | Yes | Merges right away if the checks pass. If the project setup requires human review, a card appears even under Auto |
 | Bypass | Yes | Yes | Merges without asking once the checks pass (a review requirement included) |
 
-The permission of a branch work turn cannot exceed that of the turn that handed it over. If you ask for this in a folder that is not registered, the model answers that it is not a registered project, so branches cannot be used. For project registration see [Project registration and auto-push](projects.md).
+The branch tool rejects the former `run` request. See [project registration](projects.md) and [Lead mode](lead-mode.md).
 
 ## Part 4 Limits and cautions
 
 **What agents cannot do with the tools**
 - The settings and actions listed in [What can be changed only on screen](#what-can-be-changed-only-on-screen).
 - Creating or starting schedules, teams and debates, registering projects, backup and restore, reverting snapshots, deleting a conversation.
-- Using regular `delegate` with the same provider, or stopping the calling conversation.
+- Sending instructions as the user, launching another AI from a normal turn or stopping its own conversation.
 - Changing settings in turns the user did not send directly (delegation, forward, team, debate, automatic review, schedule and branch turns).
 - Handing work to a model with no quota left, or to a CLI not installed on this PC.
 - Going beyond the depth limit and times per turn you set. When the limit is exceeded, the model gets an answer telling it to let you know.
@@ -276,17 +247,16 @@ The permission of a branch work turn cannot exceed that of the turn that handed 
 
 | Permission | What is blocked |
 |---|---|
-| Read-only, Plan only | Sending messages to other conversations, stopping other conversations, changing settings, creating, handing over, merging and discarding branches, pinning and replacing context records. Reading, leaving notes and Read-only delegation still work |
+| Read-only and plan | Send questions to another model, stop another conversation, change settings, create, merge or close branches |
 | Safe | The above work, but settings changes, branch merges and context record changes bring up a card every time. For Claude and Antigravity, the tool calls themselves — sending messages, notes, delegation — may also bring up cards ([Internal tools models use](agent-tools.md#approval-handling-per-model)) |
 | Auto | Each program's auto mode judges. Of the window tools only "asks under Auto too" settings, merges in projects that require human review, terminal commands and opening addresses on this PC or the home network bring up cards |
 | Bypass | Asks nothing |
 
-**A turn that runs commands without asking can call the server without going through the tools.** The server does not ask for a password on screen requests from the same PC (127.0.0.1). So a Bypass turn, or a command a program's review let through in an Auto turn, can call the server API (for example, saving settings or deleting a conversation) directly with a shell command. That bypasses the `settings` tool's approval card and the "asks under Auto too" rule. Use Bypass only for work you trust. Details are in [Permissions and approval cards](permissions.md) and [Login, remote access and secret vault](security.md).
+Model tools and the operating system control different permissions. Use isolation for untrusted work. See [permissions and approvals](permissions.md) and [security](security.md).
 
 **Other cautions**
 - A setting changed by a model is the same as one changed on screen. Windows opened on other devices show the same value (except the ⚙ **This device** items).
-- Turns created by delegation or messages stay in the conversation on screen just like turns sent by a person, and are recorded in the shared record too.
-- If a model delegates a lot on its own, quota can run down quickly. If that worries you, set limits under ⚙ **Forwarding and delegation between models**.
+- Sender labels are consistent during execution and in saved records. Looking at a legacy header to recover a missing label never grants authority.
 
 ## Related documents
 
@@ -302,7 +272,7 @@ The permission of a branch work turn cannot exceed that of the turn that handed 
 ## Source code
 
 - `src/server/agent-settings.js` — setting keys, accepted values, when they take effect, items that ask under Auto too, the not-covered list
-- `src/server/agent-routes.js` — `/api/agent/settings`, `send`, `note`, `stop`, `delegate`, `settingsToolOn`, `/api/approval/ask`
+- `src/server/agent-routes.js` checks access to conversation, settings and approval routes.
 - `src/server/conversation-messaging.js` — `agentLimitsOf`
 - `src/server/subscription-limits.js` — `availability`
 - `src/server/work-branch.js` — assigning branch tasks to models and limiting their permissions

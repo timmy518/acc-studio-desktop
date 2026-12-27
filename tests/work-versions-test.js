@@ -380,7 +380,9 @@ async function main(){
     assert.ok(html.includes('대화별 통합 기록') && html.includes('프로젝트별 타임라인') && html.includes('mountInlineDiff'));
     const mainHtml=await(await fetch(base+'/')).text();
     assert.ok(mainHtml.includes('data-cmenu') && mainHtml.includes('/versions#c='));
-    const group=new Script(html.slice(html.indexOf('function groupConversationTurns('),html.indexOf('function conversationHistory('))+';groupConversationTurns').runInNewContext({ T: identityT });
+    const ui=await(await fetch(base+'/chat-ui.js')).text();
+    const labels=ui.slice(ui.indexOf('function legacySource('),ui.indexOf('// End of shared prompt labels.'));
+    const group=new Script(labels+html.slice(html.indexOf('function groupConversationTurns('),html.indexOf('function conversationHistory('))+';groupConversationTurns').runInNewContext({ T: identityT });
     const example=[
       {kind:'run',data:trackedTurn},
       {kind:'message',data:{role:'user',summary:trackedTurn.request,session_id:trackedTurn.session_id,agent:trackedTurn.agent,ts:trackedTurn.started}},
@@ -389,6 +391,23 @@ async function main(){
     ];
     const grouped=group(example);
     assert.equal(grouped.length,1);assert.equal(grouped[0].data.answer,'fixture answer');
+    // A missing hook or journal entry must not let a different sender claim a matching turn.
+    const assigned={kind:'delegate',agent:'codex',number:1};
+    const sameTime=(left,right)=>group([
+      {kind:'run', data:{...trackedTurn,promptSource:left}},
+      {kind:'message',data:{...example[1].data,promptSource:right}},
+      example[2],
+    ]);
+    for(const other of [{kind:'user'},{kind:'forward'},{kind:'peer'},
+        {...assigned,agent:'antigravity'},{...assigned,number:2}]){
+      const split=sameTime(assigned,other);
+      assert.equal(split.length,2);
+      assert.equal(split.find(x=>x.data.jobId===trackedTurn.jobId).data.answer,trackedTurn.answer);
+      assert.equal(split.find(x=>x.data.promptSource===other).data.answer,'fixture answer');
+    }
+    assert.equal(sameTime(assigned,{...assigned}).length,1);
+    const direct={kind:'user'};
+    assert.equal(sameTime(direct,direct).length,1);
     assert.equal(group([{kind:'message',data:{role:'user',summary:'a',ts:'1',session_id:'a',agent:'codex'}},{kind:'message',data:{role:'assistant',summary:'b',ts:'2',session_id:'fork',agent:'codex'}}]).length,2);
     assert.ok(!tracked.some(r=>r.jobId===jobId));
   });

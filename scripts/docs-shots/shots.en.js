@@ -256,7 +256,7 @@ module.exports = {
   },
   'chat-delegation': {
     title: 'Delegation request and result',
-    desc: 'A turn in which Claude handed a review to Codex: the "Handed over by another model → Codex" request card (the full instruction handed over), Codex\'s result card, and Claude\'s answer summing up that result. In the request card only Claude\'s own instruction is English; the "[위임]" label and the paragraph after it are the window\'s text for the models and stay Korean.'
+    desc: 'Codex receives two requests. “AI assignment · Claude #1 → Codex” marks the review assigned by Claude. “User → Codex” marks the user’s follow-up question.'
   },
   'chat-review': {
     title: 'Automatic review turn',

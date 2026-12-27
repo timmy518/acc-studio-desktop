@@ -386,7 +386,7 @@ function createHistoryRoutes({
       });
     }
     for (const j of jobs.values()) if (j.status !== 'done' && (ids.has(j.sessionId || jobRoot(j)))) {
-      const current = { ...records.get(j.id), jobId: j.id, agent: j.agent, ts: j.startedAt || j.createdAt, request: j.text,
+      const current = { ...records.get(j.id), jobId: j.id, agent: j.agent, promptSource: j.promptSource, ts: j.startedAt || j.createdAt, request: j.text,
         status: j.status === 'queued' ? '대기 중' : '실행 중', session_id: j.sessionId || jobRoot(j), started: j.startedAt, steps: j.steps || [], version: j.version, journal: j.fileJournal?.id };
       records.set(j.id, compact ? timelineRecord(current, true) : current);
     }
@@ -493,7 +493,7 @@ function createHistoryRoutes({
     const name = (conv && conv.name) || root;
     const lines = [`# ${name}`, '', `- 폴더: ${(conv && conv.cwd) || ''}`, `- 세션: ${[...members].join(', ')}`, `- 내보낸 시각: ${new Date().toISOString()}`, '', '---', ''];
     for (const e of list) {
-      const who = e.role === 'user' ? `사용자 → ${NAME[e.agent] || e.agent}` : (NAME[e.agent] || e.agent);
+      const who = e.role === 'user' ? `${require('./prompts').sourceLabel(e)} → ${NAME[e.agent] || e.agent}` : (NAME[e.agent] || e.agent);
       lines.push(`## ${who} · ${String(e.ts).replace('T', ' ').slice(0, 19)} UTC${e.host ? ' · ' + e.host : ''}`, '', String(e.summary || ''), '');
     }
     const fname = `${String(name).replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60)}.md`;

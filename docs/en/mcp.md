@@ -27,7 +27,7 @@ All three are Node.js scripts. They talk over standard input and output (stdio),
 
 | File | Server name | What it does | Who starts it |
 |---|---|---|---|
-| `hooks/agentchat-mcp.js` | `agentchat` | Tools to look at other conversations, send messages, delegate, change settings, use the side pane's terminal and browser, read records and branch. Each tool is a passage to `/api/agent/*` of the chat window server on this PC. The tools are described in [Internal tools the models use](agent-tools.md). | The window, on every turn |
+| `hooks/agentchat-mcp.js` | `agentchat` | Conversation lookup, questions, notes, settings, side pane and work records. Assignment requires user-started Lead mode |
 | `hooks/approval-mcp.js` | `approvals` | A single `ask` tool. When Claude Code wants to use a tool that needs approval, it calls this tool, which passes the request to the server's `/api/approval/ask`, shows an approval card on screen and returns your answer. If it cannot reach the server, or there is no answer within 11 minutes, it denies. An approval card ends as declined after 10 minutes, so the extra minute is there to receive that refusal. Every call carries the turn's key (`AGENT_CHAT_KEY`). | The window, on every Claude turn |
 | `hooks/claude-mcp.js` | `claude-bridge` | `claude_sessions`, `claude_ask`, `claude_resume`. Runs Claude Code on your PC (`claude -p`) with your Claude subscription. | You, by registering it in another program |
 
@@ -113,7 +113,7 @@ What was confirmed from the window's run arguments and what was not are listed s
 | Codex | The `-c` overrides only add `mcp_servers.agentchat.*` and touch nothing else. A test (`tests/token-opt`) checks that `[mcp_servers.claude]` in the user settings is not turned off. | The MCP servers and hooks in your `config.toml` are used as they are in the window's Codex turns too. |
 | Antigravity | Only agentchat is passed to the ACP session. | Whether Antigravity also loads the MCP servers you registered separately in an ACP session was not confirmed. The hook (`handoff-agy.js`) was built on the assumption that it runs, because this hook is the passage for messages from other models. It was not confirmed with a real Antigravity turn. |
 
-Note: if you registered `claude-mcp.js` in Codex, the window's Codex turns can also call `claude_ask` and the others. A Claude run called this way is not a window turn. It bypasses the window's approval cards and records, runs with that tool's `permission_mode` (file edits allowed by default) and uses your Claude subscription limits. The proper way for Codex to hand work to Claude in the window is `delegate`.
+The **standalone Claude bridge** also enforces this restriction. ACC-managed turns cannot launch Claude through `claude_ask` or `claude_resume`. If Codex has the app’s `claude-mcp.js` bridge configured, ACC disables it for that launch only. Your configuration file stays unchanged.
 
 ## Adding your own MCP server, and approvals
 
@@ -159,23 +159,7 @@ args = ["<program folder>/hooks/claude-mcp.js"]
 
 ### agentchat-mcp.js — conversation tools in a session outside the window
 
-This server was made for window turns. From the code, part of it works when registered in a session outside the window. It has not actually been tested, though.
-- There is no turn number (`AGENT_CHAT_JOB`), so the server treats the call as one from "an unknown turn".
-- `list_conversations`, `conversation_status` and `read_conversation` work.
-- With `leave_note`, the sender is written as "an unknown conversation".
-- `send_to_conversation` does not put the message into a running turn even if the other side is working; it starts a new turn with the Safe permission.
-- `stop_conversation` also works.
-- `delegate`, `reply`, `settings` and `turn_context` need a running turn and are refused. `terminal` and `browser` are listed only when the window passes `AGENT_CHAT_TERMINAL` or `AGENT_CHAT_BROWSER`, so they do not show unless you set those yourself, and even then they are refused for want of a running turn.
-- The chat window server must be running on this PC, and `AGENT_CHAT_PORT` must match the server port.
-
-Example registration (Codex `config.toml`):
-
-```toml
-[mcp_servers.agentchat]
-command = "node"
-args = ["<program folder>/hooks/agentchat-mcp.js"]
-env = { AGENT_CHAT_PORT = "<server port>" }
-```
+This server connects to a turn started by the window. The port number alone cannot send a question or start a model. Turn credentials and window permissions are separate. See [tool permissions](agent-tools.md).
 
 ### approval-mcp.js
 
@@ -196,7 +180,7 @@ The principle is in [How it works](how-it-works.md), and how to register them is
 The descriptions and argument definitions of all tools go into the prompt on every turn. The code comments give this as the reason in several places. So the following was done.
 
 - Conditional tools are attached only to the turns that need them. `turn_context` is attached only to sessions newly started with a context bundle, `settings` only to turns you sent yourself, and `terminal` and `browser` only to such turns when this PC has the feature.
-- Tool descriptions are kept short. A test (`tests/token-opt/token-opt-test.js`) checks that all the default tool definitions together stay within 3,600 characters, and `tests/agent-settings` checks that the `settings` definition stays within 700 characters. Measured directly for this document: the 9 default tools are 3,589 characters, 4,085 with `settings`, and 7,229 for all 13 when every conditional tool is attached.
+- `tests/token-opt/token-opt-test.js` checks the seven base tools on normal turns. It verifies that the list contains no assignment tool and questions expose no user-instruction flag.
 - The `[Window tools]` notice is sent once per session rather than every turn, and again every 20 turns in the same session (in case a long session gets compacted).
 
 ## Related documents

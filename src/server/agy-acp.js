@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { T } = require('./i18n');
+const { deniedAssignment } = require('./agent-command');
 const { CONTEXT_END, byLang } = require('./prompts');
 const { num } = require('./usage');
 const { treeKillOn } = require('./kill-tree');
@@ -19,7 +20,7 @@ const { treeKillOn } = require('./kill-tree');
 const AGY_ACP_MODE = { safe: 'accept-edits', auto: 'auto', bypass: 'accept-edits', plan: 'plan', readonly: 'default' };
 const AGY_NUDGES = 2;
 const AGENTCHAT_READ = /^mcp_agentchat_(list_conversations|conversation_status|read_conversation|delegate_status)$/;
-const AGENTCHAT_TOOL = /^mcp_agentchat_(list_conversations|conversation_status|read_conversation|delegate_status|send_to_conversation|leave_note|stop_conversation|delegate)$/; // exact names: a server merely named agentchat… does not count
+const AGENTCHAT_TOOL = /^mcp_agentchat_(list_conversations|conversation_status|read_conversation|delegate_status|send_to_conversation|leave_note|stop_conversation)$/; // exact names: a server merely named agentchat… does not count
 // the window's tools that ask for themselves (each change, command or new site) and refuse those in read-only and plan turns, as for Claude
 const AGENTCHAT_SELF = /^mcp_agentchat_(settings|terminal|browser)$/;
 const AGY_CREDITS_MSG = 'Antigravity 설정에 「AI 크레딧 사용(Use AI Credits)」이 켜져 있어 실행하지 않았습니다. 이 창은 구독 한도만 쓰도록 되어 있습니다. agy의 /config 또는 Antigravity 앱 설정에서 끈 뒤 다시 보내 주세요.';
@@ -214,6 +215,8 @@ function createAgyAcp({
     const file = String(args.Path || args.AbsolutePath || args.TargetFile || ((tc.locations || [])[0] || {}).path || '');
     const target = String(args.CommandLine || file || args.Url || args.Query || tc.title || '').slice(0, 300);
     const refuse = (reason, tag) => { job.agyDenied = `${name} ${target}`.trim(); job.agyWhy = reason; job.agyRefused = tc.toolCallId || ''; broadcast('job.tool', { jobId: job.id, name, detail: `${target.slice(0, 180)} (${tag})` }); stepEnd(job, tc.toolCallId, 'fail', `(${tag})`); return no(); };
+    const denied = deniedAssignment(job, name, args);
+    if (denied) return refuse(denied, T('거부'));
     // the chat server applies its own rules to the conversation tools (a read-only turn cannot send or stop); only a safe turn asks, as Claude's does
     if (job.agentTools && AGENTCHAT_TOOL.test(name) && (AGENTCHAT_READ.test(name) || job.mode !== 'safe')) return yes();
     if (job.agentTools && AGENTCHAT_SELF.test(name)) return yes(); // the tool asks or refuses for itself: a card here would only ask twice

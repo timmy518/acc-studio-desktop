@@ -26,9 +26,24 @@ function run(scen, mode, opts = {}) {
       recall: (j, key) => memo.get(key) || null, remember: (j, key, scope, label) => { memo.set(key, scope); rec.remembered.push({ key, scope, label }); },
       finish: (j, r) => { rec.finishes++; rec.finish = r; rec.ms = Date.now() - t0; rec.memo = memo; rec.job = job; setTimeout(() => resolve(rec), opts.settle || 150); },
     });
-    runner.run(job, 'PROMPT');
+    if (!opts.measureStop) runner.run(job, 'PROMPT');
+    else {
+      // Measure the runner's grace period separately from Windows taskkill /T,
+      // which may take several more seconds. Keep the real kill and close path.
+      const spawns = require('node:diagnostics_channel').channel('child_process');
+      let child;
+      const observe = event => { child = event.process; };
+      spawns.subscribe(observe);
+      try { runner.run(job, 'PROMPT'); } finally { spawns.unsubscribe(observe); }
+      const kill = child.kill.bind(child);
+      child.kill = (...args) => {
+        rec.forceMs ??= performance.now() - rec.stopAt;
+        return kill(...args);
+      };
+      child.once('close', () => { rec.closed = true; });
+    }
     rec.child = job.child; // the module lets go of it once the turn is over
-    if (opts.stopAfter) setTimeout(() => { job.stopped = true; if (opts.preempt) job.preempted = true; job.child.kill(); }, opts.stopAfter);
+    if (opts.stopAfter) setTimeout(() => { job.stopped = true; if (opts.preempt) job.preempted = true; rec.stopAt = performance.now(); job.child.kill(); }, opts.stopAfter);
     if (opts.steerAfter) setTimeout(async () => { rec.steer = await job.child.steer(opts.steerText); }, opts.steerAfter);
   });
 }
@@ -105,6 +120,14 @@ const answer = rec => { const t = rec.texts.find(x => x.startsWith('ANSWER ')); 
   check('bypass: app approval given without a card, for the request only, with a note each', r.asks.length === 0 && answer(r).length === 2 && answer(r).every(a => a.action === 'accept' && a._meta === null) && r.remembered.length === 0 && r.notes.length === 2 && r.notes.every(n => /권한 무시라 묻지 않고 허용/.test(n)), JSON.stringify([r.asks.length, answer(r), r.remembered, r.notes]));
   r = await run('elicit', 'bypass', { pick: 'decline', memo: { 'computer-use|Notepad!App': 'always' } });
   check('bypass: a kept approval changes nothing (Codex is still told "this request only")', r.asks.length === 0 && answer(r).every(a => a.action === 'accept' && a._meta === null), JSON.stringify([r.asks.length, answer(r)]));
+  for (const [FAKE_SERVER, FAKE_TOOL, FAKE_IMPERSONATE] of [
+    ['agentchat', 'delegate', ''], ['agentchat', 'command_workers', ''],
+    ['agentchat', 'send_to_conversation', 'yes'], ['claude', 'claude_ask', ''],
+  ]) {
+    r = await run('mcpTool', 'bypass', { pick: 'always', env: { FAKE_SERVER, FAKE_TOOL, FAKE_IMPERSONATE } });
+    check('bypass declines cached handoff ' + FAKE_TOOL, r.asks.length === 0 && answer(r).action === 'decline' &&
+      r.notes.length === 1 && r.remembered.length === 0, JSON.stringify([r.asks, answer(r), r.notes]));
+  }
   r = await run('mcpTool', 'bypass', { pick: 'decline' });
   check('bypass: tool approval given without a card and not remembered', r.asks.length === 0 && answer(r).action === 'accept' && answer(r)._meta === null && r.remembered.length === 0, JSON.stringify([r.asks.length, answer(r), r.remembered]));
   r = await run('browser', 'bypass', { pick: 'decline' });
@@ -212,8 +235,11 @@ const answer = rec => { const t = rec.texts.find(x => x.startsWith('ANSWER ')); 
   check('stop: interrupt ends the turn as stopped', !r.finish.ok && r.finish.error === '사용자가 중단' && r.ms < 3000 && turnEnd(r.job, r.finish.ok, false) === 'stopped', JSON.stringify([r.finish, r.ms]));
   r = await run('hang', 'safe', { stopAfter: 400, preempt: true });
   check('preempted: ends as replaced by a new request', !r.finish.ok && r.finish.error === '새 요청으로 전환되어 중단' && turnEnd(r.job, r.finish.ok, false) === 'preempted', JSON.stringify(r.finish));
-  r = await run('hang', 'safe', { stopAfter: 400, env: { FAKE: 'deaf' } });
-  check('stop when the server ignores interrupt: killed after 4 s', !r.finish.ok && r.finish.error === '사용자가 중단' && r.ms >= 3900 && r.ms < 6500, JSON.stringify([r.finish, r.ms]));
+  r = await run('deaf', 'safe', { stopAfter: 400, measureStop: true });
+  check('stop when the server ignores interrupt: force kill after 4 s and verify process exit',
+    !r.finish.ok && r.finish.error === '사용자가 중단' && r.texts.includes('interrupt received') &&
+    r.forceMs >= 3900 && r.forceMs < 5500 && r.closed && r.finishes === 1 && r.ms < 12000,
+    JSON.stringify({ finish: r.finish, forceMs: r.forceMs, totalMs: r.ms, closed: r.closed }));
   r = await run('hang', 'safe', { timeoutMs: 500 });
   check('turn timeout ends the turn as timed out', !r.finish.ok && /시간 초과/.test(r.finish.error) && turnEnd(r.job, r.finish.ok, false) === 'timeout', JSON.stringify(r.finish));
   r = await run('plain', 'safe', { timeoutMs: 0 });

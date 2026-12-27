@@ -320,7 +320,8 @@ The server sets these when it starts a model CLI and the MCP servers and hooks i
 | Name | Value set | Received by | Meaning |
 |---|---|---|---|
 | `AGENT_CHAT_PORT` | Server port | MCP (`agentchat-mcp.js`, `approval-mcp.js`), Antigravity hook | The address to call back to the window server. Without it, MCP assumes 47862 |
-| `AGENT_CHAT_JOB` | Turn ID | MCP, Antigravity hook | Which turn is calling |
+| `AGENT_CHAT_JOB` | Turn ID | MCP and hooks | Identifies the calling turn |
+| `AGENT_CHAT_PROMPT_SOURCE` | Server-generated JSON | CLI record hooks | Identifies direct input, user forwards, assignments, AI messages and automatic turns. Never grants permission |
 | `AGENT_CHAT_CONV` | Conversation ID | Hooks | To write the conversation into the shared record |
 | `AGENT_CHAT_PROJECT` | The conversation's project ID | Hooks | To add only records of the same project |
 | `AGENTS_PROJECT_MAP` | `<state folder>/project-map.json` | Hooks | Project map file. Without it, the hooks look at `<record folder>/state/project-map.json` |

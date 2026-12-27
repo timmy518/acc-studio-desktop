@@ -63,7 +63,7 @@ function createSchedules({
     let text = '', used = 0, shown = 0;
     for (const [name, es] of groups) {
       let block = `## ${name} (${es[0].project || ''})\n`;
-      for (const e of es) block += `- ${e.role === 'user' ? byLang('사용자', 'User') : NAME[e.agent] || e.agent} ${String(e.ts).slice(11, 16)}Z: ${String(e.summary || '').replace(/\s+/g, ' ').slice(0, 500)}\n`;
+      for (const e of es) block += `- ${e.role === 'user' ? require('./prompts').sourceLabel(e, byLang) : NAME[e.agent] || e.agent} ${String(e.ts).slice(11, 16)}Z: ${String(e.summary || '').replace(/\s+/g, ' ').slice(0, 500)}\n`;
       if (used + block.length > 40000) { text += '\n' + byLang(`(기록이 많아 ${groups.size - shown}개 대화는 생략)`, `(${groups.size - shown} more conversations left out: too many records)`) + '\n'; break; }
       text += block + '\n'; used += block.length; shown++;
     }

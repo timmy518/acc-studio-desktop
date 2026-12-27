@@ -91,6 +91,13 @@ function createWindowHttp() {
         // no framing by any site, no <base> that would move relative addresses. A route with a stricter policy of its own (file view) replaces it.
         res.setHeader('Content-Security-Policy', "object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
         if (!sameOrigin(req)) { res.writeHead(403); return res.end('forbidden'); }
+        // Check the caller before handing out a window session or dispatching
+        // earlier routes (cluster jobs, version workflows and approvals).
+        const isKeyedHelper = req.method === 'POST' && (url.pathname.startsWith('/api/agent/') ||
+          ['/api/approval/ask', '/api/work-branch', '/api/studio-agent'].includes(url.pathname));
+        if (!isKeyedHelper && ['x-agent-key', 'x-work-key', 'x-work-cap'].some(key => req.headers[key] != null)) {
+          return json(res, 403, { error: T('접근 권한이 없습니다') });
+        }
 
         // Worker requests use their own credentials. The remaining routes use the window session.
         const workerRoute = clusterRoutes.matchWorker(req, url);

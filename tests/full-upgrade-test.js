@@ -64,9 +64,10 @@ test('1. native binaries (git, jj, dolt, gh, python) are detected and runnable',
   assert.match(caps.dolt.version, /dolt version/i);
 });
 
-test('2. agentchat-mcp keeps ALL 9 chat tools alongside work_version when WORK_CAP is set', async () => {
+test('2. work_version cannot enable delegation or user impersonation in a normal turn', async () => {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^(AGENT_CHAT_|WORK_)/i.test(k)));
   const child = spawn(process.execPath, [path.join(root, 'hooks', 'agentchat-mcp.js')], {
-    env: { ...process.env, AGENT_CHAT_PORT: '47899', AGENT_CHAT_JOB: 'j-test', WORK_CAP: 'deadbeef' },
+    env: { ...env, AGENT_CHAT_PORT: '47899', AGENT_CHAT_JOB: 'j-test', WORK_CAP: 'deadbeef' },
     windowsHide: true,
     stdio: ['pipe', 'pipe', 'pipe']
   });
@@ -77,10 +78,14 @@ test('2. agentchat-mcp keeps ALL 9 chat tools alongside work_version when WORK_C
   await once(child, 'close');
   const msg = JSON.parse(out.trim().split('\n')[0]);
   const names = msg.result.tools.map(t => t.name);
-  for (const required of ['list_conversations', 'conversation_status', 'read_conversation', 'send_to_conversation', 'leave_note', 'stop_conversation', 'delegate', 'delegate_status', 'reply', 'work_version']) {
+  for (const required of ['list_conversations', 'conversation_status', 'read_conversation', 'send_to_conversation', 'leave_note', 'stop_conversation', 'reply', 'work_version']) {
     assert.ok(names.includes(required), 'missing MCP tool: ' + required);
   }
-  assert.equal(names.length, 10);
+  for (const forbidden of ['delegate', 'delegate_status', 'command_workers']) assert.ok(!names.includes(forbidden));
+  const send = msg.result.tools.find(t => t.name === 'send_to_conversation');
+  assert.ok(!Object.hasOwn(send.inputSchema.properties,'as_user_instruction'));
+  assert.ok(!Object.hasOwn(send.inputSchema.properties,'include_recent_turns'));
+  assert.equal(names.length, 8);
 });
 
 test('3. multi-project registry allows external projects + separated materials + incremental snapshot', () => makeStudioFixture(async ({ tmp, v }) => {

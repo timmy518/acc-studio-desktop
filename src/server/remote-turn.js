@@ -53,7 +53,7 @@ function createRemoteTurn({
       const userRec = {
         ts: job.startedAt || new Date().toISOString(),
         agent: job.agent,
-        role: 'user',
+        role: 'user', promptSource: job.promptSource,
         session_id: job.sessionId,
         cwd: job.cwd,
         project: projName,

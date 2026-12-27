@@ -80,9 +80,13 @@ function createConversationBatches({
     }
     const usable = entry => {
       const root = rootOf(entry.session_id);
-      return entry.role === 'user' && AGENTS.includes(entry.agent) && sessions.created[entry.session_id]
-        && !sessions.hidden[root] && !sessions.forks[root]
-        && !AUTOMATED_HEAD.test(sendKey(entry.summary)) && sendKey(entry.summary).length >= 8;
+      if (entry.role !== 'user' || !AGENTS.includes(entry.agent) || !sessions.created[entry.session_id] ||
+          sessions.hidden[root] || sessions.forks[root]) return false;
+      // A split send is a direct user action. An AI task with identical text
+      // is a separate conversation, and a human may quote an assignment header.
+      const text = sendKey(entry.summary);
+      return text.length >= 8 && (entry.promptSource ? entry.promptSource.kind === 'user' :
+        !AUTOMATED_HEAD.test(text) && require('./prompts').legacySource(text) === 'user');
     };
     const requests = [...first.values()].filter(usable).sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
     const batches = [];

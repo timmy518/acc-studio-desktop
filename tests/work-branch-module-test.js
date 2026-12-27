@@ -68,65 +68,14 @@ test('fork requires a turn record and both fork and close notify the parent', as
   await assert.rejects(call('fork'), /작업 기록/);
 });
 
-test('invalid branch runs stop before checkout or enqueue', async t => {
-  const { call, branch, me, jobs } = fixture(t);
-  const run = () => call('run', { instruction: 'go', wait: false });
-  branch.state = 'closed';
-  await assert.rejects(run(), /closed/);
-  branch.state = 'open';
-  branch.owner = 'missing';
-  await assert.rejects(run(), /이 PC에 없다/);
-  branch.owner = 'claude';
-  me.relayDepth = 3;
-  await assert.rejects(run(), /3단계/);
-  me.relayDepth = 2;
-  await assert.rejects(call('run', { instruction: '  ' }), /instruction/);
-  me.branchRuns = 6;
-  await assert.rejects(run(), /6번/);
-  assert.equal(B.ensureCheckout.mock.callCount(), 0);
-  assert.equal(jobs.length, 0);
-});
-
-test('a detached run uses the branch copy, caps permission and falls back to the last model choice', async t => {
+test('no permission mode or lead slot can use branch copies to start extra workers', async t => {
   const { call, me, jobs } = fixture(t);
-  const result = await call('run', { wait: false, instruction: '  go  ', permission: 'auto', model: 'bad name', effort: 'invalid' });
-  const job = jobs[0];
-  assert.equal(result.childJobId, 'child-0');
-  assert.deepEqual([job.agent, job.branchOf, job.cwd, job.delegateFrom, job.relayDepth], ['codex', 'b1', 'copy', me.id, 1]);
-  assert.deepEqual([job.mode, job.model, job.effort], ['safe', 'saved', 'low']);
-  assert.deepEqual(job.attached, { root: 'chat', direct: false });
-  assert.ok(job.text.includes(CONTEXT_END + '\n' + byLang('[분기 작업]', '[Branch task]') + ' go\n'));
-  delete me.root;
-  await call('run', { wait: false, instruction: 'go', permission: 'readonly', model: 'other', effort: 'high' });
-  assert.deepEqual([jobs[1].attached, jobs[1].mode, jobs[1].model, jobs[1].effort], [undefined, 'readonly', 'other', 'high']);
-});
-
-test('waiting returns a bounded answer and the branch diff, or the child error if revision lookup fails', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { call, jobs, versions } = fixture(t);
-  const first = call('run', { instruction: 'go' });
-  jobs[0].onDone({ ...jobs[0], ok: true, text_out: 'x'.repeat(20001) });
-  const ok = await first;
-  assert.equal(ok.answer.length, 20000);
-  assert.deepEqual(ok.branchChanged, ['a.js']);
-  assert.ok(ok.next);
-  versions.studio.task = () => { throw Error('missing'); };
-  const second = call('run', { instruction: 'go' });
-  jobs[1].onDone({ ...jobs[1], ok: false, error: 'failed' });
-  const failed = await second;
-  assert.deepEqual([failed.ok, failed.error, failed.next, failed.branchChanged], [false, 'failed', undefined, []]);
-});
-
-test('a short wait is clamped to 30 seconds and expiry keeps the child running', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { call, jobs, notes } = fixture(t);
-  const pending = call('run', { instruction: 'go', timeout_sec: 1 });
-  t.mock.timers.tick(30000);
-  const r = await pending;
-  assert.deepEqual([r.ok, r.running, r.childJobId], [false, true, jobs[0].id]);
-  assert.match(r.note, /^30초/);
-  jobs[0].onDone({ ok: true, text_out: 'late answer' });
-  assert.match(notes.at(-1), /late answer/);
+  for (const mode of ['safe','auto','bypass']) for (const command of [undefined, {mode:'auto'}]) {
+    Object.assign(me, { mode, command });
+    for (const wait of [false, true]) await assert.rejects(call('run', { instruction: 'go', wait }), /지휘/);
+  }
+  assert.deepEqual(jobs, []);
+  assert.equal(me.branchRuns, undefined);
 });
 
 test('a conflict returns before review or writes', async t => {

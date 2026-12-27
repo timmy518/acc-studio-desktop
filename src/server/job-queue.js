@@ -1,6 +1,7 @@
 'use strict';
 
 const { parallelSetting } = require('./window-settings');
+const { promptSource } = require('./prompts');
 
 // The server owns the job collections. Stop handlers may replace an agent's queue,
 // and startJob registers a running job synchronously before its first await.
@@ -34,12 +35,16 @@ function createJobQueue({
   function queuedView(job, position, reason = blockedBy(job) || job.queuedWhy || null) {
     return {
       ...(job.command && { command: job.command }), ...(job.worker && { worker: job.worker }),
+      promptSource: job.promptSource,
       jobId: job.id, agent: job.agent, group: job.sendGroup || null, position, reason,
       cwd: job.cwd, text: job.text, root: jobRoot(job) || null, model: job.model || '', effort: job.effort || '',
     };
   }
 
   function enqueue(job) {
+    // Queued and cancelled-before-start jobs also have a sender. Derive it
+    // before any view, hook or completed-job writer can observe this job.
+    job.promptSource = promptSource(job);
     accounts?.pin(job);
     jobs.set(job.id, job);
     const why = blockedBy(job);

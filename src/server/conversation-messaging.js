@@ -5,11 +5,11 @@ const os = require('node:os');
 const { createMessenger } = require('./agent-messages');
 
 // One messenger per server. Look up usage and the queue at delivery time, including when a
-// running recipient exits and a message has to become a separate turn or a note.
+// running recipient exits and an undelivered question must expire.
 function createConversationMessaging({
-  sessions, jobs, cache, LOG, getUsageLog, nextJobId, defaultCwd, enqueue, broadcast, refresh,
+  sessions, jobs, cache, LOG, getUsageLog, broadcast, refresh,
   membersOf, rootOf, findConversation, conversationList, asAgent, stripContext, fmtTurn,
-  byLang, T, NAME, CONTEXT_END, claudeInbox,
+  byLang, T, NAME, claudeInbox,
 }) {
   function jobRoot(j) {
     if (!j) return '';
@@ -55,7 +55,7 @@ function createConversationMessaging({
   }
   function lastHeads(c) {
     const m = new Set(c.members); let u = '', a = '';
-    for (let i = cache.entries.length - 1; i >= 0 && (!u || !a); i--) { const e = cache.entries[i]; if (!m.has(e.session_id) || sessions.branchSessions?.[e.session_id]) continue; if (e.role === 'user') { if (!u) u = stripContext(String(e.summary || '')).slice(0, 140); } else if (e.role !== 'note' && !a) a = String(e.summary || '').slice(0, 140); }
+    for (let i = cache.entries.length - 1; i >= 0 && (!u || !a); i--) { const e = cache.entries[i]; if (!m.has(e.session_id) || sessions.branchSessions?.[e.session_id]) continue; if (e.role === 'user') { if (!u && ['user','forward'].includes(e.promptSource?.kind || require('./prompts').legacySource(e.summary))) u = stripContext(String(e.summary || '')).slice(0, 140); } else if (e.role !== 'note' && !a) a = String(e.summary || '').slice(0, 140); }
     return { last_user: u, last_answer: a };
   }
 
@@ -71,7 +71,7 @@ function createConversationMessaging({
     const ids = [root].concat(conv ? conv.members : []);
     return ids.includes(s) || (s.length >= 6 && ids.some(id => String(id).startsWith(s)));
   }
-  const OWN_CONV_MSG = '그 대화는 지금 네가 있는 이 대화다. send_to_conversation은 이 대화를 함께 쓰는 다른 모델에게 보낼 때만 agent에 그 모델을 정해 쓸 수 있다(사용자 지시를 옮기는 것이면 as_user_instruction=true). 참고만 할 것은 leave_note에 이 대화의 id를 넣어 남기고(여러 모델이 함께 쓰는 대화일 때), 맡길 일은 delegate로 맡겨라.';
+  const OWN_CONV_MSG = byLang('같은 대화에서는 작업 중인 다른 모델을 agent로 지정하세요.', 'Choose a different running agent in this conversation.');
   // mine: the asking turn's conversation. Conversations the user hid are out of the models' reach unless they are the asker's own (the list
   // tool leaves them out too).
   function resolveConversation(ref, exclude, mine) {
@@ -89,7 +89,7 @@ function createConversationMessaging({
     if (!exact.length && !part.length) return { error: `'${s}'에 맞는 대화가 없다. list_conversations로 이름을 확인하라.` };
     return { error: `'${s}'에 맞는 대화가 여러 개다: ` + (exact.length ? exact : part).slice(0, 6).map(x => `${x.name} (id ${x.root.slice(0, 8)}${x.role && x.role.name ? ', 역할 ' + x.role.name : ''}, ${x.project || ''})`).join(' / ') + '. id로 지정하라.' };
   }
-  function turnsOf(conv, n, before) { const m = new Set(conv.members); return cache.entries.filter(e => m.has(e.session_id) && (!before || String(e.ts) < String(before))).slice(-Math.min(Math.max(Number(n) || 6, 1), 30)).map(e => ({ ts: e.ts, agent: e.agent, role: e.role, text: String(e.summary || '').slice(0, 1500) })); }
+  function turnsOf(conv, n, before) { const m = new Set(conv.members); return cache.entries.filter(e => m.has(e.session_id) && (!before || String(e.ts) < String(before))).slice(-Math.min(Math.max(Number(n) || 6, 1), 30)).map(e => ({ ts: e.ts, agent: e.agent, role: e.role, ...(e.role === 'user' && { promptSource: e.promptSource || { kind: require('./prompts').legacySource(e.summary) } }), text: String(e.summary || '').slice(0, 1500) })); }
   // A note is written straight into the shared log for the target conversation: no model turn, but it shows in the page and rides along as context next time.
   function noteEntry(targetConv, fromLabel, message) {
     const e = { ts: new Date().toISOString(), agent: asAgent((targetConv.agents || [])[0]), role: 'note', session_id: targetConv.root, cwd: targetConv.cwd || '', project: targetConv.project || '', host: os.hostname(), summary: `${byLang('[알림 · ', '[Note · ')}${fromLabel}] ${message}`.slice(0, 4000) };
@@ -99,9 +99,9 @@ function createConversationMessaging({
   }
 
   // Limits on models handing work to each other: none unless the user sets them in ⚙ settings (settings.agentLimits, 0 = none).
-  //   depth    how many turns deep a chain of turns started by models may go (A→B→C is 2)
+  //   depth    maximum depth of a user-authorized Lead assignment
   //   perTurn  how many messages, sends and delegations one turn may make
-  //   reserve5h / reserveWeek   % of a 5-hour / weekly subscription window to keep: delegate refuses a model with no more left than that
+  //   reserve5h / reserveWeek   % of a 5-hour / weekly subscription window to keep: the lead excludes a model with no more left than that
   function agentLimitsOf() {
     const a = (sessions.settings && sessions.settings.agentLimits) || {};
     const n = v => Math.max(0, Math.round(Number(v) || 0));
@@ -127,22 +127,12 @@ function createConversationMessaging({
       if (j.agent === 'antigravity') return { ok: true, pickup: true, via: 'hook' }; // its PreInvocation hook takes it before the next model call
       return { ok: false, error: '알 수 없는 모델' };
     },
-    // Not handed over (the turn ended or cannot take messages): a question becomes a new turn of that model, as before; anything else
-    // becomes a note in the receiver's conversation, so the next turn there sees it.
+    // Delivery never starts a turn. Only informational notices can become notes.
     onUndeliverable: (m, reason) => {
-      if (m.meta?.exactJob) return { relayed: false, error: reason };
+      // An inbox delivery is bound to one job even for older senders
+      // without exactJob. Ending a turn never authorizes a replacement.
+      if (m.meta?.exactJob || m.kind === 'question' || m.kind === 'instruction') return { relayed: false, error: reason };
       const conv = m.to.root ? findConversation(m.to.root) : null;
-      if (m.kind === 'question' || m.kind === 'instruction') { // a carried user instruction becomes a turn of its own the same way
-        const ins = m.kind === 'instruction';
-        const asker = jobs.get(m.from.jobId) || null, maxDepth = agentLimitsOf().depth;
-        if (!conv || (maxDepth && asker && (asker.relayDepth || 0) >= maxDepth)) { // nowhere to start a turn, or the user's chain limit forbids one
-          broadcast('job.note', { jobId: m.from.jobId, note: ins ? T`사용자 지시 #${m.id}을 전달하지 못했다(${reason})` : T`질문 #${m.id}을 전달하지 못했다(${reason})` });
-          return { relayed: false, error: maxDepth && asker && (asker.relayDepth || 0) >= maxDepth ? `${reason}. 사용자가 정한 전달 사슬 ${maxDepth}단계에 닿아 새 턴으로도 보내지 않았다` : reason };
-        }
-        const j = relayTurn(asker, conv, m.to.agent, m.text, ins, 0);
-        broadcast('job.note', { jobId: m.from.jobId, note: ins ? T`사용자 지시 #${m.id}을 실행 중인 턴에 넣지 못해(${reason}) ${NAME[m.to.agent]}의 새 턴으로 보냈다` : T`질문 #${m.id}을 실행 중인 턴에 넣지 못해(${reason}) ${NAME[m.to.agent]}의 새 턴으로 보냈다` });
-        return { relayed: true, jobId: j.id, queued: j.status === 'queued' };
-      }
       if (conv && !(m.meta && m.meta.noted)) noteEntry(conv, m.from.label, messenger.format(m).split('\n')[0]); // a leave_note notice is in the log already
       return { noted: !!conv };
     },
@@ -165,24 +155,9 @@ function createConversationMessaging({
     return cache.entries.filter(e => members.has(e.session_id)).slice(-n).map(fmtTurn).join('\n\n').slice(0, 8000);
   }
 
-  // A new turn of `agent` in conversation `c` carrying a model's message: send_to_conversation to a model that is not working, or a
-  // question that could not go into a running turn (agent-messages.js onUndeliverable).
-  function relayTurn(me, c, agent, msg, asUser, includeTurns) {
-    const myRoot = me ? jobRoot(me) : '', myConv = myRoot ? findConversation(myRoot) : null;
-    const myLabel = me ? jobLabel(me) : byLang('다른 대화의 모델', 'a model of another conversation');
-    const quote = myConv ? quoteRecent(new Set(myConv.members), includeTurns) : '';
-    const head = quote ? `${byLang('--- 보낸 대화의 최근 내용 ---', '--- Latest exchanges of the sending conversation ---')}\n${quote}\n${byLang('--- 끝 ---', '--- End ---')}\n${CONTEXT_END}\n` : '';
-    const same = me && me.agent === agent; const lc = lastChoiceFor(c.root, agent);
-    const label = asUser ? byLang(`[사용자 지시 전달 · ${myLabel}가 옮김] ${msg}`, `[User instruction passed on · carried by ${myLabel}] ${msg}`) : byLang(`[다른 대화의 모델이 보냄: ${myLabel}] ${msg}`, `[Sent by a model of another conversation: ${myLabel}] ${msg}`);
-    const mode = agent === 'claude' && me?.mode === 'bypass' ? 'auto' : (me?.mode || 'safe');
-    const job = { id: nextJobId(), agent, text: `${head}${label}`, cwd: c.cwd && fs.existsSync(c.cwd) ? c.cwd : defaultCwd(), mode, model: (same && me.model) || lc.model || '', effort: (same && me.effort) || lc.effort || '', attachments: [], resumeId: null, fork: false, status: 'new', createdAt: new Date().toISOString(), relayFrom: myRoot || 'agent', relayBy: 'agent', relayKind: asUser ? 'instruction' : 'peer', relayDepth: ((me && me.relayDepth) || 0) + 1, kind: 'relay' };
-    attachToConversation(job, c.root, false); enqueue(job);
-    return job;
-  }
-
   return {
     jobRoot, busyOf, lastAgentOf, lastChoiceFor, attachToConversation, agentLimitsOf, overTurnLimit,
-    messenger, msgParty, convSummary, refersTo, OWN_CONV_MSG, resolveConversation, turnsOf, noteEntry, relayTurn, quoteRecent,
+    messenger, msgParty, convSummary, refersTo, OWN_CONV_MSG, resolveConversation, turnsOf, noteEntry, quoteRecent,
   };
 }
 

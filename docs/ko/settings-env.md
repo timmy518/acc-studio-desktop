@@ -321,7 +321,8 @@ Docker 이미지와 Compose 파일의 나머지 값(포트 매핑, 볼륨)은 [c
 | 이름 | 넣는 값 | 받는 쪽 | 뜻 |
 |---|---|---|---|
 | `AGENT_CHAT_PORT` | 서버 포트 | MCP(`agentchat-mcp.js`, `approval-mcp.js`), Antigravity 훅 | 창 서버에 되돌아올 주소. 없으면 MCP는 47862로 가정합니다 |
-| `AGENT_CHAT_JOB` | 턴 id | MCP, Antigravity 훅 | 어느 턴이 부르는지 |
+| `AGENT_CHAT_JOB` | 턴 ID | MCP와 훅 | 호출한 턴을 식별 |
+| `AGENT_CHAT_PROMPT_SOURCE` | 서버가 작성한 JSON | CLI 기록 훅 | 직접 입력·화면 전달·AI 위임·AI 메시지·자동 실행 구분. 권한 부여에 사용하지 않음 |
 | `AGENT_CHAT_CONV` | 대화 id | 훅 | 공유 기록에 대화를 적기 위해 |
 | `AGENT_CHAT_PROJECT` | 대화의 프로젝트 id | 훅 | 같은 프로젝트의 기록만 넣기 위해 |
 | `AGENTS_PROJECT_MAP` | `<상태 폴더>/project-map.json` | 훅 | 프로젝트 지도 파일. 없으면 훅은 `<기록 폴더>/state/project-map.json`을 봅니다 |

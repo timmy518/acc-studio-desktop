@@ -134,6 +134,19 @@ try{
  check('Antigravity row with no value: —, no tick',rg.querySelector('.is').textContent==='—'&&!rg.querySelector('.meter s'),rg.innerHTML);
  check('each row\\'s line ("25% used (64.6k of 258.4k tokens)") stays on one line, whole, inside the window',[rc,rx].every(r=>{const s=r.querySelector('.is'),q=R(s);return q.height<parseFloat(getComputedStyle(s).fontSize)*2&&s.scrollWidth<=s.clientWidth+1&&q.right<=innerWidth+1}),[rc,rx].map(r=>{const s=r.querySelector('.is');return [R(s).width,R(s).height,s.scrollWidth,s.clientWidth]}));
  check('the head names the threshold',menu.querySelector('.mh').textContent.includes(en?'200k':'200k'),menu.querySelector('.mh').textContent);
+ if(W<=430){
+   // The last job can finish after the menu has opened. Removing Stop all
+   // moves its anchor while the viewport width stays the same.
+   closeMenus();
+   const stop=$('#stop'),prior=stop.style.display;
+   stop.style.display='inline-block';
+   btn.click();await tick();
+   stop.style.display='none';await tick();
+   const pos=R(menu);
+   check('the open menu follows the button when the last job ends',btn.closest('.menuwrap').classList.contains('open')&&
+     pos.left>=0&&pos.right<=document.documentElement.clientWidth+1,{left:pos.left,right:pos.right,view:document.documentElement.clientWidth});
+   stop.style.display=prior;
+ }
  closeMenus();
  await selectConv(testConvs[1]);setAgent('antigravity');await until(()=>ctxAsked.includes('ctx-two')&&$('#ctxPct').textContent==='11%');
  btn.click();await tick();

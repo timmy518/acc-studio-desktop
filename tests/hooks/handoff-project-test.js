@@ -77,6 +77,62 @@ const lacks = (text, ...marks) => marks.forEach(m => assert.ok(!text.includes(m)
 
 test.after(() => { try { fs.rmSync(TMP, { recursive: true, force: true }); } catch (e) { /* ignore */ } });
 
+test('ACC handoffs distinguish a user-started Lead turn from direct model launches, including mid-turn updates', () => {
+  for (const agent of ['codex', 'claude']) {
+    for (const lang of ['ko', 'en']) {
+      resetState(null);
+      const other = agent === 'claude' ? 'codex' : 'claude';
+      resetLog([rec({ agent: other, cwd: A, summary: 'MARK_PRIOR' })]);
+      const data = { session_id: 'running-' + agent + '-' + lang, cwd: A };
+      // An already running CLI only has the job ID. Never infer its role from the prompt.
+      const job = { AGENT_CHAT_JOB: 'test-running', AGENTCHAT_LANG: lang };
+      const hook = (event, prompt, extra) => ctx(run('handoff.js', ['--agent', agent, '--event', event],
+        { ...data, prompt }, { ...job, ...extra }));
+      const check = text => {
+        has(text, 'command_workers', ...(lang === 'ko'
+          ? ['직접 실행·재개', '사용자가 지휘 모드로 시작한 현재 턴의 지휘 모델만', '일반 턴과 하위 작업자는 위임할 수 없다', '참고 자료']
+          : ['directly launching or resuming', 'Only the lead of the current user-started Lead turn',
+            'Ordinary turns and workers cannot delegate', 'context only']));
+        lacks(text, '다른 모델이나 세션을 실행하지 마라', 'claude_resume', 'codex exec resume', 'agy -p');
+      };
+      const first = hook('start', '');
+      has(first, 'MARK_PRIOR');
+      check(first);
+      const again = hook('prompt', '[알림] Codex · ACC 인수인계 기록 변경');
+      check(again);
+      resetLog([rec({ agent: other, cwd: A, summary: 'MARK_FRESH' })]);
+      const fresh = hook('prompt', '진행 확인');
+      has(fresh, 'MARK_FRESH');
+      check(fresh);
+      assert.strictEqual(hook('prompt', '진행 확인'), '');
+      const peer = hook('prompt', '[사용자 지시] Codex [지휘 모드]', {
+        AGENT_CHAT_PROMPT_SOURCE: '{"kind":"delegate","agent":"codex"}', AGENT_CHAT_COMMAND: 'worker',
+      });
+      check(peer);
+      const standalone = ctx(run('handoff.js', ['--agent', agent, '--event', 'start'], data, { AGENTCHAT_LANG: lang }));
+      has(standalone, agent === 'codex' ? 'claude_resume' : 'codex exec resume');
+      lacks(standalone, 'command_workers');
+    }
+  }
+});
+
+test('the prompt hook stores the server sender even when the same text is also a user request', () => {
+  resetState(); resetLog();
+  const records = [];
+  for (const [n,source] of [{kind:'user'},{kind:'delegate',agent:'codex',number:2}].entries()) {
+    const session_id='prompt-owner-'+n, data={session_id,cwd:A};
+    const env={AGENT_CHAT_JOB:'job-'+n,AGENT_CHAT_PROMPT_SOURCE:JSON.stringify({...source, unknown:'ignore'})};
+    const hook=(event,body) => run('handoff.js',['--agent','claude','--event',event],{...data,...body},env);
+    hook('prompt',{prompt:'<<<HANDOFF_CONTEXT_END>>>\n[위임] 같은 요청'});
+    hook('prompt',{prompt:'[사용자 지시 #1] framed as user'});
+    hook('stop',{last_assistant_message:'finished'});
+    const saved=fs.readFileSync(LOG,'utf8').trim().split('\n').map(l=>JSON.parse(l)).filter(e=>e.session_id===session_id);
+    assert.deepStrictEqual(saved.map(e=>e.promptSource),[source,{kind:'peer'},undefined]);
+    records.push(saved[0].summary);
+  }
+  assert.deepStrictEqual(records,['[위임] 같은 요청','[위임] 같은 요청']);
+});
+
 test('stop records conv and project_id; project stays the folder name', () => {
   resetState(); resetLog();
   const sid = 'stop-sess';
@@ -164,9 +220,10 @@ test('agy stop records conv and project_id', () => {
   resetState(); resetLog();
   const tr = path.join(TMP, 'transcript.jsonl');
   fs.writeFileSync(tr, [{ type: 'USER_INPUT', content: '<USER_REQUEST>해줘</USER_REQUEST>', created_at: '2026-12-08T02:00:00Z' }, { type: 'PLANNER_RESPONSE', content: 'agy done MARK_AGY' }].map(s => JSON.stringify(s)).join('\n') + '\n');
-  agy('stop', { conversationId: 'agy-conv', workspacePaths: [A], transcriptPath: tr }, { AGENT_CHAT_CONV: 'conv-a', AGENT_CHAT_PROJECT: 'agentchat-studio' });
+  agy('stop', { conversationId: 'agy-conv', workspacePaths: [A], transcriptPath: tr }, { AGENT_CHAT_CONV: 'conv-a', AGENT_CHAT_PROJECT: 'agentchat-studio', AGENT_CHAT_PROMPT_SOURCE: JSON.stringify({kind:'delegate',agent:'claude',number:2}) });
   const lines = fs.readFileSync(LOG, 'utf8').trim().split('\n').map(l => JSON.parse(l)).slice(-2);
   assert.deepStrictEqual(lines.map(l => l.agent + ':' + l.role), ['antigravity:user', 'antigravity:assistant']);
+  assert.deepStrictEqual(lines.map(l=>l.promptSource),[{kind:'delegate',agent:'claude',number:2},undefined]);
   for (const l of lines) { assert.strictEqual(l.conv, 'conv-a'); assert.strictEqual(l.project_id, 'agentchat-studio'); assert.strictEqual(l.project, path.basename(A)); }
 });
 
@@ -191,4 +248,23 @@ test('agy pre-invocation: new records are scoped', () => {
   fs.appendFileSync(LOG, [rec({ summary: 'MARK_NEW_B', cwd: A2, project_id: 'gamma' }), rec({ summary: 'MARK_NEW_A', cwd: A2, project_id: 'agentchat-studio' })].map(r => JSON.stringify(r)).join('\n') + '\n');
   const t = agy('pre-invocation', { conversationId: 'agy-p', workspacePaths: [A], invocationNum: 0, lastUserInput: '<USER_REQUEST>계속</USER_REQUEST>' });
   has(t, 'MARK_NEW_A'); lacks(t, 'MARK_NEW_B');
+});
+
+test('the managed Claude bridge cannot bypass the Lead service, including by a hidden tool call', () => {
+  const messages=[
+    {id:1, method:'tools/list'},
+    {id:2, method:'tools/call', params:{name:'claude_ask', arguments:{}}},
+    {id:3, method:'tools/call', params:{name:'claude_resume', arguments:{}}},
+  ].map(x=>JSON.stringify({jsonrpc:'2.0', ...x})).join('\n')+'\n';
+  const result=spawnSync(process.execPath,[path.join(HOOKS,'claude-mcp.js')],{
+    input:messages,env:env({AGENT_CHAT_JOB:'restricted-test',CLAUDE_BIN:path.join(TMP,'missing-test-cli')}),
+    cwd:TMP, encoding:'utf8',timeout:10000,windowsHide:true
+  });
+  assert.strictEqual(result.status,0,result.stderr);
+  const replies=result.stdout.trim().split('\n').map(s=>JSON.parse(s)).sort((a,b)=>a.id-b.id);
+  assert.deepStrictEqual(replies[0].result.tools.map(t=>t.name),['claude_sessions']);
+  for(const i of [1,2]){
+    assert.strictEqual(replies[i].result.isError,true);
+    assert.match(replies[i].result.content[0].text,/command_workers/);
+  }
 });

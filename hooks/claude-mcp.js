@@ -150,6 +150,9 @@ function runClaude(o) {
   });
 }
 
+// Only the Lead service can start another ACC model. This standalone bridge
+// must not start or resume an independent Claude session inside a window turn.
+const inWindow = !!(process.env.AGENT_CHAT_JOB || process.env.AGENT_CHAT_KEY || process.env.AGENT_CHAT_PIPE);
 const TOOLS = [
   { name: 'claude_sessions', annotations: { title: 'Claude 세션 목록', readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     description: 'Claude Code의 최근 세션 목록(session_id, 작업 폴더, 첫 프롬프트, 마지막 수정 시각). claude_resume에 넘길 ID를 고를 때 쓴다.',
@@ -176,6 +179,7 @@ const TOOLS = [
 ];
 
 async function callTool(name, a) {
+  if (inWindow && name !== 'claude_sessions') return { isError: true, text: 'Only a user-started Lead turn can assign work through command_workers.' };
   a = a || {};
   if (name === 'claude_sessions') {
     const list = listSessions(Math.min(Math.max(Number(a.limit) || 10, 1), 50), a.cwd);
@@ -199,11 +203,11 @@ rl.on('line', async (line) => {
     if (method === 'initialize') {
       const v = params && params.protocolVersion;
       return ok(id, { protocolVersion: SUPPORTED.includes(v) ? v : SUPPORTED[0], capabilities: { tools: {} }, serverInfo: SERVER,
-        instructions: "Tools run the user's own Claude Code (claude -p) under their Claude subscription. Use claude_sessions to find a session, claude_resume to continue it, claude_ask for a fresh one." });
+        instructions: inWindow ? "Session lookup only. Starting or resuming Claude tasks is unavailable." : "Tools run the user's own Claude Code (claude -p) under their Claude subscription. Use claude_sessions to find a session, claude_resume to continue it, claude_ask for a fresh one." });
     }
     if (typeof method === 'string' && method.startsWith('notifications/')) return;
     if (method === 'ping') return ok(id, {});
-    if (method === 'tools/list') return ok(id, { tools: TOOLS });
+    if (method === 'tools/list') return ok(id, { tools: inWindow ? TOOLS.slice(0, 1).map(t => ({ ...t, description: 'List recent Claude Code sessions.' })) : TOOLS });
     if (method === 'resources/list') return ok(id, { resources: [] });
     if (method === 'prompts/list') return ok(id, { prompts: [] });
     if (method === 'tools/call') {

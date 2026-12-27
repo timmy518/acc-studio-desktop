@@ -70,7 +70,7 @@ async function mergeWithCard(t, body, allow = true) {
     const bp = await call('GET', '/backup');
     check('the backup settings page is served (this PC first, an added location optional)', bp.status === 200 && /자동 백업/.test(bp.text) && /이 PC/.test(bp.text) && /추가 위치/.test(bp.text), String(bp.status));
 
-    // ---- a safe turn: fork, run, merge ----
+    // ---- a safe turn: fork, deny a model launch, merge ----
     const t = await turn('safe', '분기 시험');
     check('a turn in a tracked project folder gets a branch key', !!t.key, 'no WORK_BRANCH_KEY in the MCP config');
     check('a call without the key is refused', (await call('POST', '/api/work-branch', { jobId: t.id, op: 'status' })).status === 403, '');
@@ -81,15 +81,19 @@ async function mergeWithCard(t, body, allow = true) {
     check('fork makes a copy of the folder for Codex', f1.branch && f1.owner === 'codex' && f1.folder && fs.existsSync(path.join(f1.folder, 'a.js')), JSON.stringify(f1));
     fs.writeFileSync(path.join(PROJ, 'notes.txt'), 'one\ntwo\nthree\nfour\nfive\nSIX\n'); // meanwhile the folder changes elsewhere in the same file
     const r1 = (await t.wb({ op: 'run', branch: f1.branch, instruction: 'b.js를 만들고 notes.txt 둘째 줄을 대문자로', timeout_sec: 60 }, 90000)).json || {};
-    check('run has the owner work in its copy and reports what changed', r1.ok && r1.branchChanged && r1.branchChanged.includes('b.js') && r1.branchChanged.includes('notes.txt'), JSON.stringify(r1));
+    check('branch run cannot start a worker', !!r1.error && !r1.childJobId && !fs.existsSync(path.join(f1.folder,'b.js')), JSON.stringify(r1));
+    // Apply fixture edits directly so the diff, merge and conflict coverage stays intact.
+    fs.writeFileSync(path.join(f1.folder,'b.js'), 'module.exports = 2;\n');
+    fs.writeFileSync(path.join(f1.folder,'notes.txt'), 'one\nTWO\nthree\nfour\nfive\nsix\n');
     check('the branch turn did not touch the project folder', read('b.js') === null, read('b.js'));
-    const d1 = (await t.wb({ op: 'diff', branch: f1.branch.slice(0, 8) })).json || {};
-    check('diff by id prefix lists the branch changes', d1.files && d1.files.some(x => x.path === 'b.js' && x.change === '추가'), JSON.stringify(d1));
     const m1 = await mergeWithCard(t, { branch: f1.branch });
     check('under safe permission a merge asks the user first', !!m1.card, 'no approval card');
     check('the merge writes the branch into the folder', m1.r.ok && read('b.js') === 'module.exports = 2;\n', JSON.stringify(m1.r));
     check('changes on both sides of one file are combined', read('notes.txt') === 'one\nTWO\nthree\nfour\nfive\nSIX\n', JSON.stringify(read('notes.txt')));
     check('the merged copy is removed', m1.r.removedCopy === true && !fs.existsSync(f1.folder), JSON.stringify(m1.r));
+    // Check the saved diff after checkpoint at merge, including after cleanup of the copy.
+    const d1 = (await t.wb({ op: 'diff', branch: f1.branch.slice(0, 8) })).json || {};
+    check('diff by id prefix lists the branch changes', d1.files && d1.files.some(x => x.path === 'b.js' && x.change === '추가'), JSON.stringify(d1));
     const st1 = (await t.wb({ op: 'status' })).json || {};
     check('status shows the branch merged', (st1.branches || []).some(b => b.branch === f1.branch && b.state === 'merged'), JSON.stringify(st1));
     check('a merged branch cannot be merged again', /열린 분기만/.test(((await t.wb({ op: 'merge', branch: f1.branch })).json || {}).error || ''), '');
@@ -99,7 +103,8 @@ async function mergeWithCard(t, body, allow = true) {
     const f2 = (await t.wb({ op: 'fork', agent: 'codex', title: 'a 바꾸기' })).json || {};
     fs.writeFileSync(path.join(PROJ, 'a.js'), 'module.exports = { a: 3 };\n');
     const r2 = (await t.wb({ op: 'run', branch: f2.branch, instruction: 'a를 2로', timeout_sec: 60 }, 90000)).json || {};
-    check('second branch run finished', r2.ok, JSON.stringify(r2));
+    check('second branch run is also denied', !!r2.error && !r2.childJobId, JSON.stringify(r2));
+    fs.writeFileSync(path.join(f2.folder,'a.js'), 'module.exports = { a: 2 };\n');
     const c2 = (await t.wb({ op: 'merge', branch: f2.branch })).json || {};
     check('a conflict comes back without asking and without writing', c2.ok === false && (c2.conflicts || []).some(c => c.path === 'a.js') && read('a.js') === 'module.exports = { a: 3 };\n', JSON.stringify(c2));
     const no = await mergeWithCard(t, { branch: f2.branch, choices: [{ path: 'a.js', use: 'branch' }] }, false);
@@ -117,11 +122,13 @@ async function mergeWithCard(t, body, allow = true) {
     const au = await turn('auto', '자동 시험');
     const f3 = (await au.wb({ op: 'fork', agent: 'codex', title: 'c.js' })).json || {};
     const r3 = (await au.wb({ op: 'run', branch: f3.branch, instruction: 'c.js', timeout_sec: 60 }, 90000)).json || {};
+    check('auto mode also denies branch launch', !!r3.error && !r3.childJobId);
+    fs.writeFileSync(path.join(f3.folder,'c.js'), 'module.exports = 3;\n');
     const m3 = (await au.wb({ op: 'merge', branch: f3.branch }, 60000)).json || {};
-    check('under auto a merge needs no card', r3.ok && m3.ok && m3.approvedBy === 'auto' && read('c.js') === 'module.exports = 3;\n' && !(await cardFor(au.id)), JSON.stringify(m3));
+    check('under auto a merge needs no card', m3.ok && m3.approvedBy === 'auto' && read('c.js') === 'module.exports = 3;\n' && !(await cardFor(au.id)), JSON.stringify(m3));
     fake({ args: true, delay: { claude: 60000 }, cwdWrites: [{ who: 'codex', file: 'd.js', text: 'module.exports = (;\n' }] });
     const f4 = (await au.wb({ op: 'fork', agent: 'codex', title: 'broken' })).json || {};
-    await au.wb({ op: 'run', branch: f4.branch, instruction: 'd.js', timeout_sec: 60 }, 90000);
+    fs.writeFileSync(path.join(f4.folder,'d.js'), 'module.exports = (;\n');
     const m4 = (await au.wb({ op: 'merge', branch: f4.branch }, 60000)).json || {};
     check('a syntax error in the branch stops the merge', m4.ok === false && /검사/.test(m4.error || '') && read('d.js') === null, JSON.stringify(m4));
     const cl = (await au.wb({ op: 'close', branch: f4.branch })).json || {};
@@ -129,11 +136,16 @@ async function mergeWithCard(t, body, allow = true) {
 
     // ---- the branch sessions stay marked after a restart (left out of a conversation's lanes and latest) ----
     const marks = () => { try { return JSON.parse(fs.readFileSync(path.join(ST, 'state', 'webchat-sessions.json'), 'utf8')).branchSessions || {}; } catch (e) { return {}; } };
-    const before = Object.keys(marks());
-    check('the branch runs marked their sessions', before.length >= 1, JSON.stringify(marks()));
+    check('refused launches leave no branch sessions', !Object.keys(marks()).length, JSON.stringify(marks()));
     const closed = new Promise(r => server.on('close', r));
     try { server.kill(); } catch (e) { /* gone */ }
     await Promise.race([closed, sleep(5000)]); await sleep(300);
+    // Previous versions could run work in a branch. Keep their historical session markers.
+    const dbFile = path.join(ST, 'state', 'webchat-sessions.json');
+    const db = JSON.parse(fs.readFileSync(dbFile, 'utf8'));
+    db.branchSessions = { 'legacy-branch-session': true };
+    fs.writeFileSync(dbFile, JSON.stringify(db));
+    const before = Object.keys(marks());
     check('the instance starts again on the same state', !!(await startServer()), log.slice(-400));
     await call('POST', '/api/setting', { autoName: false }); // anything that saves the sessions state
     const after = marks();

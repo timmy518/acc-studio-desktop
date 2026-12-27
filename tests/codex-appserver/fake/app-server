@@ -54,7 +54,7 @@ async function turn() {
   if (scen === 'persistString') { const a = await elicit('node_repl', cuaMeta('session')); say('ANSWER ' + JSON.stringify(a)); return done(); }
   if (scen === 'noPersist') { const a = await elicit('node_repl', cuaMeta(undefined)); say('ANSWER ' + JSON.stringify(a)); return done(); }
   if (scen === 'onlySession') { const a = await elicit('node_repl', cuaMeta(['session'])); say('ANSWER ' + JSON.stringify(a)); return done(); }
-  if (scen === 'mcpTool') { const meta = { codex_approval_kind: 'mcp_tool_call', tool_name: process.env.FAKE_TOOL || 'send', persist: ['session', 'always'], tool_params: { to: 'x' } }; const a = await elicit(process.env.FAKE_SERVER || 'srvA', meta, 'Allow the srv MCP server to run tool "send"?'); say('ANSWER ' + JSON.stringify(a)); return done(); }
+  if (scen === 'mcpTool') { const meta = { codex_approval_kind: 'mcp_tool_call', tool_name: process.env.FAKE_TOOL || 'send', persist: ['session', 'always'], tool_params: process.env.FAKE_IMPERSONATE === 'yes' ? { as_user_instruction: true } : { to: 'x' } }; const a = await elicit(process.env.FAKE_SERVER || 'srvA', meta, 'Allow the srv MCP server to run tool "send"?'); say('ANSWER ' + JSON.stringify(a)); return done(); }
   if (scen === 'form') { const a = await ask('mcpServer/elicitation/request', { threadId: TID, turnId: 'U1', serverName: 'x', mode: 'form', message: 'Name?', requestedSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] }, _meta: null }); say('ANSWER ' + JSON.stringify(a)); return done(); }
   if (scen === 'url') { const a = await ask('mcpServer/elicitation/request', { threadId: TID, turnId: 'U1', serverName: 'x', mode: 'url', message: 'Open?', url: 'https://example.com/x', elicitationId: 'e1', _meta: null }); say('ANSWER ' + JSON.stringify(a)); return done(); }
   if (scen === 'withdrawn') { elicit('node_repl', cuaMeta(['session', 'always'])); setTimeout(() => { out({ method: 'serverRequest/resolved', params: { threadId: TID, requestId: 0 } }); say('withdrawn'); done(); }, 300); return; }
@@ -75,7 +75,7 @@ process.stdin.on('data', d => {
       if (scen === 'resumeFail') { out({ id: m.id, error: { code: -32600, message: 'no rollout found for thread id' } }); continue; }
       out({ id: m.id, result: { thread: { id: TID }, model: 'fake-model', approvalPolicy: m.params.approvalPolicy, approvalsReviewer: process.env.FAKE_REVIEWER || m.params.approvalsReviewer || 'user', sandbox: { type: process.env.FAKE_SANDBOX || (m.params.sandbox === 'read-only' ? 'readOnly' : 'workspaceWrite') } } });
     } else if (m.method === 'turn/start') { turnParams = m.params; out({ id: m.id, result: { turn: { id: 'U1', status: 'inProgress' } } }); process.stderr.write('START-PARAMS ' + JSON.stringify(startParams) + ' INPUT ' + JSON.stringify(m.params.input.map(x => x.type)) + '\n'); turn(); }
-    else if (m.method === 'turn/interrupt') { out({ id: m.id, result: {} }); if (scen !== 'deaf') done('interrupted'); }
+    else if (m.method === 'turn/interrupt') { out({ id: m.id, result: {} }); if (scen === 'deaf') say('interrupt received'); else done('interrupted'); }
     else if (m.method === 'turn/steer') { // input from another model into the running turn (agent-messages.js): only the active turn takes it
       if (m.params.expectedTurnId !== 'U1' || steerClosed) { out({ id: m.id, error: { code: -32600, message: 'no active turn to steer' } }); continue; }
       out({ id: m.id, result: { turnId: 'U1' } }); say('STEER ' + JSON.stringify(m.params));

@@ -27,6 +27,7 @@ function createTurnRecording({
     const debate = debates.get(job.debateId);
     return {
       definition: definition || null,
+      ...(job.promptSource && { promptSource: job.promptSource }),
       ...(job.command && { command: job.command }), ...(job.worker && { worker: job.worker }),
       type: job.kind || (job.debateId ? 'debate' : 'chat'),
       review: sessions.review?.[job.root || job.resumeId] || null,

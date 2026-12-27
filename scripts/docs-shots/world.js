@@ -103,6 +103,7 @@ test('쿠폰이 없으면 그대로', () => {
       fix: '장바구니 합계가 수량을 반영하지 않는 것 같아요. 원인을 찾아서 고쳐 주세요.',
       coupon: '할인 쿠폰 계산에도 테스트를 추가해 주세요. 쿠폰이 합계보다 크면 0원이 되게 해 주세요.',
       review: 'Codex에게 이번 변경을 검토받고 결과를 정리해 주세요.',
+      directReview: '결제 직전에 한 번만 반올림해도 될까요?',
       rounding: '금액 반올림을 어디에서 하는 게 좋을지 각자 의견을 주세요. 코드는 고치지 마세요.',
       rounding2: '그럼 결제 직전에 정수 원 단위로 한 번만 반올림하는 쪽으로 정리해 주세요.',
       readme: 'README에 설치 방법과 테스트 실행 방법을 정리해 주세요.',
@@ -141,7 +142,7 @@ test('쿠폰이 없으면 그대로', () => {
       },
       coupon: { answer: '쿠폰 테스트 3개를 `test/coupon.test.js`에 추가했습니다.\n\n1. 정액 쿠폰은 합계에서 뺍니다.\n2. 쿠폰 금액이 합계보다 크면 **0원**이 됩니다(`Math.max(0, …)`로 고침).\n3. 쿠폰이 없으면 합계를 그대로 돌려줍니다.\n\n전체 5개 테스트가 통과했습니다.' },
       review: {
-        think: '변경 검토는 다른 모델이 보는 편이 낫다. Codex에게 읽기 전용으로 맡긴다.',
+        think: '사용자가 지정한 Codex에 할인 계산 검토를 읽기 전용으로 맡긴다.',
         instruction: 'src/cart.js의 subtotal·applyCoupon 변경을 검토하고, 문제가 될 만한 점만 짧게 알려 줘.',
         match: 'subtotal·applyCoupon 변경을 검토',
         answer: 'Codex의 검토 결과를 정리했습니다.\n\n- 수량 계산과 0원 하한은 문제없다고 봤습니다.\n- **정률 쿠폰은 소수점 원 단위가 생길 수 있어** 반올림 위치를 정해야 한다는 지적이 있었습니다.\n\n반올림 정책은 따로 정해 주시면 반영하겠습니다.',
@@ -216,6 +217,7 @@ test('쿠폰이 없으면 그대로', () => {
       global: '답은 한국어로, 바꾼 파일과 확인한 방법을 마지막에 적는다.',
       folderInstr: '금액은 원 단위 정수로 다룬다. 테스트는 npm test로 확인한다.',
       names: { fix: '장바구니 합계 버그 수정', rounding: '반올림 정책 의견 모으기', readme: 'README 설치 안내', outdated: '의존성 점검', deploy: '스테이징 배포', csv: 'CSV 내보내기 초안', old: '예전 실험 메모', docs: '변경 기록 정리' },
+      reviewRole: '쿠폰 할인 검토',
       role: { name: '구현 담당', prompt: '작은 단위로 고치고 매번 테스트를 돌린다.' },
       schedule: { name: '아침 테스트 점검', text: 'npm test를 돌리고 실패한 테스트가 있으면 원인을 요약해 줘.' }, digest: '일일 다이제스트',
       team: { name: '구현과 검토', a: { name: '구현', prompt: '요청을 구현한다' }, b: { name: '검토', prompt: '바뀐 부분을 검토한다' } },
@@ -333,6 +335,7 @@ test('no coupon leaves the total as it is', () => {
       fix: "The cart total doesn't seem to account for quantity. Please find the cause and fix it.",
       coupon: 'Please add tests for the discount coupon calculation too. If a coupon is larger than the total, the total should be 0.',
       review: 'Have Codex review this change and sum up the result.',
+      directReview: 'Can we round just once, right before payment?',
       rounding: "Where is the best place to round amounts? Give me your own views. Don't change the code.",
       rounding2: 'Then settle on rounding just once, to whole won, right before payment.',
       readme: 'Please write up how to install and how to run the tests in the README.',
@@ -369,7 +372,7 @@ test('no coupon leaves the total as it is', () => {
       },
       coupon: { answer: 'Added 3 coupon tests in `test/coupon.test.js`.\n\n1. A fixed coupon is taken off the total.\n2. A coupon larger than the total gives **0 won** (fixed with `Math.max(0, …)`).\n3. Without a coupon the total comes back unchanged.\n\nAll 5 tests pass.' },
       review: {
-        think: 'A change is better reviewed by another model. Hand it to Codex, read-only.',
+        think: 'Assign the read-only check to the Codex worker selected by the user.',
         instruction: 'Review the subtotal/applyCoupon changes in src/cart.js and tell me briefly only what could be a problem.',
         match: 'Review the subtotal/applyCoupon changes',
         answer: "I summed up Codex's review.\n\n- It found the quantity calculation and the 0-won floor fine.\n- It pointed out that **a percent coupon can leave fractions of a won**, so we need to decide where to round.\n\nTell me the rounding policy and I will apply it.",
@@ -446,6 +449,7 @@ test('no coupon leaves the total as it is', () => {
       global: 'Answer in English. End with the files you changed and how you checked them.',
       folderInstr: 'Handle amounts as whole won (integers). Check with npm test.',
       names: { fix: 'Fix the cart total bug', rounding: 'Views on rounding', readme: 'README install guide', outdated: 'Dependency check', deploy: 'Staging deploy', csv: 'CSV export draft', old: 'Old experiment notes', docs: 'Write the changelog' },
+      reviewRole: 'Coupon review',
       role: { name: 'Implementer', prompt: 'Fix things in small steps and run the tests every time.' },
       schedule: { name: 'Morning test check', text: 'Run npm test and, if any test fails, sum up why.' }, digest: 'Daily digest',
       team: { name: 'Build and review', a: { name: 'Build', prompt: 'Implement the request' }, b: { name: 'Review', prompt: 'Review what changed' } },
@@ -571,13 +575,16 @@ ul{list-style:none;margin:0;padding:0;background:#fff;border:1px solid #e3e6ec;b
 
       { match: REQ.review, agent: 'claude', steps: [
         { think: S.review.think },
-        { delegate: 'codex', instruction: S.review.instruction, permission: 'readonly' }
+        { workers: [{ slot: 1, instruction: S.review.instruction, permission: 'readonly' }] }
       ], answer: S.review.answer },
       { match: S.review.match, agent: 'codex', steps: [
         { think: S.review.codexThink },
         { read: 'src/cart.js' },
         { exec: 'npm test', out: L.TEST_PASS5, ms: 600 }
       ], answer: S.review.codexAnswer },
+      { match: REQ.directReview, agent: 'codex', steps: [], answer: lang === 'en'
+        ? 'Yes. Rounding each item separately can change the total.'
+        : '네. 상품마다 따로 반올림하면 합계가 달라질 수 있습니다.' },
 
       // usage: the context sizes of these turns are what the context usage menu shows for 「반올림 정책 의견 모으기」 (chat-context-usage):
       // Claude 122.4K of 1M (12%), Codex about 62K of 258.4K (24%), Antigravity 90K of about 1M (9%, an estimate). All stay under the

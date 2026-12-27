@@ -71,12 +71,12 @@ flowchart LR
 - `src/server/usage-log.js`가 사용량 기록을 저장합니다. `src/server/usage.js`는 최신 기록과 모델 별칭을 조회해 토큰 형식을 통일하고 금액 추정치와 사용량 보고서를 만듭니다. 한도 정보는 콜백으로 요청합니다.
 - `src/server/snapshot-git.js`는 자동 스냅샷 설정을 읽고 Git을 실행합니다. `src/server/snapshots.js`가 스냅샷을 저장하고 복원합니다. 복원 전에 실행 중인 작업을 확인하고 복원이 끝날 때까지 재시작을 막습니다. `server-timers.js`는 시작 20초 뒤에 오래된 참조 정리를 실행하도록 예약합니다. `src/server/history-routes.js`가 요청마다 최신 목록을 읽고 `src/server/project-routes.js`가 수동 스냅샷과 복원 요청을 받습니다. 복원 요청에 `dry`를 설정하면 변경 내용을 미리 볼 수 있습니다.
 - `src/server/claude-cli.js`는 로컬 Claude 턴의 시작 정보와 `claude -p /cost`의 결과에서 별칭별 모델 이름과 버전을 읽습니다. CLI 실행 파일의 크기나 수정 시각이 바뀌면 캐시를 비우고 모델 이름을 다시 확인합니다. 이 모듈은 `claude update`도 실행합니다. `server-timers.js`는 확인 주기를 정합니다. `window-status.js`는 `/api/meta`로 모델 목록과 업데이트 상태를 제공합니다. 업데이트 중에는 `job-queue.js`가 새 Claude 턴을 대기열에 둡니다.
-- `src/server/subscription-limits.js`는 세 도구의 한도와 각 기간의 기록 시각을 `usage-limits.json`에 저장합니다. 사용량 패널에는 초기화 시각에 도달한 값을 만료로 표시합니다. `list_conversations`와 `delegate`는 대상 모델에 적용되는 5시간·주간 한도와 사용자가 남겨 두기로 한 비율을 함께 확인합니다.
+- `src/server/subscription-limits.js`는 세 도구의 한도와 각 기간의 기록 시각을 `usage-limits.json`에 저장합니다. 사용량 패널에는 초기화 시각에 도달한 값을 만료로 표시합니다. `list_conversations`와 `command_workers`는 대상 모델에 적용되는 5시간·주간 한도와 사용자가 남겨 두기로 한 비율을 함께 확인합니다.
 - `src/server/codex-limits.js`는 로컬 서버와 작업자가 보낸 Codex 한도 이벤트를 같은 방식으로 처리합니다. 예를 들어 5시간 사용률만 들어오면 주간 사용률과 그 기록 시각, 요금제, 크레딧 잔액은 그대로 둡니다. 세션 파일에서 읽은 값은 현재 값보다 최신일 때만 반영합니다. 저장과 화면 알림은 `subscription-limits.js`의 `noteLimits`가 맡습니다.
 - `src/server/agy-cli.js`는 `agy models`를 백그라운드에서 실행하고 그동안 캐시된 목록을 반환합니다. 목록은 한 시간 동안 재사용하며 조회에 실패하면 5분 뒤부터 다시 요청할 수 있습니다. ACP 세션을 열거나 이어갈 때 받은 목록이 비어 있지 않으면 같은 캐시를 갱신합니다. 이 모듈은 `agy -p /usage`가 보고한 남은 비율도 사용률로 바꿉니다. `server-timers.js`는 시작 시 조회를 예약합니다.
 - `src/server/claude-limits.js`는 Claude 턴의 한도 이벤트를 `/usage`가 쓰는 창 이름에 맞추고 이전 기록에서 중복된 창을 정리합니다. `.claude.json`의 CLI 캐시를 읽고 갱신할 때가 되면 `claude -p /usage`를 실행합니다. `server-timers.js`는 백그라운드 확인을 예약하고 `history-routes.js`가 `/api/usage` 요청을 처리합니다. 턴 이벤트를 받으면 해당 창만 갱신하고 전체 한도 값을 받으면 Claude의 모든 창을 교체합니다.
 - `src/server/open-session.js`는 Claude 앱의 세션 목록과 Codex의 로컬 기록을 확인하고, 데스크톱 앱이나 터미널에서 세션을 엽니다. `conversation-routes.js`는 `/api/open` 요청이 이 PC에서 왔는지와 세션 ID 형식을 확인합니다.
-- 모델이 `work_branch`를 호출하면 `agent-routes.js`가 `/api/work-branch` 요청이 이 PC에서 왔는지, 분기 열쇠가 실행 중인 턴의 것인지 확인합니다. `src/server/work-branch.js`는 다른 모델에 분기 작업을 맡기고 필요할 때 합치기 승인을 요청합니다. 사본 생성과 파일 합치기는 `src/studio/core/studio-branch.js`가 맡습니다.
+- `work_branch`는 이 PC에서 실행 중인 턴과 분기 열쇠를 확인합니다. `src/server/work-branch.js`가 사본·비교·병합·닫기를 처리하고 병합에 필요한 승인을 요청합니다. 모델 실행은 포함되지 않습니다.
 - `src/server/model-catalog.js`는 로컬에서 실행할 Codex CLI의 모델 목록을 조회하고 Codex·Antigravity 작업자 목록을 `worker-models-cache.json`에 보관합니다. 로컬 Antigravity 목록은 `agy-cli.js`의 `agyModels`에서 받습니다.
 - `src/server/model-choices.js`는 창과 `settings` 도구에 같은 모델 목록과 강도 선택지를 제공합니다. `persistent`는 선택한 Codex 모델이 지원하는 경우에만 쓸 수 있습니다. `window-settings.js`는 기본값을 저장하고 턴에 적용할 때 모델별 지원 여부를 확인합니다. `job-routes.js`는 요청에 직접 지정한 값도 검사합니다.
 - `src/server/conversation-batches.js`는 어떤 요청을 함께 보냈는지 추적합니다. 예전에 따로 저장된 대화에서는 같은 폴더에서 2분 이내에 서로 다른 모델이 같은 첫 요청을 받은 경우를 찾습니다. `job-routes.js`는 같은 묶음으로 보낸 요청이 이어 갈 대화를 첫 요청에서 정합니다.
@@ -153,7 +153,7 @@ sequenceDiagram
 5. `src/server/job-queue.js`의 `enqueue`가 `blockedBy`로 다음 조건을 차례로 확인합니다. 처음 맞는 조건이 대기 이유가 됩니다.
    - `update` — Claude CLI 업데이트가 끝날 때까지 Claude 턴만 기다립니다.
    - `limit` — 같은 대화에서 진행 중인 턴을 제외해도 모델별 동시 실행 한도에 도달합니다. 예를 들어 두 대화가 실행 중일 때 한도를 1개로 낮추면 어느 쪽에도 중단을 제안하지 않습니다. `parallel`은 1, 2, 3(기본값), 4 또는 문자열 `"unlimited"`입니다. 무제한이면 이 검사만 건너뜁니다. 서비스 제공자의 사용량 제한은 그대로입니다.
-   - `lane` — 같은 모델이 같은 대화나 세션에서 작업 중이면 기다립니다. 대표 세션이 정해지기 전에는 같은 전송 묶음(`group`)도 같은 대화로 봅니다. `work_branch`로 만든 별도 사본에서 실행하는 턴(`branchOf`)은 이 조건에서 제외합니다.
+   - `lane` — 같은 모델이 같은 대화나 세션에서 작업 중이면 기다립니다. 대표 세션을 정하기 전에는 같은 전송 묶음을 기준으로 판단합니다.
 6. 대기 이유가 없으면 바로 시작합니다. 대기열에 들어가면 `queuedView`가 순서(`position`)와 이유(`reason`)를 담은 `job.queued` 이벤트 데이터를 만듭니다. `pump`가 대기열을 다시 확인할 때 순서나 이유가 바뀌면 이벤트를 다시 보냅니다. 화면이 재접속해도 최신 값을 보냅니다.
 7. 턴이 끝나거나 동시 실행 설정이 바뀌거나 Claude CLI 업데이트가 끝나면 `pump`가 실행 가능한 턴부터 시작합니다. 앞선 요청이 같은 대화의 작업을 기다리는 동안 다른 대화의 요청은 먼저 시작할 수 있습니다.
 8. 화면은 `lane`일 때만 「바로 실행」을 보여 줍니다. `/api/preempt`를 호출하면 `preemptJob`이 같은 대화나 세션에서 같은 모델이 실행 중인 턴만 중단하고 선택한 요청을 대기열 맨 앞으로 옮깁니다. `limit`이면 「동시 실행 설정」으로 이동할 수 있고 `update`이면 업데이트가 끝나기를 기다립니다.
@@ -392,7 +392,7 @@ CLI가 결과를 보내거나 프로세스가 종료되면 서버는 `src/server
 
 화면의 전달 기능과 모델의 `send_to_conversation`이 최근 기록을 인용할 때는 `conversation-messaging.js`의 `quoteRecent`가 보낸 대화의 기록만 고릅니다. `prompts.js`의 `fmtTurn`이 각 항목에 발신자와 시각을 붙입니다. 최근 10개까지, 합쳐서 8,000자까지만 인용합니다.
 
-모델이 `send_to_conversation`으로 다른 대화의 모델에게 질문을 보낼 때, 받는 쪽 턴이 **실행 중이면** 새 턴을 띄우지 않고 그 턴 안으로 넣습니다(`src/server/agent-messages.js`). 넣는 방법은 모델마다 다릅니다.
+`send_to_conversation`은 다른 창 또는 같은 대화에서 실행 중인 모델 한 곳에 질문을 보냅니다. `agent-routes.js`가 발신 턴과 키를 확인한 뒤 대상 작업 ID를 고정합니다.
 
 | 받는 모델 | 넣는 방법 |
 |---|---|
@@ -404,9 +404,9 @@ CLI가 결과를 보내거나 프로세스가 종료되면 서버는 `src/server
 
 - 한 턴에 들어오는 질문은 하나씩 차례로 넘깁니다. 앞 질문에 답하거나, 20분이 지나거나, 그 턴이 끝나야 다음 질문을 넘깁니다. 답·위임 결과·알림은 묻는 것이 없으므로 도착 순서대로 바로 넘깁니다.
 - 서로 동시에 묻더라도, 기다리던 쪽은 상대의 질문이 오는 순간 기다림을 끝내므로 서로 멈춰 서지 않습니다.
-- 받는 쪽 턴이 **쉬고 있거나** 메시지를 받을 수 없으면, 질문은 예전처럼 그 대화에서 그 모델의 새 턴이 되고, 나머지 종류는 그 대화의 공유 기록에 알림 줄(`role: note`)로 남습니다. 다음 턴이 그 알림을 봅니다.
-- `delegate`로 다른 모델에게 일을 맡기면 새 턴(종류 `delegate`)이 생깁니다. `wait=false`로 맡기면 결과가 끝나는 대로 맡긴 턴에 `[위임 결과]`로 들어옵니다.
-- 사용자가 설정에서 단계 수, 턴당 횟수, 남겨 둘 구독 한도를 정할 수 있고, 비워 두면 제한하지 않습니다. 설정 화면은 [settings.md](settings.md)에 있습니다.
+- 대상이 쉬고 있거나 전달 전에 종료되면 새 턴을 만들지 않습니다. 참고용 알림은 `leave_note`로 남깁니다.
+- 사용자가 지휘 모드로 보낸 요청에서만 `command_workers`로 하위 작업을 시작합니다. 서버는 지휘 턴, 모델, 작업 번호와 사용 한도를 확인합니다.
+- `job-routes.js`가 직접 입력과 화면 전달을 표시합니다. `turn-runner.js`는 실제 작업 관계에 따라 `promptSource`를 정하고, 훅은 `AGENT_CHAT_PROMPT_SOURCE`로 받은 표시를 기록합니다. CLI의 `role: "user"`와 실제 입력자는 별개입니다. 대화창과 작업 기록은 `web/chat-ui.js`의 공통 함수를 사용합니다.
 
 이 길들은 가짜 CLI를 쓰는 시험(`tests/agent-messages/`)으로 확인하도록 되어 있습니다. 이 문서를 쓰면서 실제 모델로 다시 돌려 보지는 않았습니다.
 
@@ -603,7 +603,7 @@ flowchart TB
 - `src/server/login-limit.js` — `createLoginLimiter`, `addressKey`
 - `src/server/token-files.js` — `settle`, `legacyDirFor`
 - `src/server/approvals.js` — `createApprovals`, `askTool`, `approvalAsk`, `approvalSummary`, `approvalDecide`, `pendingApprovals`, `approvalsOf`, `codexAllowed`, `codexAllow`, `revokeCodex`, `forgetCodexSessions`
-- `src/server/agent-routes.js` — `createAgentRoutes`, `settingsToolOn`, `keyOk`, `requestApproval`, `decideApproval`, `agent`, `send`, `delegate`, `ownJob`
+- `src/server/agent-routes.js` — `createAgentRoutes`, `settingsToolOn`, `keyOk`, `requestApproval`, `decideApproval`, `agent`, `send`, `leadOnly`, `ownJob`
 - `src/server/agent-settings.js` — `createAgentSettings`
 - `src/server/window-settings.js` — `createWindowSettings`, `applySetting`, `applyDefaults`, `codexEffortModel`, `supportsPersistent`, `defaultCwd`, `turnTimeoutMs`
 

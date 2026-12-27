@@ -35,16 +35,37 @@ function fixture(parallel) {
 test('only the same agent and conversation wait, even in a shared writable folder', () => {
   const f = fixture(4);
   assert.equal(f.enqueue(f.job('a', 'one')), 'a');
-  const next = f.job('b', 'one', { sendGroup: 'send', model: 'selected', effort: 'high' });
+  const next = f.job('b', 'one', { sendGroup: 'send', promptSource: { kind:'user' }, model: 'selected', effort: 'high' });
   assert.equal(f.enqueue(next), undefined);
   assert.deepEqual(f.events.at(-1), ['job.queued', {
-    jobId: 'b', agent: 'claude', group: 'send', position: 1, reason: 'lane', cwd: 'shared',
+    promptSource: { kind:'user' }, jobId: 'b', agent: 'claude', group: 'send', position: 1, reason: 'lane', cwd: 'shared',
     text: 'b', root: 'one', model: 'selected', effort: 'high',
   }]);
   assert.equal(f.enqueue(f.job('c', 'two')), 'c');
   assert.equal(f.enqueue(f.job('d', 'one', { agent: 'codex' })), 'd');
   assert.equal(f.enqueue(f.job('e', '', { kind: 'fork', resumeId: 'one' })), 'e');
   assert.deepEqual(f.queues.claude, [next]);
+});
+
+test('queued jobs keep their actual source before start or cancellation, even if their text is identical', () => {
+  const f = fixture(1);
+  f.enqueue(f.job('live', 'one'));
+  const variants = [
+    [{promptSource:{kind:'user'}}, {kind:'user'}],
+    [{kind:'delegate', worker:{number:2}, delegateFromAgent:'codex', promptSource:{kind:'user'}}, {kind:'delegate', agent:'codex', number:2}],
+    [{relayFrom:'one', relayBy:'user'}, {kind:'forward'}],
+    [{kind:'review'}, {kind:'review'}], [{kind:'team'}, {kind:'team'}],
+    [{kind:'schedule'}, {kind:'schedule'}], [{kind:'debate'}, {kind:'debate'}],
+    [{relayBy:'agent', relayKind:'instruction'}, {kind:'peer'}], [{}, {kind:'system'}],
+  ];
+  for (const [n, [fields, source]] of variants.entries()) {
+    const queued = f.job('queued-' + n, 'two', { text:'[위임] same', ...fields });
+    f.enqueue(queued);
+    assert.equal(queued.status, 'queued');
+    assert.deepEqual(f.events.at(-1)[1].promptSource, source);
+    assert.deepEqual(f.queuedView(queued, n + 1).promptSource, source);
+    assert.deepEqual(queued.promptSource, source);
+  }
 });
 
 test('a shared group serializes before a root exists, but work branches only consume capacity', () => {
