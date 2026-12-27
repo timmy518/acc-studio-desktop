@@ -101,7 +101,10 @@ const brief = list => JSON.stringify(list.slice(0, 60).map(x => `${x.status}:${L
   // ---- idle ----
   let m = await meta();
   check('idle: /api/meta says "busy" is empty', m.busy === '', JSON.stringify(m.busy));
-  let r = await call('POST', '/api/restart', {});
+  // An idle request runs node --check on every server module before it
+  // checks the supervisor. Busy requests must still refuse promptly.
+  const fullScanTimeout = 60000;
+  let r = await call('POST', '/api/restart', {}, fullScanTimeout);
   check('idle: the busy check lets a restart through to the next guard', r.status === 409 && LOOP.test(errOf(r)), JSON.stringify(r));
 
   // ---- a running turn (as before), and two conversations for the later steps ----
@@ -138,7 +141,7 @@ const brief = list => JSON.stringify(list.slice(0, 60).map(x => `${x.status}:${L
   check('debate: force does not override it between two speeches', forced.status === 409 && /토론이 진행 중/.test(errOf(forced)), JSON.stringify(forced));
   check('debate: /api/meta said "busy" all the while', early.length > 5 && early.every(x => typeof x.busy === 'string' && x.busy), brief(early));
   await idle();
-  r = await call('POST', '/api/restart', {});
+  r = await call('POST', '/api/restart', {}, fullScanTimeout);
   check('debate over: the server is free again', (await meta()).busy === '' && r.status === 409 && LOOP.test(errOf(r)), JSON.stringify(r));
 
   // ---- stopping a debate between two speeches frees the server at once ----
@@ -225,7 +228,7 @@ const brief = list => JSON.stringify(list.slice(0, 60).map(x => `${x.status}:${L
   from = events.length;
   const half = halfSent('/api/send', { agent: 'claude', text: 'body on its way', cwd: WORK, mode: 'readonly', resume: false });
   await sleep(250); // its headers are in and its route waits for the body
-  r = await call('POST', '/api/restart', { force: true }); // force: a test instance has no autostart loop
+  r = await call('POST', '/api/restart', { force: true }, fullScanTimeout); // a test instance has no autostart loop
   const NAME_LATE = 'named in the last half second';
   const [lateBody, late, kept] = await Promise.all([
     half.finish(),

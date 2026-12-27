@@ -60,7 +60,7 @@ function extract(id, url, digest) {
 function compile(compiler, webview, testing) {
   const src = path.join(__dirname, 'windows');
   const files = fs.readdirSync(src).filter(f => f.endsWith('.cs')).sort().map(f => path.join(src, f));
-  if (testing) for (const test of ['WindowTest.cs', 'RemoteTest.cs']) files.push(path.join(root, 'tests', 'desktop', test));
+  if (testing) for (const test of ['WindowTest.cs', 'RemoteTest.cs', 'ReleaseTest.cs']) files.push(path.join(root, 'tests', 'desktop', test));
   const title = testing ? 'WindowTest.exe' : 'ACC Studio.exe';
   const args = ['/nologo', '/target:winexe', '/optimize+', '/platform:x64', '/utf8output',
     '/warnaserror+', '/deterministic', '/codepage:65001', '/langversion:latest',
@@ -140,7 +140,8 @@ function build() {
   for (const file of ['LICENSE', 'NOTICE']) copy(path.join(root, file), file + '.txt');
   const shared = execFileSync('git', ['ls-files','-z','--','src','web','bin','hooks','chrome-extension'], { cwd: root, encoding: 'utf8' })
     .split('\0').filter(Boolean);
-  for (const rel of [...shared, 'package.json', 'package-lock.json', 'desktop/engine.js']) {
+  for (const rel of [...shared, 'package.json', 'package-lock.json', 'desktop/engine.js',
+    'desktop/engine-cache.js', 'desktop/web-release.js', 'desktop/engine-updates.js']) {
     const src = path.join(root, rel);
     if (!fs.lstatSync(src).isFile() || /(?:^|\/)\.|\.local\.|\.private\.|\.(?:log|pem|key|db|sqlite)$/i.test(rel))
       throw Error('Unexpected file in package: ' + rel);
@@ -183,7 +184,13 @@ function build() {
   compile(compiler, webview2, false);
   console.log('Desktop ' + version + ' / ACC Studio ' + require('../package.json').version + ': ' + app);
   if (check) {
-    if (!windowOnly) run(process.execPath, ['--test', 'tests/desktop/desktop-test.js']);
+    if (!windowOnly) {
+      run(process.execPath, ['--test', '--test-concurrency=1', 'tests/desktop/updates-test.js', 'tests/desktop/desktop-test.js']);
+      execFileSync(process.execPath, ['--test', 'tests/desktop/update-integration.js'], {
+        cwd: root, stdio: 'inherit', windowsHide: true, timeout: 260000,
+        env: { ...process.env, ACC_UPDATE_TEST_SERVER: path.join(app, 'server') },
+      });
+    }
     compile(compiler, webview2, true);
     try { run(process.execPath, ['tests/desktop/run.js', app]); }
     finally { fs.unlinkSync(path.join(app, 'WindowTest.exe')); }

@@ -201,6 +201,10 @@ const pushLog = rec => async ({ getJ }) => {
     recent: [{ project_id: p.project_id, at: new Date(Date.now() - 7 * 60e3).toISOString(), skipped: 0, remote: 'origin', branch: 'main', ...rec }] };
 };
 return [
+  { name: 'desktop-updates', title: '데스크톱 · 웹판 자동 적용과 앱 업데이트', desktop: 'updates', width: 1024, height: 1000,
+    desc: '독립 실행 서버에 적용된 웹판 버전을 확인하고 Windows 앱 설치 파일을 받습니다.', how: '데스크톱 설정에서 업데이트를 펼친 예시' },
+  { name: 'desktop-update-restart', title: '데스크톱 · 다음 시작 때 적용', desktop: 'restart-update', width: 1024, height: 1000,
+    desc: '준비된 서버를 다시 시작하거나 다운로드한 앱을 설치합니다.', how: '재시작과 설치를 기다리는 예시' },
   { name: 'desktop-setup', title: '데스크톱 · Windows 설치', desktop: 'setup',
     desc: '현재 계정에 설치할 구성 요소와 설치 위치를 확인합니다.', how: '실제 설치 창에서 WebView2가 필요한 경우를 표시' },
   { name: 'desktop-setup-ready', title: '데스크톱 · 설치 완료', desktop: 'setup-ready',

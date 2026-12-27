@@ -67,6 +67,28 @@ input[type=checkbox]{margin:0;accent-color:var(--green);width:15px;height:15px}
 .control{margin-top:8px}
 .options{margin-top:26px;border-top:1px solid var(--line);padding-top:16px}
 .options button{color:var(--dim);font-size:13px;padding:6px 8px}
+#updates{border-top:1px solid var(--line);margin-top:19px;min-width:0}
+#updates summary{cursor:pointer;display:flex;align-items:center;gap:10px;color:#c7d3de;padding:13px 6px;font-weight:600}
+#updates summary::-webkit-details-marker{display:none}
+#updates summary::after{content:"";width:6px;height:6px;transform:rotate(45deg);border:solid currentColor;border-width:0 1.5px 1.5px 0;margin:-3px 6px 0 1px}
+#updates[open] summary::after{transform:rotate(225deg);margin-top:4px}
+#updates summary:focus-visible{outline:2px solid var(--green)}
+#updateSummary{margin-left:auto;text-align:right;font-size:13px;font-weight:400;color:var(--dim)}
+#updates.notice #updateSummary,#updates summary:hover,.updateRow .updateAction{color:var(--green)}
+#settingsBtn.notice::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--green)}
+.updateBody{padding:0 18px 15px;border:1px solid var(--line);background:var(--panel);margin-bottom:16px}
+.updateRow,.updateBottom{display:flex;align-items:center;gap:10px;min-width:0}
+.updateRow{padding:13px 0 8px}
+.updateRow>div,.updateBottom>p{flex:1;min-width:0}
+.updateBody p{overflow-wrap:anywhere;word-break:keep-all;font-size:13px}
+.updateBody button{font-size:13px;border:1px solid #39424e;padding:6px 12px;flex:none}
+.updateRow .updateAction{border-color:#465d32;background:#1b2616}
+.updateRow .updateAction:hover{background:#263621}
+#autoRow{margin:4px 0 5px}
+#engineHelp{border-bottom:1px solid var(--line);padding:0 0 14px}
+#engineRow[hidden]~#engineHelp{padding-top:14px}
+#updates:not([hidden])+.options{margin-top:0;padding-top:9px}
+@media(max-width:720px){.updateRow,.updateBottom{flex-wrap:wrap;gap:6px}.updateRow>div{min-width:170px}.updateBody button{padding:6px 9px}}
 .primary{background:var(--green);color:var(--ink);font-weight:650;min-width:148px;min-height:44px;padding:9px 19px;gap:22px}
 .primary:hover:not(:disabled){background:#afe470;color:#090d08}
 #message{margin-top:16px;padding:10px 13px;background:#241e14;color:#f4cb77;border-left:2px solid #e8bf45}

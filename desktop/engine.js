@@ -6,6 +6,8 @@ const path = require('node:path');
 const { fork } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
 const { checkNode, stripApiKeys } = require('../src/server/launch-guard');
+const { engineCache } = require('./engine-cache');
+const { updates } = require('./engine-updates');
 
 function options(argv, root) {
   const [port, lan, lang, sessions = '0'] = argv;
@@ -37,6 +39,10 @@ function environment({ root, port, lan, lang, sessions }, inherited, loop) {
     AGENTS_DEFAULT_CWD: path.join(area, 'default'), WORK_VERSION_AREA: area,
     WORK_VERSION_LIBRARY: path.join(root, 'materials'), NAS_CATALOG_DIR: path.join(root, 'catalog'),
     WORK_TRACK_ONLY: '1', WORK_ISOLATE_IMPORTS: sessions ? '0' : '1', ACC_DESKTOP_LANG: lang,
+    // One updater owns the dedicated server. Never let the source checkout
+    // updater try to merge into a managed slot or into the installed MSI.
+    AGENTCHAT_RELEASE_CHECK: '0',
+    ACC_DESKTOP_UPDATES: inherited.ACC_DESKTOP_UPDATES === '1' && inherited.AGENTCHAT_RELEASE_CHECK !== '0' ? '1' : '0',
   });
 }
 
@@ -77,6 +83,10 @@ function run(config) {
   const env = environment(config, process.env, process.pid);
   const runtime = path.join(root, 'runtime.json'), stop = path.join(root, 'stop.json');
   const app = path.resolve(__dirname, '..');
+  const cache = engineCache(root, app);
+  // Dependencies and native tools always come from the Windows package.
+  env.NODE_PATH = path.join(app, 'node_modules');
+  env.AGENTCHAT_TOOLS_DIR = path.join(app, 'tools');
   seed(env);
   let failures = 0;
   function finish(code) {
@@ -87,20 +97,32 @@ function run(config) {
     process.exitCode = code;
   }
   function launch() {
+    const running = cache.select();
     const started = Date.now();
     const worker = fork(__filename, ['--worker', String(port), lan ? '1' : '0', config.lang, config.sessions ? '1' : '0'], {
       // Losing only the Windows supervisor must not end active model calls.
       // Keep IPC and the normal shutdown/exit handling in the supervisor.
-      env, cwd: app, windowsHide: true, detached: process.platform === 'win32',
+      env, cwd: running.dir, windowsHide: true, detached: process.platform === 'win32',
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     });
     worker.on('error', () => { /* close follows even on a launch failure */ });
+    let ready = false;
+    worker.on('message', msg => {
+      if (msg?.ready !== worker.pid) return;
+      ready = true;
+      try { cache.healthy(running.ref); } catch {}
+    });
     worker.once('close', code => {
       let request;
       try { request = JSON.parse(fs.readFileSync(stop, 'utf8')); } catch {}
       if (code === 0 && stopRequested(request, process.pid, worker.pid, Date.now())) return finish(0);
       if (code === 3 || code === 4) return finish(code);
-      if (Date.now() - started >= 30000 || code === 0) failures = 0;
+      // A broken entry point can return successfully without ever listening.
+      // Only a ready server (or the scoped stop above) can exit normally.
+      if (running.ref && !ready) {
+        try { cache.reject(running.ref); } catch {}
+      }
+      if (ready && (Date.now() - started >= 30000 || code === 0)) failures = 0;
       if (++failures > 3) return finish(1);
       setTimeout(launch, 700 * failures);
     });
@@ -140,9 +162,38 @@ function serve() {
     state.detached = true;
     try { publish(); } catch { /* Keep running if the profile is temporarily read-only. */ }
   });
+  // Listening for a supervisor disconnect refs the IPC channel. It must not
+  // keep a release alive if its entry point returns without starting a server.
+  // A real listener and its jobs still keep the worker alive independently.
+  process.channel?.unref();
   publish();
-  process.argv = [process.execPath, require.resolve('../bin/server'), String(port)];
-  require('../bin/server');
+  const cache = engineCache(root, path.resolve(__dirname, '..'));
+  const running = cache.select();
+  if (running.dir !== process.cwd()) process.chdir(running.dir);
+  let ready = false;
+  function started({ live } = {}) {
+    if (ready) return;
+    ready = true;
+    try { if (process.connected) process.send({ ready: process.pid }, () => {}); } catch {}
+    if (process.env.ACC_DESKTOP_UPDATES === '1') {
+      setImmediate(() => updates({ root, cache, running, live }).start());
+    }
+  }
+  require('node:diagnostics_channel').channel('acc-studio.server.ready').subscribe(started);
+  process.argv = [process.execPath, path.join(running.dir, 'bin/server.js'), String(port)];
+  require(process.argv[1]);
+  // A web release without the optional live bridge can still be updated on
+  // the next clean start. Only accept readiness from this exact worker.
+  const probe = setInterval(async () => {
+    if (ready) return clearInterval(probe);
+    try {
+      const res = await fetch('http://127.0.0.1:' + port + '/api/reload',
+        { headers: { 'X-Agent-Chat': '1' }, redirect: 'error', signal: AbortSignal.timeout(1800) });
+      const body = await res.json();
+      if (body.ok && body.pid === process.pid && body.version === running.version) started();
+    } catch {}
+  }, 2500);
+  probe.unref();
 }
 
 if (require.main === module) {

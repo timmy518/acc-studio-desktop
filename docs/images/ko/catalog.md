@@ -7,6 +7,8 @@
 
 | 파일 | 화면 · 상태 | 만든 방법 |
 |---|---|---|
+| **desktop-updates**<br>[그림](dark/desktop-updates.png) | **데스크톱 · 웹판 자동 적용과 앱 업데이트** · 1024px<br>독립 실행 서버에 적용된 웹판 버전을 확인하고 Windows 앱 설치 파일을 받습니다. | 데스크톱 설정에서 업데이트를 펼친 예시 |
+| **desktop-update-restart**<br>[그림](dark/desktop-update-restart.png) | **데스크톱 · 다음 시작 때 적용** · 1024px<br>준비된 서버를 다시 시작하거나 다운로드한 앱을 설치합니다. | 재시작과 설치를 기다리는 예시 |
 | **desktop-setup**<br>[그림](dark/desktop-setup.png) | **데스크톱 · Windows 설치** · 1366px<br>현재 계정에 설치할 구성 요소와 설치 위치를 확인합니다. | 실제 설치 창에서 WebView2가 필요한 경우를 표시 |
 | **desktop-setup-ready**<br>[그림](dark/desktop-setup-ready.png) | **데스크톱 · 설치 완료** · 1366px<br>설치를 마친 뒤 프로그램을 바로 실행할 수 있습니다. | 실제 설치 창의 완료 화면 |
 | **desktop-connect**<br>[그림](dark/desktop-connect.png) | **데스크톱 · 기존 로컬 서버 연결** · 1024px<br>기존 서버의 포트와 다음 실행 때 자동으로 연결할지 선택합니다. | 실제 프로그램에 내장하는 한국어 연결 화면 |

@@ -7,6 +7,8 @@
 // The words describe the English pictures: the window's text as the English window shows it (web/i18n/en.json, src/i18n/en.json)
 // and the English demo world of world.js. Text that stays Korean in the English window is said to be Korean.
 module.exports = {
+  'desktop-updates': { title: 'Desktop · automatic web updates and app updates', desc: 'Check the applied web version and download the Windows installer.', how: 'Updates expanded in Desktop settings with sample releases' },
+  'desktop-update-restart': { title: 'Desktop · pending restart', desc: 'Restart the updated server or run the downloaded installer.', how: 'Example of a staged server and a verified installer' },
   'desktop-consent': { title: 'Desktop · notification request', desc: 'Review the server and what may appear in notifications.', how: 'Desktop permission prompt for a notification request' },
   'desktop-permissions': { title: 'Desktop · site permissions', desc: 'Reset notification, microphone or clipboard access individually for the current server.', how: 'Permissions for this server expanded in Desktop settings' },
   'desktop-retry': { title: 'Desktop · reopen a workspace', desc: 'Resolve the profile issue and reopen the workspace while keeping the server connected.', how: 'Desktop settings when the workspace window fails to open' },

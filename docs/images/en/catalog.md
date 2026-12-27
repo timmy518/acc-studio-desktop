@@ -7,6 +7,8 @@
 
 | File | Screen · state | How it was made |
 |---|---|---|
+| **desktop-updates**<br>[picture](dark/desktop-updates.png) | **Desktop · automatic web updates and app updates** · 1024px<br>Check the applied web version and download the Windows installer. | Updates expanded in Desktop settings with sample releases |
+| **desktop-update-restart**<br>[picture](dark/desktop-update-restart.png) | **Desktop · pending restart** · 1024px<br>Restart the updated server or run the downloaded installer. | Example of a staged server and a verified installer |
 | **desktop-setup**<br>[picture](dark/desktop-setup.png) | **Desktop · Windows installation** · 1366px<br>Check which components will be installed for this account and where. | The native setup dialog on a PC that needs WebView2 |
 | **desktop-setup-ready**<br>[picture](dark/desktop-setup-ready.png) | **Desktop · installation complete** · 1366px<br>Open the app directly after installation. | The completion screen of the native setup dialog |
 | **desktop-connect**<br>[picture](dark/desktop-connect.png) | **Desktop · existing local server** · 1024px<br>Enter the existing server port and choose whether to reconnect on startup. | The English connection screen embedded in the app |

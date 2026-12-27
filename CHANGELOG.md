@@ -4,6 +4,12 @@
 
 The server version is in `package.json` and the Windows app version is in `desktop/release.json`. The newest changes appear first.
 
+## Desktop 0.6.0 / Bundled server 1.9.18 — 2026-12-27
+
+- The [standalone server](docs/en/desktop.md#web-and-windows-app-updates) checks and applies stable web releases automatically. Desktop settings shows the version and when it takes effect.
+- Server files are stored separately from the installation. If a new server cannot start, the previous version is restored.
+- The Windows app checks for separate stable releases and verifies the SHA-256 digest of the selected installer or ZIP.
+
 ## Desktop 0.5.6 / ACC Studio 1.9.18 — 2026-12-26
 
 - Aligned the bundled desktop server with the direct PC edition **ACC Studio 1.9.18** and **ACC Studio for Chrome 1.5.2**, and updated the [desktop window](docs/en/desktop.md#notifications-microphone-and-clipboard-permissions) to deny unlisted WebView2 permission requests by default.

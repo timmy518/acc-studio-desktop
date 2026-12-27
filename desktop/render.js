@@ -13,6 +13,6 @@ function render(lang) {
     .replace('ICON', png(64).toString('base64'))
     .replace('/*STYLE*/', () => read('window.css'))
     .replace('/*I18N*/', () => 'window.__I18N_BOOT=' + JSON.stringify(boot).replaceAll('<', '\\u003c') + ';\n' + read('../web/i18n.js'))
-    .replace('/*LOGIC*/', () => read('window.js'));
+    .replace('/*LOGIC*/', () => read('window.js').replaceAll('APPVERSION', require('./release.json').version));
 }
 module.exports = { render, strings };

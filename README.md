@@ -6,7 +6,9 @@
 
 **English** | [한국어](README.ko.md)
 
-**Windows desktop 0.5.6** · Download the single `-Setup.exe` file from a successful [desktop build](https://github.com/timmy518/acc-studio-desktop/actions/workflows/ci.yml?query=branch%3Amain). It installs WebView2 if needed. [Choose a connection](docs/en/desktop.md). **Standalone** starts the bundled server. **Existing local server** continues your web session on this PC. **Remote server** signs in to another computer over HTTPS. Only the server PC needs the model CLIs and subscription logins. When reconnecting, the app verifies your session and restores the open chat and its saved draft. Choose **Quit** in the tray before updating.
+**Windows desktop 0.6.0** · Download the single `-Setup.exe` file from a successful [desktop build](https://github.com/timmy518/acc-studio-desktop/actions/workflows/ci.yml?query=branch%3Amain). It installs WebView2 if needed. [Choose a connection](docs/en/desktop.md). **Standalone** starts the bundled server. **Existing local server** continues your web session on this PC. **Remote server** signs in to another computer over HTTPS. Only the server PC needs the model CLIs and subscription logins. When reconnecting, the app verifies your session and restores the open chat and its saved draft. Choose **Quit** in the tray before running an installer yourself.
+
+**Standalone receives stable web releases automatically.** Install Desktop 0.6.0 or later once, then manage automatic web updates in [Desktop settings → Updates](docs/en/desktop.md#web-and-windows-app-updates). Compatible features apply while you work. Other changes take effect on the next start. A separate notice lets you choose when to install the Windows app.
 
 <p align="center">
   <img src="docs/images/en/dark/chat-overview.png" alt="The whole chat window: the accent-coloured top bar, conversation list on the left, conversation in the middle, the two-line composer at the bottom, usage panel on the right" width="100%">

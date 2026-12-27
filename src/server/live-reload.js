@@ -28,11 +28,18 @@ function sourceFiles(root, entries) {
 // Version numbers and npm scripts do not change the running host. Changed
 // dependency declarations, the lock graph or a different Node target do.
 function describe(bytes) {
-  const hashes = new Map();
+  const hashes = new Map(), lfSources = new Map();
   let version = null;
   for (const [name, data] of bytes) {
     if (!packages.includes(name)) {
       hashes.set(name, hash(data));
+      // Windows checkouts may use CRLF while a Git blob has LF. Preserve
+      // exact build/disk identities. Only a verified desktop snapshot may
+      // use this second digest to decide whether the host must restart.
+      if (name.startsWith('src/') && data.includes('\r\n') && !data.includes(0)) {
+        const text = data.toString('utf8');
+        if (Buffer.from(text).equals(data)) lfSources.set(name, hash(text.replaceAll('\r\n', '\n')));
+      }
       continue;
     }
     const pkg = JSON.parse(data);
@@ -51,7 +58,7 @@ function describe(bytes) {
     hashes.set(name, hash(JSON.stringify(pkg)));
   }
   const id = hash(JSON.stringify([version, ...hashes]));
-  return { hashes, version, id };
+  return { hashes, lfSources, version, id };
 }
 
 function atStartup(root) {
@@ -174,6 +181,9 @@ function createLiveReload({ APP_ROOT, buildGeneration, holdWork, isRestarting, r
   const owners = new WeakMap();
   const allowed = new Set(), contracts = new Map();
   let active, applying = false;
+  // A desktop host keeps verified generations outside the installer tree.
+  // Once selected, a disk poll must never offer the old bundled files again.
+  let managed = false, pendingRestart = null;
   // Stamp the document on delivery. Its first poll may reach a different
   // generation, and prices can change without any change in the HTML.
   const pageBuild = () => hash(active.handlers.assets.pageBuild() + '.' + (active.id || '')).slice(0, 10);
@@ -182,7 +192,8 @@ function createLiveReload({ APP_ROOT, buildGeneration, holdWork, isRestarting, r
     build: active.id, enabled: !!active.id, applying,
   });
   const live = {
-    status, apply, inspect, pageBuild,
+    status, apply: () => apply(), inspect, pageBuild,
+    activateSnapshot: snapshot => apply(snapshot),
     get current() { return active.handlers; },
     handleRequest(req, res) { return active.handlers.handleRequest(req, res); },
     startJob(job) {
@@ -224,16 +235,20 @@ function createLiveReload({ APP_ROOT, buildGeneration, holdWork, isRestarting, r
   // Poll just the installed manifest on local windows. A version change warrants
   // one compatibility check, shared between windows and never used to commit.
   let probe, rejected = null, staged;
-  function needsRestart(candidate) {
+  function needsRestart(candidate, snapshot = false) {
     const names = new Set([...baseline.hashes.keys(), ...candidate.hashes.keys()]);
     for (const name of names) {
       if (allowed.has(name) || name === english || pages.includes(name)) continue;
-      if (baseline.hashes.get(name) !== candidate.hashes.get(name)) return name;
+      const before = baseline.hashes.get(name), after = candidate.hashes.get(name);
+      if (before === after) continue;
+      if (snapshot && (baseline.lfSources.get(name) ?? before) === (candidate.lfSources.get(name) ?? after)) continue;
+      return name;
     }
     return null;
   }
   async function inspect() {
     if (applying) return { ...status(), pending: null };
+    if (managed) return { ...status(), pending: pendingRestart };
     if (!probe || Date.now() >= probe.expires) {
       const entry = { expires: Date.now() + 60000 };
       probe = entry;
@@ -268,7 +283,8 @@ function createLiveReload({ APP_ROOT, buildGeneration, holdWork, isRestarting, r
     return { ...status(), pending: entry === probe && !applying ? pending : null };
   }
 
-  async function apply() {
+  async function apply(snapshot) {
+    if (managed && !snapshot) return failure(409, 'managed', T('독립 실행 서버는 데스크톱 설정 → 업데이트에서 확인하세요.'));
     if (!baseline.id) return failure(409, 'restart_required', T('서버 시작 시 파일을 확인할 수 없었습니다. 서버 로그를 확인한 뒤 다시 시작하세요.'));
     const busy = T('무중단 적용 또는 서버 재시작이 진행 중입니다. 잠시 뒤 다시 시도하세요.');
     if (applying || isRestarting()) return failure(409, 'busy', busy);
@@ -276,11 +292,22 @@ function createLiveReload({ APP_ROOT, buildGeneration, holdWork, isRestarting, r
     const release = holdWork(busy);
     let checkedId;
     try {
-      const bytes = await read(APP_ROOT);
+      // Only the in-process host can supply a snapshot. The HTTP entry point
+      // above always discards its arguments. Publish exactly the checked bytes.
+      const bytes = snapshot ? snapshot.bytes : await read(APP_ROOT);
       const candidate = describe(bytes);
       checkedId = candidate.id;
-      const name = needsRestart(candidate);
+      if (snapshot && snapshot.version !== candidate.version) throw Error('Snapshot version mismatch');
+      const name = snapshot?.restart || needsRestart(candidate, !!snapshot);
       if (name) {
+        if (snapshot) {
+          validatePage(bytes);
+          translations(bytes);
+          snapshot.commit();
+          managed = true;
+          pendingRestart = { action: 'restart', version: candidate.version };
+          return { status: 200, body: { ...status(), applying: false, changed: false, pending: pendingRestart } };
+        }
         rejected = { id: checkedId };
         return failure(409, 'restart_required', T('실행 중에 교체할 수 없는 파일이 바뀌었습니다({0}). 작업이 끝나면 서버를 다시 시작하세요.', name));
       }
@@ -291,17 +318,22 @@ function createLiveReload({ APP_ROOT, buildGeneration, holdWork, isRestarting, r
       const load = privateLoader(APP_ROOT, bytes, allowed);
       // Reject overlapping copies. The commit below never awaits and never
       // rereads mutable files. Both HTTP and queue dispatch see one new owner.
-      if (describe(await read(APP_ROOT)).id !== candidate.id) {
+      if (!snapshot && describe(await read(APP_ROOT)).id !== candidate.id) {
         rejected = { id: checkedId };
         return failure(409, 'files_changed', T('검사 중 파일이 바뀌었습니다. 복사가 끝난 뒤 다시 적용하세요.'));
       }
       const next = buildGeneration(checkedLoader(load, contracts, false), assetsFor(APP_ROOT, bytes), live, false);
       const generation = active.generation + 1;
+      if (snapshot) {
+        snapshot.commit();
+        managed = true;
+        pendingRestart = null;
+      }
       i18n.reload(dictionary);
       active = { ...candidate, generation, handlers: next };
       return { status: 200, body: { ...status(), applying: false, changed: true } };
     } catch (error) {
-      rejected = { id: checkedId };
+      if (!snapshot) rejected = { id: checkedId };
       console.error('Live update rejected:', error.message);
       return failure(422, 'invalid_candidate', T('새 파일을 읽거나 검사하지 못해 기존 코드를 유지했습니다. 서버 로그를 확인하세요.'));
     } finally {

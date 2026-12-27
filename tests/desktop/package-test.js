@@ -39,6 +39,7 @@ function main() {
   if (process.platform !== 'win32') throw Error('Run the package verification on Windows');
   const expected = manifest(built);
   for (const rel of ['ACC Studio.exe', 'WebView2Loader.dll', 'server/node.exe', 'server/desktop/engine.js',
+    'server/desktop/engine-cache.js', 'server/desktop/web-release.js', 'server/desktop/engine-updates.js',
     'server/tools/bin/jj.exe', 'server/tools/bin/dolt.exe', 'server/node_modules/node-pty/prebuilds/win32-x64/conpty.node',
     'chrome-extension/manifest.json', 'chrome-extension/panel.html', 'chrome-extension/worker.js',
     'server/src/server/chrome-tab.js', 'server/node_modules/ws/package.json', 'server/bin/server.js', 'server/hooks/agentchat-mcp.js', 'LICENSE.txt', 'NOTICE.txt'])

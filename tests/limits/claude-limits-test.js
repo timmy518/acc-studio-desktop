@@ -116,7 +116,9 @@ async function stop(run, ST) {
   // ---- B: an accepted restart starts nothing ----
   ST = folder({ usage: USAGE, delay: { usage: 300 } });
   run = await start(ST);
-  const r = await call('POST', '/api/restart', { force: true });
+  // Allow the idle server to syntax-check every module before it replies.
+  // The checks on the half-second exit window below stay unchanged.
+  const r = await call('POST', '/api/restart', { force: true }, 60000);
   const lateAsk = await call('GET', '/api/usage?days=1');
   const code = await Promise.race([run.closed, sleep(6000).then(() => 'still running')]);
   await sleep(1500);

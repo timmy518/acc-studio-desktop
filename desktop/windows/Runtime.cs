@@ -50,6 +50,8 @@ namespace AccStudio
     internal sealed class Request
     {
         public string action { get; set; }
+        public string updateKey { get; set; }
+        public bool automatic { get; set; }
         public string remote { get; set; }
         public string permission { get; set; }
         public int number { get; set; }
@@ -113,10 +115,23 @@ namespace AccStudio
         internal static readonly string Prefs = Path.Combine(Home, "desktop.json");
         static readonly string StopFile = Path.Combine(Data, "stop.json");
         static readonly string Running = Path.Combine(Data, "runtime.json");
-        static readonly HttpClient Http = new HttpClient(new HttpClientHandler {
-            UseProxy = false, AllowAutoRedirect = false, UseCookies = false
-        }) { Timeout = TimeSpan.FromSeconds(95), MaxResponseContentBufferSize = 32 * 1024 * 1024 };
-        static Runtime() { Http.DefaultRequestHeaders.Add("X-Agent-Chat", "1"); }
+        // New web servers remember a local window before work starts. Keep its
+        // cookie for the heartbeat without ever sharing it across ports, a
+        // remote sign-in or the GitHub release client.
+        static HttpClient local;
+        static int localPort;
+        static HttpClient Local(Choice choice)
+        {
+            if (choice.Remote || !choice.Valid) throw new InvalidOperationException();
+            if (local != null && localPort == choice.port) return local;
+            local?.Dispose();
+            localPort = choice.port;
+            local = new HttpClient(new HttpClientHandler {
+                UseProxy = false, AllowAutoRedirect = false, UseCookies = true, CookieContainer = new CookieContainer()
+            }) { Timeout = TimeSpan.FromSeconds(95), MaxResponseContentBufferSize = 32 * 1024 * 1024 };
+            local.DefaultRequestHeaders.Add("X-Agent-Chat", "1");
+            return local;
+        }
 
         internal static string Json(object value) => new JavaScriptSerializer().Serialize(value);
         internal static T Parse<T>(string value) =>
@@ -180,7 +195,7 @@ namespace AccStudio
             try
             {
                 using (var timeout = new System.Threading.CancellationTokenSource(3000))
-                using (var resp = await Http.GetAsync(new Uri(choice.Address, "api/reload"), timeout.Token))
+                using (var resp = await Local(choice).GetAsync(new Uri(choice.Address, "api/reload"), timeout.Token))
                 {
                     if (!resp.IsSuccessStatusCode) return null;
                     var status = Parse<Status>(await resp.Content.ReadAsStringAsync());
@@ -197,7 +212,7 @@ namespace AccStudio
                     if (full)
                     {
                         using (var wait = new System.Threading.CancellationTokenSource(25000))
-                        using (var meta = await Http.GetAsync(new Uri(choice.Address, "api/meta"), wait.Token))
+                        using (var meta = await Local(choice).GetAsync(new Uri(choice.Address, "api/meta"), wait.Token))
                         {
                             if (!meta.IsSuccessStatusCode) return null;
                             var values = Parse<Dictionary<string, object>>(await meta.Content.ReadAsStringAsync());
@@ -240,6 +255,9 @@ namespace AccStudio
                         start.EnvironmentVariables.Remove(key);
                     start.EnvironmentVariables["PATH"] = Server + ";" + start.EnvironmentVariables["PATH"];
                     start.EnvironmentVariables["ACC_DESKTOP_ROOT"] = Data;
+#if !INTEGRATION
+                    start.EnvironmentVariables["ACC_DESKTOP_UPDATES"] = "1";
+#endif
                     process = Process.Start(start);
                 }
                 for (int attempt = 0; attempt < 100; ++attempt)
@@ -276,7 +294,7 @@ namespace AccStudio
                 // lost its parent, only waive the missing-loop condition. The
                 // server always enforces its busy and syntax checks.
                 using (var body = new StringContent(Json(new { force = owner.detached }), Encoding.UTF8, "application/json"))
-                using (var response = await Http.PostAsync(new Uri(choice.Address, "api/restart"), body))
+                using (var response = await Local(choice).PostAsync(new Uri(choice.Address, "api/restart"), body))
                 {
                     if (response.StatusCode == HttpStatusCode.Conflict)
                     {

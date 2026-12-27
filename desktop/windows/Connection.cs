@@ -11,6 +11,7 @@ namespace AccStudio
         {
             if (!ready || closing) return;
             var state = new {
+                updates = UpdateState(),
                 panel = expanded, reset, connected = Connected, offline, pending, message, detached = status?.detached == true,
                 permissions, asking, number = permissionSequence, needsView = Connected && workspace == null,
                 choice.port, choice.own, choice.remote, signedIn, choice.lan, choice.auto, choice.sessions, draft, version = status?.version,
@@ -95,6 +96,7 @@ namespace AccStudio
                 case "backBtn": if (workspace?.CanGoBack == true) workspace.GoBack(); break;
                 case "forwardBtn": if (workspace?.CanGoForward == true) workspace.GoForward(); break;
                 case "refreshBtn": workspace?.Reload(); break;
+                default: await UpdateAction(req); break;
             }
         }
 
@@ -164,7 +166,7 @@ namespace AccStudio
             }
         }
 
-        async Task Disconnect(bool exit)
+        async Task Disconnect(bool exit, Action beforeExit = null)
         {
             if (pending || closing) return;
             if (question != null) { FinishPermission("later"); Expand(false); }
@@ -188,7 +190,11 @@ namespace AccStudio
             offline = false;
             message = "";
             DisposeView();
-            if (exit) { closing = true; Close(); return; }
+            if (exit) {
+                try { beforeExit?.Invoke(); }
+                catch (Exception) { Fail(T("설치 프로그램을 열지 못했습니다. 업데이트를 다시 확인하세요.")); return; }
+                closing = true; Close(); return;
+            }
             Text = Program.Name;
             bool save = !choice.Remote || choice.remembered;
             choice.remembered = false;

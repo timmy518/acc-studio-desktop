@@ -251,6 +251,68 @@ namespace AccStudio
             Expect(!expanded && question == null, "unlisted WebView2 permissions never open a prompt");
         }
 
+        void CheckUpdateFiles()
+        {
+            var asset = new AppUpdates.Asset { id = 13, name = "ACC-Studio-Desktop-1.0.0-win-x64-Setup.exe",
+                size = 3, state = "uploaded", digest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" };
+            var candidate = new AppUpdates.Release { id = 81, tag_name = "v1.0.0", draft = false, prerelease = false, assets = new[] { asset } };
+            var first = AppUpdates.Select(candidate, "0.6.0", true);
+            Expect(first.Version == "1.0.0" && first.Same(AppUpdates.Select(candidate, "0.6.0", true)), "the exact stable desktop installer is selected");
+            candidate.prerelease = true;
+            Expect(AppUpdates.Select(candidate, "0.6.0", true) == null, "preview releases are ignored");
+            candidate.prerelease = false;
+            Expect(AppUpdates.Select(candidate, "1.0.0", true) == null, "no same-version or older setup");
+            asset.name = "ACC-Studio-Desktop-1.0.0-win-x64.zip";
+            Expect(AppUpdates.Select(candidate, "0.6.0", false).Version == "1.0.0", "portable updates select a ZIP");
+            try { AppUpdates.Select(candidate, "0.6.0", true); throw new Exception("unexpected ZIP"); }
+            catch (InvalidDataException) { Report("PASS an installer never accepts the ZIP asset"); }
+            AppUpdates.Verify(new MemoryStream(new byte[] { 97, 98, 99 }), asset);
+            try { AppUpdates.Verify(new MemoryStream(new byte[] { 97, 98, 100 }), asset); throw new Exception("bad digest"); }
+            catch (InvalidDataException) { Report("PASS a modified download is refused"); }
+            asset.digest = null;
+            try { AppUpdates.Select(candidate, "0.6.0", false); throw new Exception("no digest"); }
+            catch (InvalidDataException) { Report("PASS a missing release digest is refused"); }
+            Expect(AppUpdates.ValidRedirect(new Uri("https://release-assets.githubusercontent.com/file")) &&
+                !AppUpdates.ValidRedirect(new Uri("https://release-assets.githubusercontent.com.example.org/file")) &&
+                !AppUpdates.ValidRedirect(new Uri("http://objects.githubusercontent.com/file")) &&
+                !AppUpdates.ValidRedirect(new UriBuilder("https://objects.githubusercontent.com/file") { UserName = "user" }.Uri),
+                "only the trusted HTTPS asset host is followed");
+        }
+
+        async Task CheckUpdates()
+        {
+            Expand(true);
+            string marker = Path.Combine(Runtime.Data, "engine-update.json");
+            Runtime.Write(marker, new { state = "available", id = 14, sha = new string('a', 40), version = "2.1.0", pid = status.pid });
+            ReadEngineUpdate();
+            await panel.ExecuteScriptAsync("el('updates').open = true");
+            await Ui(panel, "!el('engineRow').hidden && el('engineAction').innerText==='Update server' && " +
+                "el('updateSummary').innerText.includes('2.1.0') && !/[가-힣]/.test(el('updates').innerText)", "standalone update details in English");
+            await panel.ExecuteScriptAsync("el('updateAuto').click()");
+            await WaitFor(() => Task.FromResult(!automatic && Runtime.Read<UpdateSettings>(enginePrefs)?.automatic == false),
+                "turn off automatic web updates independently of the connection settings");
+            var path = Path.Combine(Runtime.Data, "engine-request.json");
+            await HandleAction(new Request { action = "updateEngine", updateKey = "stale" });
+            Expect(!File.Exists(path), "reject stale engine choice");
+            await panel.ExecuteScriptAsync("el('engineAction').click()");
+            await WaitFor(() => Task.FromResult(File.Exists(path)), "request download of the displayed web release");
+            var request = Runtime.Read<EngineUpdate>(path);
+            Expect(request.pid == status.pid && request.id == 14 && request.sha == new string('a',40),
+                "update request scoped to the worker and commit");
+            Runtime.Write(marker, new { state = "restart", version = "2.1.0", pid = status.pid });
+            ReadEngineUpdate();
+            await Ui(panel, "el('engineAction').innerText==='Restart now' && el('engineHelp').innerText.includes('terminals')",
+                "staged restart explains its effect");
+            Runtime.Write(marker, new { state = "restart", version = "2.1.0", pid = status.pid + 1 });
+            ReadEngineUpdate();
+            await Ui(panel, "el('engineAction').hidden", "ignore update results from a previous server");
+            await panel.ExecuteScriptAsync("el('updateAuto').click()");
+            await WaitFor(() => Task.FromResult(automatic), "restore automatic updates");
+            File.Delete(marker);
+            File.Delete(path);
+            Expand(false);
+        }
+
         async Task Exercise()
         {
             int port = int.Parse(args[0]);
@@ -258,6 +320,9 @@ namespace AccStudio
             {
                 Report("Started");
                 ConfigureFixture();
+                CheckUpdateFiles();
+                await ReleaseTest.Run();
+                Report("PASS desktop download, tag changes, HTTPS redirects, size and integrity checks");
                 CheckOrigins();
                 Expect(Runtime.ServerVersion("1.8.0+astra.2") && Runtime.ServerVersion("1.9.3-beta.1+win.x64") &&
                     !Runtime.ServerVersion("1.2.3+") && !Runtime.ServerVersion("1.2.3+x+y") &&
@@ -320,6 +385,7 @@ namespace AccStudio
                     "speech API and control available");
                 await Ui(workspace, "!!window.Notification && !!navigator.clipboard?.writeText && !!navigator.clipboard?.readText",
                     "notification and clipboard APIs available");
+                await CheckUpdates();
                 await CheckPermissions();
                 await CheckAccounts();
                 await workspace.ExecuteScriptAsync("document.getElementById('leadBtn').click()");

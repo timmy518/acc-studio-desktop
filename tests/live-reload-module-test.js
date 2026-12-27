@@ -9,6 +9,33 @@ const { createLiveReload, readCandidate } = require('../src/server/live-reload')
 const { PAGE_FILES } = require('../src/server/page-assets');
 const i18n = require('../src/server/i18n');
 
+test('only idle background windows can refresh after a web release', () => {
+  const page = fs.readFileSync(path.join(__dirname, '../web/chat.html'), 'utf8');
+  const script = page.match(/function staleQuiet\(\) \{[\s\S]*?\n\}/)[0];
+  const state = { jobs: { a: { status: 'done' } } };
+  let drawer = false;
+  const box = { value: '' };
+  const document = { hidden: true, body: { classList: { contains: () => drawer } } };
+  const updates = { stale: true };
+  const quiet = require('node:vm').runInNewContext(script + '\nstaleQuiet', { document, state, updates, $: () => box });
+  assert.equal(quiet(), true);
+  for (const [object, key, value] of [
+    [document,'hidden',false], [updates,'stale',false], [box,'value','unsent'],
+    [state,'sending',true], [state,'pendingFork',{}], [state,'applyingLive',true],
+    [state,'restartRequested',true], [state,'uploads',[{}]], [state,'attachments',[{}]],
+    [state.jobs.a,'status','running'],
+  ]) {
+    const saved = object[key];
+    object[key] = value;
+    assert.equal(quiet(), false, key);
+    object[key] = saved;
+  }
+  drawer = true;
+  assert.equal(quiet(), false);
+  drawer = false;
+  assert.equal(quiet(), true);
+});
+
 function fixture(t, overrides = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acc-generation-'));
   t.after(() => {
@@ -91,6 +118,51 @@ test('slow reads do not prevent a new job, and overlapping attempts cannot publi
   resolve();
   assert.equal((await first).body.generation, 2);
   assert.equal(live.finishJob(job), 'ok');
+  assert.equal(f.holds(), 0);
+});
+
+test('desktop snapshots preserve active turns, commit once and never fall back to the installer on a poll', async t => {
+  const source = fixture(t), f = fixture(t);
+  f.put('src/server/session-state.js', '// installed on Windows\r\n');
+  source.put('src/server/session-state.js', '// installed on Windows\n');
+  const live = f.make(), original = {};
+  assert.equal(live.startJob(original), 'ok');
+  source.update();
+  source.put('package.json', '{"version":"1.0.1"}');
+  source.put('package-lock.json', '{"version":"1.0.1","packages":{"":{"version":"1.0.1"}}}');
+  let commits = 0;
+  const next = { version: '1.0.1', bytes: await readCandidate(source.dir), commit: () => commits++ };
+  assert.equal((await live.apply(next)).body.changed, false); // ordinary HTTP apply ignores arguments
+  assert.equal(commits, 0);
+  assert.equal((await live.activateSnapshot(next)).body.changed, true);
+  assert.equal(commits, 1);
+  assert.equal(live.status().version, '1.0.1');
+  assert.equal(live.finishJob(original), 'ok');
+  assert.equal(live.startJob({}), 'new');
+  assert.equal((await live.inspect()).pending, null);
+  assert.equal((await live.apply()).body.code, 'managed');
+  assert.equal(live.status().version, '1.0.1');
+  assert.equal(f.holds(), 0);
+});
+
+test('desktop boot selection follows validation and survives an incompatible update without restarting', async t => {
+  const source = fixture(t), f = fixture(t), live = f.make();
+  source.put('src/server/session-state.js', '// needs a new host');
+  source.put('package.json', '{"version":"2.0.0"}');
+  source.put('package-lock.json', '{"version":"2.0.0","packages":{"":{"version":"2.0.0"}}}');
+  let commits = 0;
+  const run = async (commit = () => commits++) =>
+    live.activateSnapshot({ bytes: await readCandidate(source.dir), version: '2.0.0', commit });
+  source.put('web/chat.html', '{{CHAT_TITLE}} <script>!!!</script>');
+  assert.equal((await run()).status, 422);
+  assert.equal(commits, 0);
+  source.put('web/chat.html', '{{CHAT_TITLE}} <script>void 0</script>');
+  assert.equal((await run(() => { throw Error('storage full'); })).status, 422);
+  assert.equal((await live.inspect()).pending, null);
+  assert.equal((await run()).body.pending.action, 'restart');
+  assert.equal(live.status().version, '1.0.0');
+  assert.deepEqual((await live.inspect()).pending, { action: 'restart', version: '2.0.0' });
+  assert.equal(commits, 1);
   assert.equal(f.holds(), 0);
 });
 

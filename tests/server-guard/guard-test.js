@@ -22,7 +22,14 @@ const check = (name, ok, detail) => { out.push(`${ok ? 'ok  ' : 'FAIL'} ${name}$
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function start(args, env) {
-  const childEnv = { ...process.env, NODE_PATH: path.join(SRC, 'node_modules'), AGENT_CHAT_LOOP_PID: '', AGENTS_DEFAULT_CWD: DIR, ...(env || {}) };
+  // This suite can outlast the background CLI maintenance timer. A real
+  // updater must neither run here nor hold the restart lock under test.
+  const childEnv = { ...process.env, ...require('../shared-conversation/instance').fakeBins(DIR),
+    AGENT_CHAT_CLI_RUNNER: process.execPath, CLAUDE_AUTO_UPDATE: '0', CLAUDE_PROBE_START_MS: '3600000',
+    AGENTCHAT_RELEASE_CHECK: '0', AGENTS_HANDOFF_DIR: DIR, AGENTS_STATE_DIR: path.join(DIR, 'state'),
+    AGENTS_HANDOFF_LOG: path.join(DIR, 'handoff.jsonl'), LIVE_VIEW_TOKEN_DIR: path.join(DIR, 'token'),
+    SHARED_TEST_DIR: DIR, HOME: DIR, USERPROFILE: DIR,
+    NODE_PATH: path.join(SRC, 'node_modules'), AGENT_CHAT_LOOP_PID: '', AGENTS_DEFAULT_CWD: DIR, ...(env || {}) };
   for (const k of ['WORK_VERSION_STATE_DIR', 'WORK_VERSION_AREA', 'WORK_VERSION_LIBRARY', 'NAS_CATALOG_DIR']) delete childEnv[k];
   const child = spawn(process.execPath, [path.join(DIR, 'src', 'server', 'live-view.js'), String(PORT), ...args], { cwd: os.homedir(), env: childEnv, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   const p = { child, out: '', err: '', code: undefined };

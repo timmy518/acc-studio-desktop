@@ -76,6 +76,9 @@ namespace AccStudio
             FormClosed += (_, __) => {
                 closing = true;
                 heartbeat.Dispose();
+                updateClock.Dispose();
+                cancelDownload.Cancel();
+                cancelDownload.Dispose();
                 tray.Visible = false;
                 tray.ContextMenuStrip?.Dispose();
                 tray.Dispose();
@@ -134,6 +137,7 @@ namespace AccStudio
                 try { await HandleAction(Runtime.Parse<Request>(e.WebMessageAsJson)); }
                 catch (Exception) { Fail(T("설정을 저장하거나 명령을 실행할 수 없습니다. 데이터 폴더 권한을 확인하세요.")); }
             };
+            InitUpdates();
             await LoadPanel();
             string link = args.FirstOrDefault(v => v.StartsWith("--connect=", StringComparison.Ordinal));
             if (link != null && int.TryParse(link.Substring(10), out int port) && port >= 1024 && port <= 65535)

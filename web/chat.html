@@ -2536,8 +2536,14 @@ $('#text').addEventListener('keydown',ev=>{const t=$('#text'),at=()=>hist.list[h
   else if(ev.key!=='ArrowUp'&&ev.key!=='ArrowDown')hist.i=-1});
 // one thin bar above the records while the server cannot be reached
 function netNote(k){const b=$('#netbar');if((b.dataset.k||'')===k)return;b.dataset.k=k;b.style.display=k?'flex':'none';b.textContent=k==='off'?T('서버에 연결할 수 없습니다. 다시 연결되면 자동으로 이어집니다.'):''}
-// a newer page on the server (the header button of reloadKeep): a tab left in the background takes it by itself, as long as nothing is running and no panel is open
-function staleQuiet(){return document.hidden&&updates.stale&&!Object.values(state.jobs).some(j=>j.status!=='done')&&!document.body.classList.contains('has-drawer')}
+// A background window can take the new UI once it is idle. An upload may
+// still be in flight before it appears in the attachment list or as a job.
+function staleQuiet() {
+  return document.hidden && updates.stale && !state.sending && !state.pendingFork &&
+    !state.applyingLive && !state.restartRequested && !state.uploads?.length &&
+    !state.attachments?.length && !$('#text').value &&
+    !Object.values(state.jobs).some(j => j.status !== 'done') && !document.body.classList.contains('has-drawer');
+}
 document.addEventListener('visibilitychange',()=>{if(staleQuiet())reloadKeep()});setInterval(()=>{if(staleQuiet())reloadKeep()},20000);
 document.addEventListener('keydown',ev=>{if((ev.ctrlKey||ev.metaKey)&&!ev.shiftKey&&!ev.altKey&&ev.key.toLowerCase()==='k'){ev.preventDefault();if(matchMedia('(max-width:900px)').matches)sideShow(true);$('#convSearch').focus();$('#convSearch').select()}});
 // ---- questions inside the page instead of the browser's own boxes: askText answers like prompt (the text, or null), askYes like confirm ----

@@ -661,6 +661,9 @@ startListeners({
   address, proxy, handleRequest: live.handleRequest, reqTrust, lanAddresses,
   startup: { LOG, CLAUDE_BIN, CODEX_BIN, AGY_BIN, AGY_PRINT, defaultCwd, TOKEN_FILE, LOGIN_GLOBAL_LIMIT },
   onReady() {
+    // A local desktop supervisor can subscribe before starting the server.
+    // No update path, code or release source is accepted over HTTP.
+    require('node:diagnostics_channel').channel('acc-studio.server.ready').publish({ live });
     if (versions) setImmediate(() => checkStudioProjects(versions, cluster));
     void startProjectRecords();
   },

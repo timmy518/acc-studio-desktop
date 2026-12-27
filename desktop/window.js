@@ -62,13 +62,73 @@ function select(value) {
   el('lanRow').hidden = !own;
   el('accountRow').hidden = !own;
   el('accountHint').hidden = !own || !el('account').checked;
+  if (lastState) showUpdates(lastState);
   text('go', own ? T('시작하기') : T('연결하기'));
   text('hint', remote ? T('HTTPS 서버 주소나 대화 링크를 붙여 넣으세요. 비밀번호는 서버 로그인 화면에서 입력합니다.') :
     !own ? T('이 PC에서 실행 중인 ACC Studio의 포트 번호를 입력하세요.') :
     el('lan').checked ? T('다른 기기는 접속 비밀번호가 필요합니다. 신뢰하는 네트워크에서만 허용하세요.') :
       T('이 PC에서만 접속할 수 있습니다. 창을 닫으면 서버는 트레이에서 계속 실행됩니다.'));
 }
+let lastState;
+function showUpdates(s) {
+  const u = s.updates || { enabled: true, automatic: true, installed: true };
+  const active = s.connected && s.own && !s.remote;
+  const own = s.connected ? active : mode === 'own';
+  const engine = active ? u.engine : null;
+  const app = u.app;
+  const engineNotice = ['available','restart','applied','dependencies','rollback'].includes(engine);
+  const appNotice = ['available','ready'].includes(app);
+  const busy = ['checking','downloading','verifying'].includes(app) || ['checking','downloading'].includes(engine);
+  el('updates').hidden = !!s.asking;
+  if (s.asking || !s.panel) el('updates').open = false;
+  el('updates').classList.toggle('notice',engineNotice || appNotice);
+  el('settingsBtn').classList.toggle('notice',engineNotice || appNotice);
+  const engineStatus = {
+    checking: T('확인 중…'), downloading: T('웹판 {0} 다운로드 및 검사 중…', u.engineVersion),
+    available: T('웹판 {0} 사용 가능', u.engineVersion), restart: T('서버 {0} 준비 완료 · 재시작 필요', u.engineVersion),
+    applied: T('서버 {0} 적용 완료', u.engineVersion), current: T('최신 버전'),
+    dependencies: T('새 실행 환경이 필요합니다. Windows 앱 업데이트를 확인하세요.'),
+    rollback: T('시작에 실패해 이전 버전을 유지했습니다.'),
+    error: T('서버 업데이트 실패 · 현재 버전 유지 중'),
+  }[engine];
+  const appStatus = {
+    checking: T('확인 중…'), downloading: T('다운로드 중 · {0}%', u.percent),
+    verifying: T('파일 검사 중…'), available: T('앱 {0} 사용 가능', u.appVersion),
+    ready: T('앱 {0} 다운로드 완료', u.appVersion), current: T('최신 버전'),
+    error: T('앱 업데이트 실패 · 다시 확인하세요.'),
+  }[app];
+  text('updateSummary', !u.enabled ? T('자동 확인 꺼짐') : engineNotice ? engineStatus : appNotice ? appStatus :
+    busy ? T('확인 중…') : own ? (u.automatic ? T('웹판 자동 적용 켜짐') : T('웹판 수동 적용')) : T('Windows 앱'));
+  el('engineRow').hidden = el('autoRow').hidden = !own;
+  text('engineUpdate', active ? engineStatus || s.version || '—' : T('독립 실행을 시작하면 확인합니다.'));
+  el('updateAuto').checked = !!u.automatic;
+  el('updateAuto').disabled = !!s.pending || !u.enabled;
+  text('engineHelp', !u.enabled ? T('서버 시작 설정에서 GitHub 확인이 꺼져 있습니다.') :
+    !own ? T('연결한 서버의 기능은 서버 PC에서 업데이트합니다.') :
+    engine === 'restart' ? T('다음 시작 때 적용됩니다. 지금 다시 시작하면 열린 터미널과 브라우저 탭이 닫힙니다.') :
+    engine === 'applied' ? T('대화창을 새로고침하면 새 화면이 표시됩니다.') :
+    u.automatic ? T('호환되는 변경은 실행 중에 적용하고, 재시작이 필요한 변경은 다음 시작 때 적용합니다.') :
+    T('지금 확인을 눌러 새 버전을 확인하고 직접 적용하세요.'));
+  el('engineNotes').hidden = !active || !u.engineVersion || !engineNotice;
+  el('engineAction').hidden = !['available','restart'].includes(engine);
+  el('engineAction').disabled = !!(s.pending || s.offline || s.detached);
+  text('engineAction', engine === 'restart' ? T('지금 다시 시작') : T('서버 업데이트'));
+  text('appUpdate', 'vAPPVERSION' + (appStatus ? '  ·  ' + appStatus : ''));
+  text('appHelp', u.installed ? T('설치 파일을 검사한 뒤 앱을 종료하고 설치 프로그램을 엽니다.') :
+    T('검사한 ZIP을 새 폴더에 풀어 사용하세요. 기존 폴더는 유지됩니다.'));
+  el('appNotes').hidden = el('appAction').hidden = !appNotice;
+  text('appAction', app === 'ready' ? (u.installed ? T('종료 후 설치') : T('다운로드 폴더 열기')) :
+    (u.installed ? T('설치 파일 받기') : T('ZIP 받기')));
+  el('checkUpdates').disabled = !!(s.pending || busy || !u.enabled);
+  el('appAction').onclick = () => send('updateApp', { updateKey: u.appKey });
+  el('appNotes').onclick = () => send('updateAppNotes', { updateKey: u.appKey });
+  el('engineNotes').onclick = () => send('updateEngineNotes', { updateKey: u.engineKey });
+  el('engineAction').onclick = () => send(engine === 'restart' ? 'updateRestart' : 'updateEngine', { updateKey: u.engineKey });
+}
+el('checkUpdates').onclick = () => send('updateCheck');
+el('updateAuto').onchange = () => send('updateAutomatic', { automatic: el('updateAuto').checked });
 function show(s) {
+  lastState = s;
   if (s.reset) {
     if (s.localPort) ports.attach = s.localPort;
     if (s.dedicatedPort) ports.own = s.dedicatedPort;
@@ -119,6 +179,7 @@ function show(s) {
 
   for (const i of document.querySelectorAll('main input, main button, #langBtn')) i.disabled = !!s.pending;
   showPermissions(s);
+  showUpdates(s);
   el('message').hidden = !s.message;
   el('message').className = s.pending ? 'pending' : '';
   text('message', s.message || '');

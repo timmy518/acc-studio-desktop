@@ -30,6 +30,9 @@ const t = f => [node, '--test', f];
 const s = f => [node, f];
 const SUITES = [
   ['npm test', 'unit', [npm, 'test']],
+  ['desktop/updates', 'unit', t('tests/desktop/updates-test.js')],
+  ['desktop/update-integration', 'window', t('tests/desktop/update-integration.js')],
+  ['desktop/update-panel', 'browser', s('tests/desktop/update-panel.cjs'), { needs: ['chrome'] }],
   ['attribution', 'unit', t('tests/attribution-test.js')],
   ['project-registry', 'unit', t('tests/project-registry-test.js')],
   ['records-migration', 'unit', t('tests/records-migration-test.js')],
@@ -111,6 +114,8 @@ function missing(needs) {
 
 // Files under tests/ that are not suites, or that this runner leaves out on purpose (the files stay).
 const LEFT_OUT = {
+  'tests/desktop/release-fixture.cjs': 'helper: serves desktop update fixtures in an isolated worker',
+  'tests/desktop/ReleaseTest.cs': 'Windows download verification, compiled by npm run desktop:test',
   'tests/browser-pane/toolbar.js': 'helper: drives the Chrome toolbar popup for npm run test:chrome',
   'tests/browser-pane/chrome-extension.js': 'npm run test:chrome with disposable Chrome for Testing',
   'tests/browser-pane/gemini-web.js': 'npm run test:chrome with an intercepted Gemini tab',
