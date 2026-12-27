@@ -18,7 +18,7 @@ const CHECKED_MODULES = Object.freeze([
   'conversation-messaging.js', 'window-access.js', 'snapshots.js', 'conversations.js',
   'schedules.js', 'turn-steps.js', 'debates.js', 'teams.js',
   'shared-log.js', 'turn-files.js', 'conversation-helpers.js', 'conversation-batches.js',
-  'context-continuation.js', 'auto-review.js', 'model-catalog.js', 'codex-models.js',
+  'context-continuation.js', 'turn-search.js', 'auto-review.js', 'model-catalog.js', 'codex-models.js',
   'open-session.js', 'work-branch.js', 'restart-guard.js', 'model-choices.js',
   'server-timers.js', 'live-reload.js',
   'browser-pane.js', 'chrome-tab.js', 'chrome-channel.js', 'chrome-extension-zip.js', 'gemini-web.js', 'gemini-tools.js',

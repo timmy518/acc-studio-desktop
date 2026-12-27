@@ -1,5 +1,7 @@
 'use strict';
 
+const { searchService } = require('./turn-search');
+
 const CONTEXT_RESET_DEFAULT = 200000; // tokens: a session past this is not resumed; the next turn starts fresh with a pack (0 = off)
 const CROSS_INDEX_MAX = 60;
 
@@ -7,6 +9,7 @@ function createContextContinuation({
   turnCtx, sessions, rootOf, membersOf, findConversation, preStartNote, T,
   transcriptOf, cache, byLang, NAME, hasAgentChatMcp, getHiddenConvs,
 }) {
+  const searcher = searchService(turnCtx) || turnCtx;
   // turn_context is offered to a turn only where it is needed (every tool's description is part of every turn's prompt): a turn that
   // starts a fresh session with a pack, and later turns of such a session.
   function tcToolOn(job) {
@@ -85,7 +88,7 @@ function createContextContinuation({
       return ctx.hiddenConvs ? turnCtx.version(ref, visibility) : turnCtx.version(ref);
     }
     if (op === 'file') return turnCtx.file({ ...base, file: p.file, symbol: p.symbol || '', scope: scope || 'all', limit: p.limit });
-    if (op === 'search') return turnCtx.search({ ...base, query: p.query, scope: scope || 'conversation', kind: p.kind || '', limit: p.limit });
+    if (op === 'search') return searcher.search({ ...base, query: p.query, scope: scope || 'conversation', kind: p.kind || '', limit: p.limit });
     if (op === 'open') return turnCtx.open({ ...visibility, ref: p.ref, part: p.part || '', lines: p.lines || '', grep: p.grep || '', context: p.context, head: p.head, tail: p.tail, max_tokens: p.max_tokens });
     if (op === 'pack') return turnCtx.pack({ ...base, request: String(p.request || ''), mentions: require('../studio/ops/studio-context-index').extractFileMentions(String(p.request || '')) });
     if (op === 'refs') return turnCtx.refs({ ...visibility, ref: String(p.ref || ''), limit: p.limit });

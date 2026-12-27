@@ -349,10 +349,18 @@ The server stages transfers in `handoff/uploads.pending`. Only complete files mo
 4. In **the usage record** (`usage.jsonl`), check whether that turn's `ok` is `false` and whether the model and time match.
 5. Run **the CLI directly** in the same folder. Check the sign-in (`claude auth status`, `codex login status`) and the version.
 
+### Search and session recovery
+
+Each search process opens the history database read-only. A temporary in-memory index links short searches to the relevant entries. Short searches across all conversations scan once. Longer queries use the existing trigram index. Identical requests with the same scope and visibility share one search. Results expire after 2.5 seconds or when the database changes. The server logs event loop delays of 250 ms or more to standard error at most once every ten seconds. These diagnostics omit search terms and conversation content.
+
+Recovery from a writer lock runs only before dispatch in an ordinary local Codex `app-server` conversation. ACC leaves the original session and lock untouched and displays a notice when switching sessions. Running tools and internal state outside the saved history stay in the old session. ACC never automatically replays a dispatched request.
+
 ## Troubleshooting table
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| Conversation search is slow or the queue is full. | Two search processes can run at once and up to eight requests can wait. | Narrow the scope and try again. Each search stops after five seconds including queue time. Check `[ACC] turn search timeout` and `[ACC] event-loop delay` on the server’s standard error stream for timestamps and counts of active and queued searches. |
+| Codex reports `already has an active writer`. | Another window has the session open. | ACC retries the original session first. If the last turn completed and saved history is available, ACC links a new session to the conversation and sends the current request with recent history. It waits briefly for active work. If still busy or uncertain, it leaves the request unsent. Check the original window before resending. |
 | Codex reports `no rollout found for thread id …` in one conversation | The run used `--ephemeral` or the session file is gone. | If the local `app-server` confirms the exact session is missing before a chat or lead turn starts, ACC Studio links a new session, supplies the recent saved history and sends only the current request. Later turns resume that session. The original internal state is lost. Recovery requires saved history and does not apply to sign-in errors, workers, teams, debates, relays, forks or workspace tasks. |
 | Every Claude turn fails at once, and the error has "The Claude CLI sign-in on this PC has expired" added | The Claude CLI sign-in expired. The server adds this hint when the error contains `Failed to authenticate`, `OAuth session expired`, `not logged in`, `Please run /login` or `Invalid API key` | `claude auth login` in a terminal. Check with `claude auth status`. Typing it in the side pane's **Files ▾** → **New tab** → **New terminal** works too (it uses the server's `CLAUDE_CONFIG_DIR`) |
 | **New terminal** is missing under **New tab** in the side pane's **Files ▾** | This PC has no way to start a terminal (neither `node-pty` nor the Codex CLI), or the window is on another device that may not type | `npm install node-pty` and restart the server, or install the Codex CLI. Check `terminal.on` and `provider` in `/api/meta`. On another device, allow it in ⚙ → **Side pane** in a window on this PC |

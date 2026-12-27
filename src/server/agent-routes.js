@@ -296,13 +296,13 @@ function createAgentRoutes({
     return json(res, 404, { error: 'unknown agent op' });
   }
 
-  function turns(res, { me, myRoot, b }) {
+  async function turns(res, { me, myRoot, b }) {
     if (!me || me.status !== 'running') return json(res, 200, { error: '실행 중인 턴에서만 쓸 수 있습니다' });
     try {
       if (String(b.op) === 'steps') return json(res, 403, { error: 'steps is available only in the window' });
       const ctx = { conv: myRoot, cwd: me.cwd, project: me.project || null };
       if (conversationList) ctx.hiddenConvs = hiddenConversations(conversationList, myRoot);
-      return json(res, 200, turnQuery(b, ctx));
+      return json(res, 200, await turnQuery(b, ctx));
     } catch (e) { return json(res, 200, { error: e.message }); }
   }
 

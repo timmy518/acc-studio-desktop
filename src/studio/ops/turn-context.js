@@ -24,7 +24,7 @@ const oneLine = (s, n) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim()
 const newId = () => crypto.randomBytes(16).toString('hex');
 const normFile = f => String(f || '').replace(/^\/(?=[A-Za-z]:)/, '').replace(/\\/g, '/').replace(/\/+$/, '');
 const fileKey = f => normFile(f).toLowerCase();
-const KIND_NAME = { read: '파일 읽기', edit: '파일 수정', search: '검색', exec: '명령 실행', web: '웹', mcp: 'MCP 도구', agent: '하위 에이전트', other: '도구', say: '중간 발언', think: '생각' };
+const { KIND_NAME, visibility, scopeWhere, searchRows } = require('./turn-search');
 const AGENT_NAME = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
 
 // One kind for the different tool names of Claude Code, Codex and Antigravity.
@@ -140,18 +140,6 @@ function patternSymbols(src) {
   for (let i = 0; i < lines.length; i++) for (const re of pats) { const m = re.exec(lines[i]); if (m) { out.push({ name: m[1], start: i + 1, end: null }); break; } }
   for (let i = 0; i < out.length; i++) out[i].end = i + 1 < out.length ? out[i + 1].start - 1 : lines.length;
   return out;
-}
-
-// Apply visibility in SQL before sorting, counting, resolving aliases or reading any object.
-function visibility(hiddenConvs, alias = 't') {
-  if (!hiddenConvs?.size && !hiddenConvs?.length) return { sql: '', args: [] };
-  const ids = JSON.stringify([...hiddenConvs].filter(Boolean).map(String));
-  return {
-    sql: ` AND COALESCE(${alias}.conv_root, '') NOT IN (SELECT value FROM json_each(?))
-           AND COALESCE(${alias}.session_id, '') NOT IN (SELECT value FROM json_each(?))
-           AND COALESCE(${alias}.resume_id, '') NOT IN (SELECT value FROM json_each(?))`,
-    args: [ids, ids, ids],
-  };
 }
 
 class TurnContext {
@@ -420,15 +408,8 @@ class TurnContext {
   // project: the family of the caller's project (its own conversation included, also turns recorded before projects existed);
   // without a project it is the same as conversation.
   scopeWhere(scope, conv, cwd, project, hiddenConvs) {
-    const visible = visibility(hiddenConvs);
-    const where = (sql, args = []) => ({ sql: sql + visible.sql, args: [...args, ...visible.args] });
-    if (scope === 'all') return where('1=1');
-    if (scope === 'folder') return where('lower(t.cwd)=lower(?)', [cwd || '']);
-    if (scope === 'project') {
-      const fam = this.family(this.projectOf(conv, project));
-      if (fam.length) return where(`(t.project IN (${fam.map(() => '?').join(',')}) OR t.conv_root=?)`, [...fam, conv || '']);
-    }
-    return where('t.conv_root=?', [conv || '']);
+    const family = scope === 'project' ? this.family(this.projectOf(conv, project)) : [];
+    return scopeWhere({ scope, conv, cwd, family, hiddenConvs });
   }
   turnLine(t) {
     const when = String(t.started_at || '').replace('T', ' ').slice(5, 16);
@@ -493,25 +474,10 @@ class TurnContext {
     return { file: actual, symbol: symbols, edited_in: editedIn, lines, more: sel.length > lines.length };
   }
   search({ query, conv, cwd, project, hiddenConvs, scope = 'conversation', kind = '', limit = 15 } = {}) {
-    const q = String(query || '').trim(); if (!q) throw Error('query가 필요합니다');
-    const w = this.scopeWhere(scope, conv, cwd, project, hiddenConvs);
-    const lim = Math.min(Number(limit) || 15, 100);
-    let rows;
-    if (q.length >= 3) {
-      const phrase = '"' + q.replace(/"/g, '""') + '"';
-      rows = this.db.prepare(`SELECT f.turn_id, f.seq, snippet(tc_fts, 3, '[', ']', '…', 14) snip FROM tc_fts f JOIN tc_turns t ON t.id=f.turn_id WHERE tc_fts MATCH ? AND ${w.sql} ORDER BY t.started_at DESC LIMIT ?`).all(phrase, ...w.args, lim * 3);
-    } else {
-      rows = this.db.prepare(`SELECT f.turn_id, f.seq, substr(f.text, max(1, instr(f.text, ?) - 40), 120) snip FROM tc_fts f JOIN tc_turns t ON t.id=f.turn_id WHERE instr(f.text, ?) > 0 AND ${w.sql} ORDER BY t.started_at DESC LIMIT ?`).all(q, q, ...w.args, lim * 3);
-    }
-    const out = [];
-    for (const r of rows) {
-      const t = this.db.prepare('SELECT * FROM tc_turns WHERE id=?').get(r.turn_id); if (!t) continue;
-      const e = r.seq ? this.db.prepare('SELECT * FROM tc_entries WHERE turn_id=? AND seq=?').get(r.turn_id, r.seq) : null;
-      if (kind && (!e || (e.tool_kind !== kind && e.kind !== kind))) continue;
-      out.push(`v${this.shortId(t)}#${r.seq || 0}  ${e ? (KIND_NAME[e.tool_kind] || KIND_NAME[e.kind] || e.kind) : '요청·답'}  ${oneLine(r.snip, 200)}${this.otherTag(t.conv_root, conv)}`);
-      if (out.length >= lim) break;
-    }
-    return { query: q, scope, lines: out };
+    const q = String(query || '').trim();
+    const family = scope === 'project' ? this.family(this.projectOf(conv, project)) : [];
+    const rows = searchRows(this.db, { query: q, conv, cwd, family, hiddenConvs, scope, kind, limit });
+    return { query: q, scope, lines: rows.map(r => r.line + this.otherTag(r.root, conv)) };
   }
   open({ ref, hiddenConvs, part = '', lines = '', grep = '', context = 2, head = 0, tail = 0, max_tokens = 4000 } = {}) {
     const { turn: t, seq } = this.parseRef(ref, { hiddenConvs });

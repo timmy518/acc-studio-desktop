@@ -254,11 +254,30 @@ test('a missing Codex rollout keeps the captured prefix and records the prompt a
   assert.equal(tc.getText(db.prepare('SELECT prompt_ref FROM tc_turns').get().prompt_ref), actual);
 });
 
+test('recovery checks other running writers and drops hidden records before restoring an ordinary conversation', t => {
+  const { job, deps } = fixture(t, { members: new Set(['r', 's', 'hidden']), recordedPromptPrefix: 'prefix ' });
+  const other = { agent: 'codex', status: 'running', sessionId: 's' };
+  const jobs = new Map([['self', job], ['other', other]]);
+  const api = createTurnRecording({ ...deps, jobs, getHiddenConvs: () => new Set(['hidden']),
+    transcriptOf: members => ({ turns: 1, text: [...members].join(','), dropped: 0 }),
+    composePrompt: j => j.contextPack + ' CURRENT', rewritePromptAttachments: value => value.replace('CURRENT', 'MAPPED') });
+  assert.equal(api.recoverCodexResume(job, 'bad'), null);
+  assert.equal(job.resumeId, 's');
+  other.status = 'done';
+  const text = api.recoverCodexResume(job, 'bad');
+  assert.doesNotMatch(text, /hidden/);
+  assert.match(text, /^prefix /);
+  assert.match(text, /r,s MAPPED$/);
+  assert.equal(job.root, 'r');
+  assert.equal(job.freshFrom, 's');
+  assert.equal(job.resumeId, null);
+});
+
 test('rollout recovery never mixes worker, fork, relay, team or stopped sessions into chat', t => {
   const { job, deps } = fixture(t);
   const { recoverCodexResume } = createTurnRecording(deps);
   for (const fields of [{ worker: {} }, { kind: 'relay' }, { kind: 'delegate' }, { fork: true }, { studio: {} },
-    { teamRun: 'team' }, { stopped: true }, { sessionId: 'active' }, { agent: 'claude' }, { debateId: 'd' }]) {
+    { relayFrom: 'other' }, { turnOnlyTier: 'win' }, { timedOut: true }, { teamRun: 'team' }, { stopped: true }, { sessionId: 'active' }, { agent: 'claude' }, { debateId: 'd' }]) {
     assert.equal(recoverCodexResume({ ...job, ...fields }, 'prompt'), null);
   }
 });

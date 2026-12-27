@@ -352,6 +352,8 @@ Consult the matching Gemini Web chat at the user’s request. This requires acco
 
 ### turn_context
 
+Use up to 4,096 characters for `op=search`. This searches the current conversation by default and accepts one or two characters too. After a timeout, narrow the scope to a conversation or folder. The search applies `kind` before the result limit.
+
 Opens only as much of past turn records as needed. For each turn the window saves the request, the prompt actually sent, the input and result of every tool call, and the answer as a "version". This tool is for looking at the table of contents of those records and opening selected parts. One version is one turn, called `v<8 characters>`, and an item within it is `v<8 characters>#<number>` (`#0` is the request). How it is stored is in [Work records](version-control.md).
 
 Search, references and direct reads exclude hidden conversations and their sessions, except the caller’s own conversation. `op: 'steps'` is reserved for the window and returns 403 to tools.

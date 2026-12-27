@@ -238,6 +238,7 @@ npm start
 
 ## 알아둘 점
 
+- **대화 기록 검색**은 별도 프로세스에서 실행합니다. 검색이 5초를 넘기면 해당 요청만 종료합니다. 다른 창이 Codex 세션을 열어 두었다면 마지막 작업이 완료됐는지 확인한 뒤 같은 대화에서 새 세션으로 이어갈 수 있습니다. [검색과 세션 복구 안내](docs/ko/operations.md#문제-해결-표)
 - **각 CLI의 구독 로그인을 그대로 씁니다.** 이 프로그램은 모델을 CLI로만 부르고 API 키를 넣지 않습니다. 다만 과금은 사용자가 확인해야 합니다([과금 주의](docs/ko/operations.md#과금-주의)).
   - 서버와 워커는 어느 실행 방식이든 시작할 때 API 과금 환경변수 16개(`OPENAI_API_KEY`, `CODEX_API_KEY`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `CLAUDE_CODE_USE_BEDROCK` 같은 공급자 전환 변수 등, 전체 목록은 `src/server/launch-guard.js`)를 지웁니다. `AGENTCHAT_ALLOW_API_KEYS=1`이면 그대로 둡니다. CLI에 저장된 API 키 로그인은 막지 못합니다.
   - Antigravity 설정에 「AI 크레딧 사용(Use AI Credits)」이 켜져 있으면 서버는 Antigravity 턴을 실행하지 않습니다. `AGY_ALLOW_CREDITS=1`로 이 차단을 풉니다.
@@ -392,6 +393,7 @@ npm start
 | [`codex-child-sessions.js`](src/server/codex-child-sessions.js) | Codex 보조 세션 판정과 작업 로그 읽기 |
 | [`context-usage.js`](src/server/context-usage.js) | 모델별 컨텍스트 크기와 사용률 계산 |
 | [`context-monitor.js`](src/server/context-monitor.js) | 실행 중인 턴과 저장 기록의 컨텍스트 사용량 조회 |
+| [`turn-search.js`](src/server/turn-search.js) | 검색 대기열, 읽기 전용 검색 프로세스 관리, 서버 응답 지연 감시 |
 | [`context-continuation.js`](src/server/context-continuation.js) | 새 세션과 다른 모델로 이전 대화 맥락 전달 |
 
 </details>

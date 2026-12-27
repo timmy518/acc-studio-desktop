@@ -238,6 +238,7 @@ The old human workspace screen (`/versions/studio`) is closed and returns 404 (i
 
 ## Things to know
 
+- **Conversation searches** run in separate processes. Each search has a five-second deadline. If another window keeps a Codex session open, ACC can continue in a new session in the same conversation after checking that the previous turn completed. See [Search and session recovery](docs/en/operations.md#troubleshooting-table).
 - **Each CLI's subscription login is used as is.** The program calls models only through the CLIs and adds no API keys. Billing is still yours to check ([Billing caution](docs/en/operations.md#billing-cautions)).
   - Whichever way you run it, the server and the worker clear 16 API billing environment variables at start (`OPENAI_API_KEY`, `CODEX_API_KEY`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`, provider switches such as `CLAUDE_CODE_USE_BEDROCK`, and so on; the full list is in `src/server/launch-guard.js`). With `AGENTCHAT_ALLOW_API_KEYS=1` they are left in place. An API key login saved in a CLI cannot be blocked.
   - If **Use AI Credits** is on in the Antigravity settings, the server does not run Antigravity turns. `AGY_ALLOW_CREDITS=1` lifts this block.
@@ -392,6 +393,7 @@ Expand a group to open its source files. The [implementation guide](docs/en/how-
 | [`codex-child-sessions.js`](src/server/codex-child-sessions.js) | Identify Codex child sessions and read their work logs |
 | [`context-usage.js`](src/server/context-usage.js) | Calculate context capacity and utilization by model |
 | [`context-monitor.js`](src/server/context-monitor.js) | Read context usage from live and saved turns |
+| [`turn-search.js`](src/server/turn-search.js) | Search queue, read-only search processes and event loop monitoring |
 | [`context-continuation.js`](src/server/context-continuation.js) | Carry conversation context into new sessions and across models |
 
 </details>

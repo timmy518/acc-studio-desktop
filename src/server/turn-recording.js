@@ -10,7 +10,7 @@ const { T } = require('./i18n');
 function createTurnRecording({
   versions, shouldVersion, sessions, teamRuns, debates, codexRunner, fileJournal, turnCtx,
   APP_ROOT, AUTO_EXCLUDES, roleFor, instructionsFor, toolsHeadVer, byLang, jobRoot, preStartNote,
-  membersOf, transcriptOf, composePrompt,
+  membersOf, transcriptOf, composePrompt, jobs, getHiddenConvs, rewritePromptAttachments,
 }) {
   const cliVersions = new Map();
   function cliVersion(bin) {
@@ -171,15 +171,23 @@ function createTurnRecording({
     return { prompt };
   }
 
-  // Called only before turn/start for an explicit "no rollout" response. Preserve
+  // Only for a missing rollout or a confirmed completed, locked session. Preserve
   // the exact project prefix captured at launch. Never hand a worker the parent's
   // transcript, or silently replace a fork, team, relay or Studio session.
   function recoverCodexResume(job, original) {
     if (job.agent !== 'codex' || !job.resumeId || job.kind || job.worker || job.studio || job.fork ||
-        job.forkFrom || job.debateId || job.teamRun || job.stopped || job.sessionId) return null;
+        job.forkFrom || job.debateId || job.teamRun || job.stopped || job.sessionId || job.timedOut ||
+        job.delegateFrom || job.relayFrom || job.branchOf || job.studioWorkflow || job.turnOnlyTier) return null;
+    for (const other of jobs?.values() || []) {
+      if (other !== job && other.agent === 'codex' && other.status === 'running' &&
+          (other.sessionId === job.resumeId || other.resumeId === job.resumeId)) return null;
+    }
     const root = jobRoot(job);
     if (!root) return null;
-    const members = job.members || membersOf(root);
+    let members = job.members || membersOf(root);
+    const hidden = getHiddenConvs?.(root);
+    if (hidden?.size) members = new Set([...members].filter(id => !hidden.has(id)));
+    if (!members.has(job.resumeId)) return null;
     const tr = transcriptOf(members, null, job.startedAt);
     if (!tr.turns) return null;
     const contextPack = byLang(
@@ -188,7 +196,8 @@ function createTurnRecording({
     ) + '\n\n' + tr.text;
     const fresh = { ...job, root, members, freshFrom: job.resumeId, resumeId: null, interim: null, interimFrom: null };
     const next = { ...fresh, contextPack };
-    const prompt = original.slice(0, job.promptPrefixLength || 0) + composePrompt(next);
+    const raw = (job.recordedPromptPrefix ?? original.slice(0, job.promptPrefixLength || 0)) + composePrompt(next);
+    const prompt = rewritePromptAttachments ? rewritePromptAttachments(raw, job) : raw;
     if (job.version) versions.recoverCodexPrompt(job.version, fresh, prompt);
     if (job.tc) turnCtx.recoverCodexPrompt(fresh, prompt);
     if (job.watchedMeta) job.watchedMeta.prompt = prompt;

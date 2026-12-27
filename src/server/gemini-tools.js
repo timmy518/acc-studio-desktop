@@ -353,7 +353,7 @@ function createGeminiTools(deps = {}) {
       })));
       return results.join('\n\n');
     }
-    if (a.tool === 'agentchat.turn_context') return JSON.stringify(turnQuery({op:a.op, scope:'conversation',
+    if (a.tool === 'agentchat.turn_context') return JSON.stringify(await turnQuery({op:a.op, scope:'conversation',
       ...(a.op === 'search' ? {query:a.query} : {}),limit:8}, {conv:c.root,cwd:c.cwd,project:c.project}),null,2);
     if (a.tool === 'agentchat.read_conversation') return JSON.stringify(turnsOf(c, a.turns),null,2);
     if (a.tool === 'run') return command(a,c.cwd,blocked,signal);

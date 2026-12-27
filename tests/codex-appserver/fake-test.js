@@ -19,6 +19,11 @@ function run(scen, mode, opts = {}) {
     const runner = createCodexAppServer({
       bin: process.execPath, timeoutMs: opts.timeoutMs !== undefined ? opts.timeoutMs : 20000, spawnArgs: () => [],
       spawnEnv: () => ({ FAKE: scen, ...(opts.env || {}) }),
+      onMissingRollout: opts.recover && ((j, prompt) => {
+        rec.recoveries = (rec.recoveries || 0) + 1;
+        j.resumeId = null;
+        return 'saved transcript / ' + prompt;
+      }),
       onSession: (j, id) => { rec.session = id; }, onText: (j, t) => rec.texts.push(t), onTool: (j, t) => rec.tools.push(t), onNote: (j, n) => rec.notes.push(n), onFile: (j, f, k) => rec.files.push(k + ' ' + f), onLimits: () => {},
       onContext: (j, c) => rec.contexts.push(c), onExecOutput: (j, id, d) => rec.deltas.push([id, d]),
       ask: (j, card) => { rec.asks.push(card); const pick = typeof opts.pick === 'function' ? opts.pick(card, rec.asks.length) : opts.pick; if (pick === undefined) return new Promise(r => { card._resolve = r; }); return new Promise(r => setTimeout(() => r(pick), opts.pickDelay || 20)); },
@@ -244,6 +249,29 @@ const answer = rec => { const t = rec.texts.find(x => x.startsWith('ANSWER ')); 
   check('turn timeout ends the turn as timed out', !r.finish.ok && /시간 초과/.test(r.finish.error) && turnEnd(r.job, r.finish.ok, false) === 'timeout', JSON.stringify(r.finish));
   r = await run('plain', 'safe', { timeoutMs: 0 });
   check('timeoutMs: 0 disables the per-turn timeout', r.finish.ok && !r.job.timedOut, JSON.stringify(r.finish));
+  const writerCase = (state, extra = {}) => run('writer', 'readonly', {
+    resume: 'T9', model: 'model', effort: 'high', recover: true, env: { FAKE_WRITER: state }, ...extra
+  });
+  r = await writerCase('completed');
+  const restored = answer(r);
+  check('writer held after completion: read only the last turn, restore the transcript and dispatch exactly once',
+    r.finish.ok && r.finishes === 1 && r.recoveries === 1 && r.session === 'T1' && r.notes.length === 1 &&
+    restored.calls.join() === 'initialize,thread/resume,thread/resume,thread/read,thread/turns/list,thread/start,turn/start' &&
+    restored.startParams.sandbox === 'read-only' && restored.startParams.model === 'model' &&
+    restored.turnParams.effort === 'high' && restored.turnParams.input[0].text === 'saved transcript / PROMPT', JSON.stringify(restored));
+  r = await writerCase('released');
+  check('short lock: resume the original thread without creating a new session',
+    r.finish.ok && r.session === 'T9' && !r.recoveries && answer(r).calls.join() === 'initialize,thread/resume,thread/resume,turn/start');
+  for (const state of ['active', 'running', 'other', 'silent', 'wrong']) {
+    r = await writerCase(state);
+    check('no duplicate turn for writer state ' + state, !r.finish.ok && r.finishes === 1 && !r.recoveries && !r.session && !r.texts.length);
+  }
+  r = await writerCase('completed', { recover: false });
+  check('no transcript: the locked thread is preserved', !r.finish.ok && !r.session && !r.recoveries);
+  r = await writerCase('silent', { stopAfter: 650 });
+  check('cancellation during a writer check dispatches nothing', !r.finish.ok && r.job.stopped && !r.session && !r.recoveries && r.finishes === 1);
+  r = await writerCase('late');
+  check('a writer error after dispatch is never replayed', !r.finish.ok && r.finishes === 1 && r.recoveries === 1 && !r.texts.length);
   r = await run('resumeFail', 'safe', { resume: 'T9' });
   check('failed resume: error reported, one finish', !r.finish.ok && /no rollout found/.test(r.finish.error) && r.finishes === 1, JSON.stringify(r.finish));
   r = await run('plain', 'readonly', { env: { FAKE_SANDBOX: 'dangerFullAccess' } });

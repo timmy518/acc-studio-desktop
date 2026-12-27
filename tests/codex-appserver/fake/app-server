@@ -2,6 +2,8 @@
 // A scripted stand-in for `codex app-server` (no model, no tokens). The module under test spawns `<bin> app-server` in job.cwd;
 // with bin = node and cwd = this folder, node runs this file. FAKE=<scenario> picks what the "server" does during the turn.
 const scen = process.env.FAKE || 'plain';
+const writer = process.env.FAKE_WRITER;
+const calls = [];
 const out = o => process.stdout.write(JSON.stringify(o) + '\n');
 let TID = 'T1'; let buf = ''; let nextReq = 0; const waiting = new Map(); let startParams = null; let turnParams = null; let initParams = null; let steerClosed = false;
 const ask = (method, params) => new Promise(resolve => { const id = nextReq++; waiting.set(id, resolve); out({ method, id, params }); });
@@ -13,6 +15,7 @@ const cuaMeta = persist => ({ codex_approval_kind: 'mcp_tool_call', connector_id
 
 async function turn() {
   out({ method: 'turn/started', params: { threadId: TID, turn: { id: 'U1', status: 'inProgress', items: [] } } });
+  if (writer) { say('ANSWER ' + JSON.stringify({ calls, startParams, turnParams })); return done(); }
   if (scen === 'steer') { say('working'); return; } // completes once a turn/steer came in (see below)
   if (scen === 'astra') { usage('OLD', 310000); usage('U1', 272000); usage('U1', 272001); say('done'); return done(); }
   if (scen === 'plain') { usage('OLD', 999); usage('U1', 100); usage('U1', 50); out({ method: 'thread/tokenUsage/updated', params: { threadId: 'SUB', turnId: 'S1', tokenUsage: { last: { inputTokens: 30, cachedInputTokens: 0, outputTokens: 1 } } } }); say('hello'); return done(); }
@@ -69,11 +72,26 @@ process.stdin.on('data', d => {
   while ((i = buf.indexOf('\n')) >= 0) {
     const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line.trim()) continue;
     let m; try { m = JSON.parse(line); } catch (e) { continue; }
+    if (writer && m.id != null) calls.push(m.method);
     if (m.method === 'initialize') { initParams = m.params; out({ id: m.id, result: { userAgent: 'fake', codexHome: 'x' } }); }
+    else if (m.method === 'thread/read') {
+      if (writer === 'silent') continue;
+      out({ id: m.id, result: { thread: { id: writer === 'other' ? 'another' : TID,
+        status: { type: writer === 'active' ? 'active' : 'notLoaded' } } } });
+    } else if (m.method === 'thread/turns/list') {
+      if (m.params.threadId !== TID || m.params.limit !== 1 || m.params.itemsView !== 'notLoaded') throw Error('unexpected read');
+      out({ id: m.id, result: { data: [{ id: 'previous', status: writer === 'running' ? 'inProgress' : 'completed' }] } });
+    }
     else if (m.method === 'thread/start' || m.method === 'thread/resume') {
       startParams = m.params; TID = m.params.threadId || 'T1';
+      if (writer && m.method === 'thread/resume' && (writer !== 'released' || calls.length === 2)) {
+        out({ id: m.id, error: { code: -32600, message: 'thread ' + (writer === 'wrong' ? 'another' : TID) + ' already has an active writer' } });
+        continue;
+      }
       if (scen === 'resumeFail') { out({ id: m.id, error: { code: -32600, message: 'no rollout found for thread id' } }); continue; }
       out({ id: m.id, result: { thread: { id: TID }, model: 'fake-model', approvalPolicy: m.params.approvalPolicy, approvalsReviewer: process.env.FAKE_REVIEWER || m.params.approvalsReviewer || 'user', sandbox: { type: process.env.FAKE_SANDBOX || (m.params.sandbox === 'read-only' ? 'readOnly' : 'workspaceWrite') } } });
+    } else if (m.method === 'turn/start' && writer === 'late') {
+      out({ id: m.id, error: { code: -32600, message: 'thread ' + TID + ' already has an active writer' } });
     } else if (m.method === 'turn/start') { turnParams = m.params; out({ id: m.id, result: { turn: { id: 'U1', status: 'inProgress' } } }); process.stderr.write('START-PARAMS ' + JSON.stringify(startParams) + ' INPUT ' + JSON.stringify(m.params.input.map(x => x.type)) + '\n'); turn(); }
     else if (m.method === 'turn/interrupt') { out({ id: m.id, result: {} }); if (scen === 'deaf') say('interrupt received'); else done('interrupted'); }
     else if (m.method === 'turn/steer') { // input from another model into the running turn (agent-messages.js): only the active turn takes it

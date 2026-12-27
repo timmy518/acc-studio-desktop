@@ -566,7 +566,8 @@ function buildGeneration(require, assets, live, initial) {
   const { beginTurnRecords, recoverCodexResume } = require('./turn-recording').createTurnRecording({
     versions, shouldVersion, sessions, teamRuns, debates, codexRunner, fileJournal, turnCtx,
     APP_ROOT, AUTO_EXCLUDES, roleFor, instructionsFor, toolsHeadVer, byLang, jobRoot, preStartNote,
-    membersOf, transcriptOf, composePrompt,
+    membersOf, transcriptOf, composePrompt, jobs,
+    getHiddenConvs: root => hiddenConversations(conversationList, root),
   });
   const { startJob } = createTurnRunner({
     accounts, command,

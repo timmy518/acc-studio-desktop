@@ -439,39 +439,89 @@ function createCodexAppServer(deps) {
       }
     }
 
+    // A writer lock belongs to another process. notLoaded describes THIS
+    // connection only, so also inspect the latest persisted turn. Never load
+    // all items (which may include large images) just to decide if it ended.
+    async function writerState(threadId) {
+      const status = await request('thread/read', { threadId, includeTurns: false });
+      if (status?.thread?.id !== threadId) return 'unknown';
+      const type = status.thread.status?.type;
+      if (type === 'active') return 'busy';
+      if (!['idle', 'notLoaded'].includes(type) || cancelled()) return 'unknown';
+      const result = await request('thread/turns/list', { threadId, limit: 1, sortDirection: 'desc', itemsView: 'notLoaded' });
+      const last = result?.data?.[0];
+      if (last?.status === 'inProgress') return 'busy';
+      return last?.id && last.status === 'completed' ? 'complete' : 'unknown';
+    }
+    async function checkWriter(id) {
+      let alarm;
+      try {
+        const deadline = new Promise(resolve => { alarm = setTimeout(() => resolve('unknown'), 3000); });
+        return await Promise.race([writerState(id), deadline]);
+      } catch { return 'unknown'; }
+      finally { clearTimeout(alarm); }
+    }
+    const cancelled = () => st.closed || st.done || job.stopped || job.timedOut;
+
     // ---- the turn itself ----
     (async () => {
       await request('initialize', { clientInfo: deps.clientInfo || { name: 'agent_chat', title: 'Agent Chat', version: '1.0.0' }, capabilities: { experimentalApi: false, requestAttestation: false, optOutNotificationMethods: QUIET } });
       send({ method: 'initialized' });
       const base = { cwd: job.cwd, approvalPolicy: pol.approvalPolicy, approvalsReviewer: pol.reviewer, sandbox: pol.sandbox };
       if (job.model) base.model = job.model;
-      // An external --ephemeral run may be present in the shared log without a
-      // resumable Codex thread. Only the failed resume can be replaced. Never
+      // A thread may be locked or missing from disk. Only the failed resume can be replaced. Never
       // replay turn/start or retry a stopped request, even on an identical error.
-      let res, recovered = false;
+      let res, recovered = false, waited = false, busy = false;
       for (;;) {
-        if (st.closed || st.done || job.stopped) return;
+        if (cancelled()) return;
         const id = job.resumeId;
         try {
           res = (await (id ? request('thread/resume', { threadId: id, excludeTurns: true, ...base }) : request('thread/start', base))) || {};
           break;
         } catch (e) {
-          if (st.closed || st.done || job.stopped) throw e;
-          if (id && !recovered && e.message === 'no rollout found for thread id ' + id) {
-            const fresh = deps.onMissingRollout?.(job, prompt);
-            if (!fresh || job.resumeId) throw e;
+          if (cancelled()) throw e;
+          const locked = id && e.message === 'thread ' + id + ' already has an active writer';
+          if (locked && !recovered) {
+            // Give a closing writer one chance to release the original thread.
+            // If it is working, wait once more. Never branch from an active
+            // turn: its answer may not yet be in the saved ACC transcript.
+            if (!waited) {
+              waited = true;
+              await new Promise(resolve => setTimeout(resolve, 400));
+              continue;
+            }
+            if (busy) throw Error(T('다른 창에서 이 대화를 작업 중입니다. 작업이 끝난 뒤 다시 보내세요. 새 요청은 실행하지 않았습니다.'));
+            const state = await checkWriter(id);
+            if (cancelled() || job.resumeId !== id) throw e;
+            if (state === 'busy') {
+              busy = true;
+              deps.onNote(job, T('다른 창의 작업이 끝나기를 잠시 기다립니다.'));
+              await new Promise(resolve => setTimeout(resolve, 2000));
+              continue;
+            }
+            if (state !== 'complete') throw Error(T('다른 창의 작업이 끝났는지 확인할 수 없어 새 요청을 실행하지 않았습니다. 원래 창을 확인하세요.'));
+          }
+          if (id && !recovered && (locked || e.message === 'no rollout found for thread id ' + id)) {
+            const fresh = !busy && deps.onMissingRollout?.(job, prompt);
+            if (!fresh || job.resumeId) {
+              if (locked) throw Error(T('기존 세션이 잠겨 있고 저장된 대화로 안전하게 이어갈 수 없습니다. 원래 창에서 계속하세요.'));
+              throw e;
+            }
             prompt = fresh;
             recovered = true;
-            deps.onNote(job, T('이전 Codex 세션을 찾을 수 없어 이 대화에 저장된 기록으로 새 세션을 시작합니다.'));
+            deps.onNote(job, locked
+              ? T('이전 세션은 다른 창이 열어 두었습니다. 원본을 그대로 두고 이 대화의 저장 기록으로 새 Codex 세션을 시작합니다.')
+              : T('이전 Codex 세션을 찾을 수 없어 이 대화에 저장된 기록으로 새 세션을 시작합니다.'));
             continue;
           }
+          if (waited || /already has an active writer/.test(e.message)) throw e;
           // Older builds may require the user reviewer. This never changes thread identity.
           if (base.approvalsReviewer !== 'auto_review' || /^no rollout found for thread id /.test(e.message)) throw e;
           deps.onNote(job, T('이 Codex는 자동 검토를 받지 않아, 안전처럼 승인 카드로 묻습니다.'));
           base.approvalsReviewer = 'user';
         }
       }
-      if (st.closed || st.done || job.stopped) return;
+      if (cancelled()) return;
       const thread = res.thread || {};
       if (!thread.id) throw new Error(T('thread id를 받지 못했습니다'));
       // the reply states what the thread really runs with: never start a turn in a wider sandbox than this mode asked for

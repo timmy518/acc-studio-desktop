@@ -135,9 +135,9 @@ function createHistoryRoutes({
     catch (e) { return json(res, e instanceof RangeError ? 400 : 404, { error: T('작업 로그를 읽을 수 없습니다.') }); }
   }
 
-  function turns(req, res, url) {
+  async function turns(req, res, url) {
     const p = Object.fromEntries(url.searchParams);
-    try { return json(res, 200, turnQuery(p, {
+    try { return json(res, 200, await turnQuery(p, {
       conv: p.conv ? rootOf(String(p.conv)) : '',
       cwd: p.cwd || '',
       project: p.project !== undefined ? (p.project || null) : undefined
