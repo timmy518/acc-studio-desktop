@@ -7,7 +7,6 @@ const { fork } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
 const { checkNode, stripApiKeys } = require('../src/server/launch-guard');
 const { engineCache } = require('./engine-cache');
-const { updates } = require('./engine-updates');
 
 function options(argv, root) {
   const [port, lan, lang, sessions = '0'] = argv;
@@ -97,20 +96,30 @@ function run(config) {
     process.exitCode = code;
   }
   function launch() {
-    const running = cache.select();
+    // Start in the installed host. Only the worker needs to enter an engine
+    // directory, and it must verify the full snapshot immediately before use.
+    const selected = cache.state().selected;
     const started = Date.now();
     const worker = fork(__filename, ['--worker', String(port), lan ? '1' : '0', config.lang, config.sessions ? '1' : '0'], {
       // Losing only the Windows supervisor must not end active model calls.
       // Keep IPC and the normal shutdown/exit handling in the supervisor.
-      env, cwd: running.dir, windowsHide: true, detached: process.platform === 'win32',
+      env, cwd: app, windowsHide: true, detached: process.platform === 'win32',
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     });
     worker.on('error', () => { /* close follows even on a launch failure */ });
-    let ready = false;
+    let ready = false, booted;
     worker.on('message', msg => {
-      if (msg?.ready !== worker.pid) return;
+      // A fallback is not evidence for or against the selected slot. Never
+      // accept a path or replacement pointer from a worker message.
+      if (msg?.boot === worker.pid && booted === undefined) {
+        booted = typeof msg.slot === 'string' && selected?.id === msg.slot ? selected : null;
+        return;
+      }
+      if (msg?.ready !== worker.pid || ready) return;
       ready = true;
-      try { cache.healthy(running.ref); } catch {}
+      if (booted) {
+        try { cache.healthy(booted); } catch {}
+      }
     });
     worker.once('close', code => {
       let request;
@@ -119,8 +128,12 @@ function run(config) {
       if (code === 3 || code === 4) return finish(code);
       // A broken entry point can return successfully without ever listening.
       // Only a ready server (or the scoped stop above) can exit normally.
-      if (running.ref && !ready) {
-        try { cache.reject(running.ref); } catch {}
+      if (!ready && selected) {
+        try {
+          // A worker can die before its first IPC write completes.
+          const ref = booted === undefined ? cache.select().ref : booted;
+          if (ref && ref.id === selected.id) cache.reject(ref);
+        } catch {}
       }
       if (ready && (Date.now() - started >= 30000 || code === 0)) failures = 0;
       if (++failures > 3) return finish(1);
@@ -167,8 +180,13 @@ function serve() {
   // A real listener and its jobs still keep the worker alive independently.
   process.channel?.unref();
   publish();
+  // Load the installed updater before executing any release entry point.
+  const { updates } = require('./engine-updates');
   const cache = engineCache(root, path.resolve(__dirname, '..'));
   const running = cache.select();
+  try {
+    if (process.connected) process.send({ boot: process.pid, slot: running.ref?.id || null }, () => {});
+  } catch { /* A detached worker still owns the lock. */ }
   if (running.dir !== process.cwd()) process.chdir(running.dir);
   let ready = false;
   function started({ live } = {}) {

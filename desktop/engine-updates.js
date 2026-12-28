@@ -4,7 +4,33 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const { existsSync } = require('node:fs');
 const { check, github, newer, download } = require('./web-release');
-const { readJson, writeJson } = require('./engine-cache');
+const { readJson } = require('./engine-cache');
+const { randomUUID } = require('node:crypto');
+const { setTimeout: delay } = require('node:timers/promises');
+
+// A window reading the previous status can briefly keep Windows from replacing
+// it. Retry the rename on the same flushed file, without blocking the server or
+// removing the last complete status. Never retry a download or a commit here.
+async function writeStatus(file, value) {
+  const tmp = file + '.' + randomUUID();
+  const handle = await fs.open(tmp, 'wx', 0o600);
+  try {
+    try {
+      await handle.writeFile(JSON.stringify(value));
+      await handle.sync();
+    } finally { await handle.close(); }
+    for (let ms = 4; ; ms *= 2) {
+      try { await fs.rename(tmp, file); return; }
+      catch (err) {
+        if (ms > 128 || !['EPERM','EBUSY','EACCES'].includes(err.code)) throw err;
+        await delay(ms);
+      }
+    }
+  } catch (err) {
+    await fs.unlink(tmp).catch(() => {});
+    throw err;
+  }
+}
 
 // Keep the release source, URL and filesystem entirely out of WebView messages.
 // A desktop request can only wake a check or approve one exact previously seen offer.
@@ -14,12 +40,24 @@ function updates({ root, cache, running, live, source = github(), now = Date.now
   const request = path.join(root, 'engine-request.json');
   const preferences = () => !existsSync(settings) || readJson(settings)?.automatic === true;
   let nextCheck = 0, blocked = 0, current, inFlight, lastRequest;
-  let report = {};
+  let report = {}, retryAt = 0, retryDelay = 0;
+  async function saveReport() {
+    try {
+      await writeStatus(status, report);
+      retryAt = retryDelay = 0;
+    } catch (err) {
+      // After activation the new snapshot already owns the next launch.
+      // Preserve that outcome even if the status reader holds its lock longer.
+      if (!['applied','restart','rollback'].includes(report.state)) throw err;
+      retryDelay = Math.min(30000, retryDelay * 2 || 1000);
+      retryAt = now() + retryDelay;
+    }
+    return report;
+  }
   function publish(state, item = null) {
     report = { state, pid: process.pid, version: item?.version || null, sha: item?.sha || null,
       id: item?.id || 0, checked: now() };
-    writeJson(status, report);
-    return report;
+    return saveReport();
   }
   const same = (a, b) => !!a && !!b && a.sha === b.sha && a.version === b.version && a.id === b.id;
   async function activate(files, offer, approved) {
@@ -73,7 +111,7 @@ function updates({ root, cache, running, live, source = github(), now = Date.now
     try {
       const version = live?.status().version || running.version;
       const previous = current;
-      publish('checking');
+      await publish('checking');
       const offer = await source.latest(version);
       nextCheck = now() + 3600000;
       current = offer;
@@ -83,7 +121,7 @@ function updates({ root, cache, running, live, source = github(), now = Date.now
       if (cache.state().failed === offer.sha) return publish('rollback', offer);
       const approved = force && same(previous, offer) && same(command, offer);
       if ((force && !approved) || (!approved && (!automatic || !preferences()))) return publish('available', offer);
-      publish('downloading', offer);
+      await publish('downloading', offer);
       const files = await download(source, offer, running.dir, cache.base);
       // Recheck the tag after the last byte. No partial or withdrawn release
       // becomes a boot candidate. A settings change also takes effect here.
@@ -101,6 +139,12 @@ function updates({ root, cache, running, live, source = github(), now = Date.now
   }
   function tick() {
     if (inFlight) return inFlight;
+    if (retryAt) {
+      if (now() < retryAt) return Promise.resolve(report);
+      // Leave any new request unread until the next poll.
+      inFlight = saveReport().finally(() => { inFlight = null; });
+      return inFlight;
+    }
     const cmd = readJson(request);
     const manual = cmd && cmd.pid === process.pid && cmd.nonce && cmd.nonce !== lastRequest &&
       ['check','install'].includes(cmd.action) && Math.abs(now() - cmd.at) < 60000;

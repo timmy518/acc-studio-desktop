@@ -26,7 +26,7 @@ function fixture({ hash = true, busy = '', blocker = null } = {}) {
       HASH_AUTH: hash, authed: req => !req.guest, guest: answer('guest'), logout: answer('logout'),
       rotate: answer('rotate'), changePassword: answer('change'), recoveryCode: answer('code'), logoutAll: answer('all'),
     },
-    isLoopback: req => !req.remote, busyReason: () => busy, restartBlocker: () => blocker,
+    isLoopback: req => !req.remote, busyReason: () => typeof busy === 'function' ? busy() : busy, restartBlocker: () => blocker,
     scheduleExit: () => calls.push('exit'),
     live: {
       status() { calls.push('status'); return { generation: 1 }; },
@@ -304,4 +304,28 @@ test('model credentials never reach window or cluster handlers, even with window
   }
   assert.equal((await call('/version')).code, 200);
   assert.deepEqual(calls, ['version']);
+});
+
+test('restart preflight rechecks the queue, and overlapping requests schedule only one exit', async () => {
+  let busy = '';
+  const pending = Promise.withResolvers();
+  const first = fixture({ busy: () => busy, blocker: pending.promise });
+  const attempt = first.call('/api/restart', { body: '{"force":true}' });
+  await tick();
+  await tick();
+  busy = 'new turn';
+  pending.resolve(null);
+  assert.equal((await attempt).code, 409);
+  assert.deepEqual(first.calls, []);
+  assert.equal(first.http.isRestarting(), false);
+  const pair = Promise.withResolvers();
+  const second = fixture({ blocker: pair.promise });
+  const calls = [second.call('/api/restart'), second.call('/api/restart')];
+  await tick();
+  await tick();
+  pair.resolve(null);
+  const replies = await Promise.all(calls);
+  assert.deepEqual(replies.map(r => r.code).sort(), [200, 503]);
+  assert.deepEqual(replies.map(r => r.ends), [1, 1]);
+  assert.deepEqual(second.calls, ['exit']);
 });

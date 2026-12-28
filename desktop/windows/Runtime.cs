@@ -263,7 +263,8 @@ namespace AccStudio
                 for (int attempt = 0; attempt < 100; ++attempt)
                 {
                     if (process != null && process.HasExited) break;
-                    var info = Owner();
+                    // Probe revalidates both processes after its HTTP response.
+                    var info = attempt == 0 && owner != null ? owner : Owner();
                     if (info != null && (process == null || process.Id == info.pid) && info.port == choice.port)
                     {
                         var status = await Probe(choice, true);

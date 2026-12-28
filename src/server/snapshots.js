@@ -21,6 +21,27 @@ function restorePath(repo, relative) {
   return current;
 }
 
+// Count every NUL-delimited status/path pair, decoding only the paths that
+// preview or restore will consume. Neither newlines nor tabs delimit Git paths.
+function readChanges(out, limit) {
+  const changes = [];
+  let total = 0, status = null;
+  for (let start = 0; start < out.length;) {
+    let end = out.indexOf(0, start);
+    if (end < 0) end = out.length;
+    if (end !== start) {
+      if (status === null) status = String.fromCharCode(out[start]);
+      else {
+        if (total < limit) changes.push({ status, path: out.toString('utf8', start, end) });
+        total++;
+        status = null;
+      }
+    }
+    start = end + 1;
+  }
+  return { changes, total };
+}
+
 function createSnapshots({ stateDir, git, T, activeJobs, norm, holdWork, rootOf, broadcast }) {
   const SNAP_FILE = path.join(stateDir, 'snapshots.json');
   // ---------- snapshots: before a turn that may edit files, the working folder (a git work tree) is saved as a commit under refs/agent-chat/*;
@@ -41,9 +62,15 @@ function createSnapshots({ stateDir, git, T, activeJobs, norm, holdWork, rootOf,
       if (add.code !== 0) return { skipped: T('git add 실패: {0}', add.err.slice(0, 200)) };
       const wt = await git(['write-tree'], { cwd: repo, env }); if (wt.code !== 0) return { skipped: T('write-tree 실패: {0}', wt.err.slice(0, 200)) };
       const tree = wt.out.toString('utf8').trim();
-      const head = await git(['rev-parse', '--verify', '-q', 'HEAD'], { cwd: repo });
-      const parent = head.code === 0 ? head.out.toString('utf8').trim() : null;
-      const last = [...snapshots].reverse().find(s => s.repo === repo && s.tree === tree);
+      const sameTree = s => s.repo === repo && s.tree === tree;
+      let last = snapshots.findLast(sameTree);
+      let parent = null;
+      if (!last?.commit) {
+        const head = await git(['rev-parse', '--verify', '-q', 'HEAD'], { cwd: repo });
+        parent = head.code === 0 ? head.out.toString('utf8').trim() : null;
+        // Another turn may have saved the tree while HEAD was being resolved.
+        last = snapshots.findLast(sameTree);
+      }
       let commit = last ? last.commit : null;
       if (!commit) {
         const ct = await git(['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-m', `agent-chat snapshot: ${String(meta.text || meta.kind || '').slice(0, 80)}`], { cwd: repo, env });
@@ -71,11 +98,10 @@ function createSnapshots({ stateDir, git, T, activeJobs, norm, holdWork, rootOf,
     if (cur.skipped) return { error: cur.skipped };
     const diff = await git(['diff', '--name-status', '--no-renames', '-z', s.commit, cur.commit], { cwd: s.repo });
     if (diff.code !== 0) return { error: T('git diff 실패: {0}', diff.err.slice(0, 200)) };
-    const parts = diff.out.toString('utf8').split('\0').filter(Boolean); const changes = [];
-    for (let i = 0; i + 1 < parts.length; i += 2) changes.push({ status: parts[i][0], path: parts[i + 1] });
-    if (dry) return { ok: true, dry: true, snapshot: s, changes: changes.slice(0, 500), total: changes.length };
+    const { changes, total } = readChanges(diff.out, dry ? 500 : 5000);
+    if (dry) return { ok: true, dry: true, snapshot: s, changes, total };
     let restored = 0, deleted = 0; const errors = [];
-    for (const c of changes.slice(0, 5000)) {
+    for (const c of changes) {
       try {
         const abs = restorePath(s.repo, c.path);
         if (!abs) { errors.push(c.path); continue; }
@@ -92,7 +118,7 @@ function createSnapshots({ stateDir, git, T, activeJobs, norm, holdWork, rootOf,
     }
     s.restoredAt = new Date().toISOString(); saveSnapshots();
     broadcast('snapshot.restored', { id: s.id, repo: s.repo, restored, deleted, undo: cur.id });
-    return { ok: true, restored, deleted, errors: errors.slice(0, 20), total: changes.length, undo: cur.id };
+    return { ok: true, restored, deleted, errors: errors.slice(0, 20), total, undo: cur.id };
   }
   // refs older than 45 days are dropped so the repositories do not keep every old tree forever
   async function pruneSnapshots() {

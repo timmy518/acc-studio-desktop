@@ -140,7 +140,12 @@ const names={claude:'Claude',codex:'Codex',antigravity:'Antigravity'};
 // Only known model IDs are CSS classes. Unknown labels are still readable as text.
 function agentClass(agent){return typeof agent==='string' && Object.hasOwn(names,agent) ? agent : ''}
 function agentName(agent){return names[agentClass(agent)] || (typeof agent==='string' ? agent : '')}
-const date=s=>s ? new Date(s).toLocaleString(I18N.locale) : '';
+const dateFormat=new Intl.DateTimeFormat(I18N.locale,{year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',second:'numeric'});
+function date(s){
+  if(!s)return '';
+  const time=new Date(s);
+  return Number.isFinite(time.getTime())?dateFormat.format(time):time.toLocaleString(I18N.locale);
+}
 const value=v=>typeof v==='string'?v:JSON.stringify(v,null,2);
 // A turn another model handed over carries the prompt that model got: a fixed head the model reads (in the window's language when it
 // was written), the hand-over marker, then the task and a closing note for the model. The work record shows who handed it over and
@@ -161,11 +166,12 @@ function confirmRegister(folder){return confirm(T('이 폴더를 프로젝트로
 function section(label,parent){const d=node('details',null,parent,'record-section');node('summary',label,d);return d;}
 function detail(label,obj,parent){node('pre',value(obj),section(label,parent));}
 function linkVersion(label,id,parent){const a=node('a',label,parent);a.href='#'+id;return a;}
-async function api(url,body){
-  const r=await fetch(url,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','X-Agent-Chat':'1'},body:JSON.stringify(body)});
+async function api(url,body,after){
+  const options=after && /^[a-z0-9_-]{1,96}$/i.test(after) ? {headers:{'X-ACC-After':after}} : {};
+  const r=await fetch(url,body===undefined?options:{method:'POST',headers:{'Content-Type':'application/json','X-Agent-Chat':'1'},body:JSON.stringify(body)});
   const j=await r.json();if(!r.ok)throw Error(j.error || String(r.status));return j;
 }
-let rows=[],searchSeq=0,showSeq=0;
+let rows=[],searchSeq=0,showSeq=0,loadedFilter;
 const currentId=()=>location.hash.slice(1);
 const drawerMedia=matchMedia('(max-width:900px)');
 function setDrawer(open,focus=false){
@@ -197,26 +203,42 @@ document.addEventListener('keydown',e=>{
     else if(options.length && !e.shiftKey && document.activeElement===options.at(-1)){e.preventDefault();options[0].focus();}
   }
 });
+const versionButtons=new Map();
+let markedVersion='';
 function markSelected(){
-  for(const row of get('list').querySelectorAll('button[data-id]')){
-    const selected=row.dataset.id===currentId();
-    row.classList.toggle('sel',selected);
-    row.setAttribute('aria-current',String(selected));
+  const next=currentId();
+  if(markedVersion===next)return;
+  for(const row of versionButtons.get(markedVersion)||[]){
+    row.classList.remove('sel');row.setAttribute('aria-current','false');
   }
+  for(const row of versionButtons.get(next)||[]){
+    row.classList.add('sel');row.setAttribute('aria-current','true');
+  }
+  markedVersion=next;
 }
 async function load(more=false,selectMatch=false){
   const offset=more?rows.length:0,seq=++searchSeq;
-  const fresh=await api(base+'?'+new URLSearchParams({q:get('filter').value.trim(),agent:get('runAgent').value,project:get('projectFilter').value,offset,changedOnly:'1'}));
+  const q=get('filter').value.trim(),agent=get('runAgent').value,project=get('projectFilter').value;
+  const key=JSON.stringify([q,agent,project]);
+  // Keep the offset for older servers and for a removed page boundary.
+  const after=more&&loadedFilter===key ? rows.at(-1)?.id : '';
+  const fresh=await api(base+'?'+new URLSearchParams({q,agent,project,offset,changedOnly:'1'}),undefined,after);
   if(seq!==searchSeq)return;
-  if(!more){rows=[];get('list').replaceChildren();}
+  loadedFilter=key;
+  if(!more){rows=[];versionButtons.clear();get('list').replaceChildren();}
+  const batch=document.createDocumentFragment();
   rows.push(...fresh);
   for(const v of fresh){
-    const entry=button('',get('list'),()=>{
+    const entry=button('',batch,()=>{
       closeDrawerForRecord();
       if(currentId()===v.id)return show(v.id);
       location.hash=v.id;
     });
     entry.className='conv';entry.dataset.id=v.id;
+    if(!versionButtons.has(v.id))versionButtons.set(v.id,[]);
+    versionButtons.get(v.id).push(entry);
+    entry.classList.toggle('sel',v.id===markedVersion);
+    entry.setAttribute('aria-current',String(v.id===markedVersion));
     node('span',reqText(v.request),entry,'t');
     const meta=node('span',null,entry,'m');
     node('span',agentName(v.agent),meta,'tag '+agentClass(v.agent));
@@ -226,12 +248,13 @@ async function load(more=false,selectMatch=false){
     node('span',T(v.status),meta);
     node('time',date(v.started),meta).dateTime=v.started;
   }
+  get('list').append(batch);
   get('count').textContent=T('표시 {0}개', rows.length);
   if(!rows.length)node('p',get('filter').value||get('runAgent').value?T('조건에 맞는 작업이 없습니다.'):T('아직 저장된 작업이 없습니다.'),get('list'),'empty');
   get('more').hidden=fresh.length!==200;
   get('dot').classList.add('on');
   markSelected();
-  if(selectMatch && !rows.some(row=>row.id===currentId())){
+  if(selectMatch && !versionButtons.has(currentId())){
     const id=rows[0]?.id||'';
     history.replaceState(null,'',location.pathname+location.search+(id?'#'+id:''));
     await show(id);
@@ -239,12 +262,13 @@ async function load(more=false,selectMatch=false){
 }
 function timeline(r,parent){
   const d=section(T('실행 이력 ({0}', r.events.length)+')',parent), list=node('ol',null,d,'event-list');
+  const titles={'job.start':T('작업 시작'),'job.session':T('세션 연결'),'job.note':T('실행 알림'),'agent.ready':T('실행 환경'),'approval.ask':T('승인 요청'),'approval.done':T('승인 응답'),'workspace.shared':T('같은 폴더 동시 사용'),'context.followup':T('추가로 전달한 맥락')};
   for(const e of r.events){
     const b=e.body,s=b.step;
     const title=e.type==='file.edited'?T('{0} 편집 도구 완료 · {1}', agentName(b.agent), b.file):
       e.type==='job.step'?[s.label||s.tool,s.state].filter(Boolean).join(' · '):
       e.type==='tool.result'?[T('도구 결과'),b.state,b.exitCode!=null?T('종료 코드 {0}', b.exitCode):''].filter(Boolean).join(' · '):
-      ({'job.start':T('작업 시작'),'job.session':T('세션 연결'),'job.note':T('실행 알림'),'agent.ready':T('실행 환경'),'approval.ask':T('승인 요청'),'approval.done':T('승인 응답'),'workspace.shared':T('같은 폴더 동시 사용'),'context.followup':T('추가로 전달한 맥락')}[e.type]||e.type);
+      (titles[e.type]||e.type);
     const li=node('li',null,list);node('time',date(e.at),li).dateTime=e.at;node('strong',title,li);
     if(e.type==='file.edited'){
       if(b.source!==r.id)linkVersion(T('해당 턴 열기'),b.source,li);
@@ -477,6 +501,9 @@ async function show(id){
   }
   const r=await api(base+'/'+id);
   if(seq!==showSeq)return;
+  renderVersion(article,id,r);
+}
+function renderVersion(article,id,r){
   const changed=article.dataset.version!==id;
   const i=r.initial,f=r.final;
   article.replaceChildren();article.dataset.version=id;markSelected();
@@ -589,11 +616,56 @@ function groupConversationTurns(records){
   const runs=records.filter(x=>x.kind==='run').map(x=>({...x.data,kind:'turn',observed:new Set()}));
   const rest=[],messages=[],journals=new Map();
   const one=items=>items.length===1?items[0]:null;
-  const same=(r,e)=>r.agent===e.agent && !!e.session_id && (r.session_id||r.root)===e.session_id;
+  // A job may have duplicate records. Keep all candidates and accept only
+  // unique matches, including the old records that have no job ID.
+  const jobs=new Map(),sessions=new Map(),byJournal=new Map(),byVersion=new Map();
+  function add(map,key,r){
+    if(!map.has(key))map.set(key,new Set());
+    map.get(key).add(r);
+  }
+  function indexRun(r){
+    if(r.jobId)add(jobs,r.jobId,r);
+    add(byJournal,r.journal,r);
+    if(r.version)add(byVersion,r.version,r);
+    const key=r.session_id||r.root;
+    if(!key)return;
+    if(!sessions.has(key))sessions.set(key,new Map());
+    const agents=sessions.get(key);
+    if(!agents.has(r.agent))agents.set(r.agent,{runs:[]});
+    agents.get(r.agent).runs.push(r);
+  }
+  for(const r of runs)indexRun(r);
+  const bucket=e=>sessions.get(e.session_id)?.get(e.agent);
+  const unique=set=>set?.size===1?set.values().next().value:null;
   const interval=(r,from,to)=>{
     const start=Date.parse(r.started),end=Date.parse(r.finishedAt||r.ts);
     return Number.isFinite(start) && from>=start && to<=end;
   };
+  // Build this index only after the journals have finished adding turns.
+  // Prefix maxima let a lookup stop before earlier non-overlapping runs.
+  function transcriptAt(group,from,to,accept){
+    if(!group || !Number.isFinite(from) || !Number.isFinite(to))return null;
+    if(!group.times){
+      const times=group.runs.map(r=>({r,start:Date.parse(r.started),end:Date.parse(r.finishedAt||r.ts)}))
+        .filter(t=>Number.isFinite(t.start)&&Number.isFinite(t.end)).sort((a,b)=>a.start-b.start);
+      let latest=-Infinity;
+      for(const t of times)t.latest=latest=Math.max(latest,t.end);
+      group.times=times;
+    }
+    const times=group.times;
+    let lo=0,hi=times.length,match=null;
+    while(lo<hi){
+      const mid=(lo+hi)>>>1;
+      if(times[mid].start<=from)lo=mid+1;else hi=mid;
+    }
+    for(let i=lo-1;i>=0 && times[i].latest>=to;i--){
+      const t=times[i];
+      if(t.end<to || !accept(t.r))continue;
+      if(match)return null;
+      match=t.r;
+    }
+    return match;
+  }
   function fallback(data,kind){rest.push({kind,data});}
   for(const {kind,data:e} of records){
     if(kind==='run')continue;
@@ -609,17 +681,23 @@ function groupConversationTurns(records){
       if(!journals.has(e.journal))journals.set(e.journal,[]);
       journals.get(e.journal).push(e);continue;
     }
-    const r=one(runs.filter(r=>e.jobId?r.jobId===e.jobId:same(r,e)&&(r.finishedAt||r.ts)===e.ts));
+    const r=e.jobId?unique(jobs.get(e.jobId)):one((bucket(e)?.runs||[]).filter(r=>(r.finishedAt||r.ts)===e.ts));
     if(r){for(const f of e.files||[])r.reported=(r.reported||new Set()).add(f.path);}
     else fallback(e,'files');
   }
   for(const group of journals.values()){
     const e=group[0];let from=Infinity,to=-Infinity;
     for(const file of group){from=Math.min(from,Date.parse(file.firstAt));to=Math.max(to,Date.parse(file.lastAt));}
-    let r=one(runs.filter(r=>r.journal===e.journal || (e.version && r.version===e.version)));
-    if(!r)r=one(runs.filter(r=>same(r,e) && !r.journal && interval(r,from,to)));
-    if(!r){r={kind:'turn',agent:e.agent,session_id:e.session_id,ts:new Date(to).toISOString(),started:new Date(from).toISOString(),status:T('저장 이력'),observed:new Set()};runs.push(r);}
-    r.journal=e.journal;
+    const matches=new Set(byJournal.get(e.journal));
+    if(e.version)for(const v of byVersion.get(e.version)||[])matches.add(v);
+    let r=unique(matches);
+    if(!r)r=one((bucket(e)?.runs||[]).filter(r=>!r.journal && interval(r,from,to)));
+    if(!r){
+      r={kind:'turn',agent:e.agent,session_id:e.session_id,ts:new Date(to).toISOString(),started:new Date(from).toISOString(),status:T('저장 이력'),observed:new Set()};
+      runs.push(r);indexRun(r);
+    }
+    byJournal.get(r.journal).delete(r);
+    r.journal=e.journal;add(byJournal,r.journal,r);
     for(const x of group)r.observed.add(x.file);
   }
   // A run and its transcript may arrive separately. The same recipient,
@@ -645,10 +723,19 @@ function groupConversationTurns(records){
       const m=stream[i],user=m.role==='user'?m:null;
       const reply=user?(stream[i+1]?.role==='assistant'?stream[++i]:null):m;
       const from=Date.parse(m.ts),to=Date.parse((reply||m).ts);
-      const candidates=runs.filter(r=>!r.transcript && same(r,m) && compatibleSender(r,user));
-      let r=one(candidates.filter(r=>interval(r,from,to)));
-      if(!r && user)r=one(candidates.filter(r=>r.request && user.summary && r.request.trim()===user.summary.trim()));
-      if(!r && reply?.summary)r=one(candidates.filter(r=>r.tail?.length>=12 && reply.summary.trim().endsWith(r.tail.trim())));
+      const group=bucket(m),accept=r=>!r.transcript && compatibleSender(r,user);
+      let r=transcriptAt(group,from,to,accept);
+      if(!r && group && (user?.summary || reply?.summary)){
+        const candidates=group.runs.filter(accept);
+        if(user?.summary){
+          const request=user.summary.trim();
+          r=one(candidates.filter(r=>r.request && r.request.trim()===request));
+        }
+        if(!r && reply?.summary){
+          const answer=reply.summary.trim();
+          r=one(candidates.filter(r=>r.tail?.length>=12 && answer.endsWith(r.tail.trim())));
+        }
+      }
       if(!r){
         r={kind:'turn',agent:m.agent,session_id:m.session_id,ts:(reply||m).ts,status:reply?T('대화 기록'):T('요청 기록'),observed:new Set()};
         runs.push(r);
@@ -666,7 +753,7 @@ function conversationHistory(){
   get('changedOnlyWrap').hidden=false;
   document.querySelector('.side-heading h2').textContent=T('대화 목록');
   search.placeholder=T('대화 이름·프로젝트 검색');search.setAttribute('aria-label',search.placeholder);
-  let all=[],visible=[],selected='',request=0,listRequest=0,activity=[],shown=0,summary={bySession:{},projects:[]},turnFilter='all';
+  let all=[],selected='',request=0,listRequest=0,activity=[],shown=0,summary={bySession:{},projects:[]},turnFilter='all';
   const recordCache=new Map();
   function convStats(c){
     const byS=summary.bySession||{};
@@ -682,10 +769,14 @@ function conversationHistory(){
     }
     return {changeRuns,projects:[...projs.values()].sort((a,b)=>b.count-a.count)};
   }
+  const versionsByTurn=new WeakMap();
   function turnVersionsOf(r){
+    if(versionsByTurn.has(r))return versionsByTurn.get(r);
     const net=Array.isArray(r.changedFiles)?r.changedFiles:null;
     const raw=Array.isArray(r.versions)&&r.versions.length?r.versions:(r.version?[{version:r.version,project:r.project||'',projectName:r.projectName||'',folder:r.folder||'',registered:r.registered!==false,captureMode:r.captureMode||'full',changedFiles:net,completeDiff:r.completeDiff}]:[]);
-    return raw.filter(v=>v.version&&(v.changedFiles===null||v.changedFiles?.length||!v.completeDiff));
+    const versions=raw.filter(v=>v.version&&(v.changedFiles===null||v.changedFiles?.length||!v.completeDiff));
+    versionsByTurn.set(r,versions);
+    return versions;
   }
   function mountInlineDiff(v,card){
     const label=T('변경 Diff · {0}', (v.projectName||v.project||T('프로젝트')))+(v.changedFiles?.length?T(' ({0}개 파일)', v.changedFiles.length):'')+(v.captureMode==='touched'?T(' · 수정 파일 기준'):'');
@@ -721,8 +812,13 @@ function conversationHistory(){
       }catch(e){delete box.dataset.loaded;host.textContent=T('diff 불러오기 실패: {0}', e.message);}
     });
   }
+  let pageItems;
   function filteredActivity(){
-    return activity.filter(row=>{
+    // Pagination uses the same rows until the active turn filter changes.
+    if(!shown)pageItems=null;
+    if(pageItems && pageItems.agent===agent.value)return pageItems.rows;
+    if(!agent.value && turnFilter==='all')return activity;
+    const rows=activity.filter(row=>{
       if(agent.value && row.data.agent!==agent.value)return false;
       if(turnFilter==='all')return true;
       if(row.kind!=='turn')return false;
@@ -730,6 +826,8 @@ function conversationHistory(){
       if(turnFilter==='changed')return vs.length>0;
       return vs.some(v=>v.project===turnFilter);
     });
+    pageItems={agent:agent.value,rows};
+    return rows;
   }
   function drawRows(){
     const items=filteredActivity();
@@ -790,10 +888,10 @@ function conversationHistory(){
     if(!items.length)node('p',T('이 조건에서 확인할 수 있는 수행 내역이 없습니다.'),feed,'empty');
     get('olderActivity').hidden=end>=items.length;
   }
-  function renderTurnChips(){
-    const bar=get('turnFilterBar');if(!bar)return;
-    bar.replaceChildren();
-    const projCounts=new Map();let changedTurns=0;
+  const projCounts=new Map();
+  let changedTurns=0;
+  function indexActivity(){
+    projCounts.clear();changedTurns=0;
     for(const row of activity){
       if(row.kind!=='turn')continue;
       const vs=turnVersionsOf(row.data);
@@ -803,6 +901,10 @@ function conversationHistory(){
         cur.count++;projCounts.set(v.project,cur);
       }
     }
+  }
+  function renderTurnChips(){
+    const bar=get('turnFilterBar');if(!bar)return;
+    bar.replaceChildren();
     if(!changedTurns)return;
     const mkChip=(val,lbl)=>{
       const b=button(lbl,bar,()=>{turnFilter=val;renderTurnChips();get('activityFeed').replaceChildren();shown=0;drawRows();});
@@ -813,12 +915,12 @@ function conversationHistory(){
     for(const p of projCounts.values())mkChip(p.project,p.name+' ('+p.count+')');
   }
   async function open(root,focus=false){
-    const seq=++request;selected=root;shown=0;activity=[];turnFilter='all';
+    const seq=++request;selected=root;shown=0;activity=[];turnFilter='all';pageItems=null;
     article.replaceChildren();get('message').textContent='';
-    for(const entry of list.children)entry.classList.toggle('sel',entry.dataset.root===root);
+    selectSession(root);
     if(!root){node('p',T('조회할 대화를 선택하세요.'),article,'empty');return;}
     if(focus)closeDrawerForRecord();
-    const c=all.find(v=>v.root===root);
+    const c=byRoot.get(root);
     const head=node('div',null,article,'conv-head-bar');
     node('h2',c?.name||T('대화 통합 기록'),head);
     const jump=node('a',T('대화창 열기'),head,'sm');jump.href='/#c='+encodeURIComponent(root);
@@ -838,44 +940,81 @@ function conversationHistory(){
     });
     if(missing.length)get('message').textContent=T('{0} 기록을 불러오지 못했습니다. 새로고침으로 다시 시도하세요.', missing.join(' · '));
     activity=groupConversationTurns(activity);
-    if(projSel.value && activity.some(r=>r.kind==='turn'&&turnVersionsOf(r.data).some(v=>v.project===projSel.value)))turnFilter=projSel.value;
+    indexActivity();
+    if(projSel.value && projCounts.has(projSel.value))turnFilter=projSel.value;
     node('div',null,article,'chip-row').id='turnFilterBar';
     renderTurnChips();
     node('div',null,article).id='activityFeed';
     const older=button(T('이전 내역 더 보기'),article,drawRows);older.id='olderActivity';drawRows();
   }
-  function render(force=false){
-    const q=search.value.trim().toLowerCase();
-    const wantProj=projSel.value, wantChanged=chgOnly.checked;
-    visible=all.filter(c=>{
-      if(agent.value&&!c.agents.includes(agent.value))return false;
-      const st=convStats(c);
-      if(wantChanged&&!st.changeRuns)return false;
-      if(wantProj&&!st.projects.some(p=>p.project===wantProj))return false;
-      const projNames=st.projects.map(p=>p.name+' '+p.folder).join(' ');
-      return [c.name,c.title,c.project,c.cwd,projNames].some(s=>String(s||'').toLowerCase().includes(q));
-    });
-    list.replaceChildren();
-    for(const c of visible){
-      const st=convStats(c);
-      const b=button('',list,()=>{
-        if(selected===c.root)return open(c.root,true);
-        closeDrawerForRecord();location.hash='c='+encodeURIComponent(c.root);
-      });
-      b.className='conv';b.dataset.root=c.root;
-      node('span',c.name||c.title||c.root,b,'t');
-      const m=node('span',null,b,'m');
-      for(const a of c.agents)node('span',names[a]||a,m,'tag '+a);
-      if(st.changeRuns)node('span',T('변경 {0}턴', st.changeRuns),m,'chg-pill');
-      for(const p of st.projects.slice(0,2))node('span',p.name,m,'proj-chip'+(p.registered?'':' auto'));
-      node('time',date(c.last_ts),m);
+  // Session metadata lives for one summary response. Keep the five search
+  // fields separate so a query cannot span unrelated fields.
+  const sessionData=new WeakMap(),byRoot=new Map();
+  let entries=new Map(),visibleRoots=new Map(),selectedButtons=[],lastFilters=null;
+  function indexSessions(){
+    byRoot.clear();
+    for(const c of all){
+      if(!byRoot.has(c.root))byRoot.set(c.root,c);
+      const stats=convStats(c);
+      const projects=stats.projects.map(p=>p.name+' '+p.folder).join(' ');
+      sessionData.set(c,{stats,fields:[c.name,c.title,c.project,c.cwd,projects].map(s=>String(s||'').toLowerCase())});
     }
-    get('count').textContent=T('{0}개 대화', visible.length);
+    lastFilters=null;
+  }
+  function sessionButton(c,st){
+    const b=button('',null,()=>{
+      if(selected===c.root)return open(c.root,true);
+      closeDrawerForRecord();location.hash='c='+encodeURIComponent(c.root);
+    });
+    b.className='conv';b.dataset.root=c.root;
+    node('span',c.name||c.title||c.root,b,'t');
+    const m=node('span',null,b,'m');
+    for(const a of c.agents)node('span',names[a]||a,m,'tag '+a);
+    if(st.changeRuns)node('span',T('변경 {0}턴', st.changeRuns),m,'chg-pill');
+    for(const p of st.projects.slice(0,2))node('span',p.name,m,'proj-chip'+(p.registered?'':' auto'));
+    node('time',date(c.last_ts),m);
+    return b;
+  }
+  function renderList(){
+    const q=search.value.trim().toLowerCase(),wantProj=projSel.value,wantChanged=chgOnly.checked;
+    const filters=[q,wantProj,wantChanged,agent.value];
+    if(lastFilters && filters.every((v,i)=>v===lastFilters[i]))return;
+    lastFilters=filters;
+    const next=new Map(),roots=new Map();
+    for(const c of all){
+      if(agent.value&&!c.agents.includes(agent.value))continue;
+      const {stats,fields}=sessionData.get(c);
+      if(wantChanged&&!stats.changeRuns)continue;
+      if(wantProj&&!stats.projects.some(p=>p.project===wantProj))continue;
+      if(q&&!fields.some(s=>s.includes(q)))continue;
+      const b=entries.get(c)||sessionButton(c,stats);
+      next.set(c,b);
+      if(!roots.has(c.root))roots.set(c.root,[]);
+      roots.get(c.root).push(b);
+    }
+    // Filtering never changes relative order. Only insert or remove rows
+    // entering or leaving the result set. Hash navigation skips this entirely.
+    for(const [c,b] of entries)if(!next.has(c))b.remove();
+    let anchor=list.firstElementChild;
+    for(const b of next.values()){
+      if(b===anchor)anchor=anchor.nextElementSibling;
+      else list.insertBefore(b,anchor);
+    }
+    entries=next;visibleRoots=roots;
+    get('count').textContent=T('{0}개 대화', entries.size);
+  }
+  function selectSession(root){
+    for(const b of selectedButtons)b.classList.remove('sel');
+    selectedButtons=visibleRoots.get(root)||[];
+    for(const b of selectedButtons)b.classList.add('sel');
+  }
+  function render(force=false){
+    renderList();
     const deep=location.hash.startsWith('#c=')?decodeURIComponent(location.hash.slice(3)):'';
-    const next=visible.some(c=>c.root===deep)?deep:visible[0]?.root||'';
+    const next=visibleRoots.has(deep)?deep:entries.keys().next().value?.root||'';
     history.replaceState(null,'',location.pathname+location.search+(next?'#c='+encodeURIComponent(next):''));
     if(!force && next===selected && get('activityFeed')){
-      for(const entry of list.children)entry.classList.toggle('sel',entry.dataset.root===next);
+      selectSession(next);
       get('activityFeed').replaceChildren();shown=0;drawRows();return Promise.resolve();
     }
     return open(next);
@@ -885,6 +1024,7 @@ function conversationHistory(){
     const [sessRes, sumRes]=await Promise.all([api('/api/sessions?history=1'), api(base+'/summary').catch(()=>({bySession:{},projects:[]}))]);
     if(seq!==listRequest)return;
     all=sessRes.sessions;summary=sumRes||{bySession:{},projects:[]};
+    indexSessions();
     await fillProjectFilter(summary);
     get('dot').classList.add('on');await render(true);
   }

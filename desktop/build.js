@@ -41,9 +41,8 @@ function download(filename, url, digest) {
   const cache = path.join(process.env.LOCALAPPDATA, 'ACC-Desktop-Build');
   mkdir(cache);
   const archive = path.join(cache, filename);
-  if (!fs.existsSync(archive) || signature(archive) !== digest) {
-    run('curl.exe', ['-fsSL', '--proto', '=https', '--retry', '3', url, '-o', archive]);
-  }
+  if (fs.existsSync(archive) && signature(archive) === digest) return archive;
+  run('curl.exe', ['-fsSL', '--proto', '=https', '--retry', '3', url, '-o', archive]);
   if (signature(archive) !== digest) throw Error(filename + ' failed SHA-256 verification');
   return archive;
 }
@@ -53,7 +52,16 @@ function extract(id, url, digest) {
   // Extract a fresh, verified tree on each clean build. Never run scripts from downloaded packages.
   const dir = path.join(out, 'deps', id);
   mkdir(dir);
-  run(path.join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', archive, '-C', dir]);
+  // Only materialize the compiler, libraries and runtime files consumed below.
+  const nodeRoot = path.basename(url, '.zip');
+  const entries = {
+    node: [nodeRoot + '/node.exe', nodeRoot + '/LICENSE'],
+    roslyn: ['tasks/net472'],
+    webview2: ['LICENSE.txt', 'NOTICE.txt', 'lib/net462', 'build/native/x64'],
+    pty: ['package/LICENSE', 'package/package.json', 'package/deps/winpty/LICENSE',
+      'package/lib', 'package/prebuilds/win32-x64'],
+  };
+  run(path.join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', archive, '-C', dir, ...(entries[id] || [])]);
   return dir;
 }
 
@@ -138,9 +146,8 @@ function build() {
     copy(path.join(webview2, 'lib/net462', name), name);
   copy(path.join(webview2, 'build/native/x64/WebView2Loader.dll'), 'WebView2Loader.dll');
   for (const file of ['LICENSE', 'NOTICE']) copy(path.join(root, file), file + '.txt');
-  const shared = execFileSync('git', ['ls-files','-z','--','src','web','bin','hooks','chrome-extension'], { cwd: root, encoding: 'utf8' })
-    .split('\0').filter(Boolean);
-  for (const rel of [...shared, 'package.json', 'package-lock.json', 'desktop/engine.js',
+  const { runtimeFiles } = require('./runtime-files');
+  for (const rel of [...runtimeFiles(root), 'desktop/engine.js',
     'desktop/engine-cache.js', 'desktop/web-release.js', 'desktop/engine-updates.js']) {
     const src = path.join(root, rel);
     if (!fs.lstatSync(src).isFile() || /(?:^|\/)\.|\.local\.|\.private\.|\.(?:log|pem|key|db|sqlite)$/i.test(rel))
@@ -202,7 +209,7 @@ function build() {
     const name = 'ACC-Studio-Desktop-' + version + '-win-x64';
     require('./installer')({ deps, app, out, name, version, run, write });
     bundleSetup(compiler, name);
-    run(path.join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-a', '-cf', name + '.zip', 'ACC Studio'], out);
+    run(path.join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-a', '--options', 'zip:compression-level=8', '-cf', name + '.zip', 'ACC Studio'], out);
     const hashes = ['-Setup.exe', '.msi', '.zip'].map(ext => {
       const file = name + ext;
       return signature(path.join(out, file)) + '  ' + file;

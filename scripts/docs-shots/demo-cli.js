@@ -14,7 +14,7 @@
 //   { write, text }                    a new file in the working folder
 //   { ask: tool, input }               an approval card (POST /api/approval/ask, as hooks/approval-mcp.js does); waits for the answer
 //   { settings: key, value }           a settings change through the window (POST /api/agent/settings); waits for the answer
-//   { workers: tasks }   run selected workers via the Lead service
+//   { workers: tasks, guidance? }   run selected workers, optionally send a follow-up to worker 1
 //   { agent: { type, description, prompt, model, ms, steps } }   (Claude) a subagent the way Claude Code 2.1.341 prints one: the Agent
 //                                      call, task_started, the agent's own messages (parent_tool_use_id) with task_progress after each
 //                                      of its tool calls ({ say } { grep } { read } { exec }), task_notification and the call's result;
@@ -97,7 +97,7 @@ const whatWasSaid = prompt => { const cut = prompt.lastIndexOf(END); return (cut
 
 // ---- `codex app-server`: one process per turn, JSON-RPC lines on stdin and stdout ----
 if (who === 'codex' && args[0] === 'app-server') {
-  let buf = '', thread = '', n = 0;
+  let buf = '', thread = '', n = 0, guidanceReply = '';
   const reply = (id, result) => out({ id, result });
   const turnOf = async m => {
     const p = m.params || {}, said = whatWasSaid(((p.input || []).find(x => x && x.type === 'text') || {}).text || '');
@@ -107,6 +107,8 @@ if (who === 'codex' && args[0] === 'app-server') {
     const note = (method, item) => out({ method, params: { threadId: thread, turnId: tid, item } });
     reply(m.id, { turn: { id: tid, status: 'inProgress', items: [] } });
     out({ method: 'turn/started', params: { threadId: thread, turn: { id: tid, status: 'inProgress', items: [] } } });
+    guidanceReply = sc.guidanceReply || '';
+    if (guidanceReply) fs.writeFileSync(path.join(DIR, 'guidance-ready'), process.env.AGENT_CHAT_JOB);
     const command = async (cmd, s) => {
       const item = { type: 'commandExecution', id: iid(), command: `powershell.exe -Command '${cmd}'`, commandActions: [{ type: 'unknown', command: cmd }], cwd, status: 'inProgress' };
       note('item/started', item);
@@ -160,9 +162,14 @@ if (who === 'codex' && args[0] === 'app-server') {
       }
       else if (m.method === 'thread/start' || m.method === 'thread/resume') {
         thread = m.method === 'thread/resume' ? String((m.params || {}).threadId || '') || crypto.randomUUID() : crypto.randomUUID();
-        reply(m.id, { thread: { id: thread, model: 'gpt-6.2-sol' }, model: 'gpt-6.2-sol', sandbox: { type: 'workspaceWrite' }, approvalPolicy: (m.params || {}).approvalPolicy || 'never', approvalsReviewer: 'user' });
+        reply(m.id, { thread: { id: thread, model: 'gpt-6.2-sol' }, model: 'gpt-6.2-sol', sandbox: { type: m.params?.sandbox === 'read-only' ? 'readOnly' : 'workspaceWrite' }, approvalPolicy: (m.params || {}).approvalPolicy || 'never', approvalsReviewer: 'user' });
       } else if (m.method === 'turn/start') turnOf(m).catch(e => { process.stderr.write(String(e && e.stack || e) + '\n'); process.exit(3); });
-      else reply(m.id, {});
+      else if (m.method === 'turn/steer' && guidanceReply) {
+        reply(m.id, { turnId: m.params.expectedTurnId });
+        const tag = /^\[(?:지휘 모델의 추가 지시|Lead guidance) #(\d+) · /.exec(m.params.input[0]?.text);
+        if (tag) sleep(350).then(() => post('/api/agent/reply', { id: Number(tag[1]), message: guidanceReply }))
+          .then(r => { if (!r.ok) throw Error(r.error || 'No reply'); });
+      } else reply(m.id, {});
     }
   }).on('end', () => setTimeout(() => process.exit(0), 20));
   return;
@@ -306,8 +313,21 @@ async function turn() {
     } else if (s.agent && who === 'claude') {
       await subagent(s.agent);
     } else if (s.workers) {
-      const reply = await post('/api/agent/command_workers', { op: 'run', tasks: s.workers });
+      const lead = '/api/agent/command_workers';
+      const reply = await post(lead, { op: 'run', tasks: s.workers, wait: !s.guidance });
       if (!reply.ok) throw Error(reply.error || 'Workers failed');
+      if (s.guidance) {
+        // Let the real server deliver to this demo worker and relay its
+        // answer. Neither side draws rows or injects text into the page.
+        const id = reply.workers[0].id, ready = path.join(DIR, 'guidance-ready');
+        for (let n = 0; n < 120 && (!fs.existsSync(ready) || fs.readFileSync(ready, 'utf8') !== id); n++) await sleep(100);
+        const sent = await post(lead, { op: 'message', id, message: s.guidance });
+        if (!sent.ok) throw Error(sent.error || 'Guidance failed');
+        const answer = await post('/api/agent/msg_wait', { id: sent.messageId, timeout_sec: 12 });
+        if (answer.state !== 'answered') throw Error(answer.error || 'Missing acknowledgement');
+        const done = await post(lead, { op: 'wait' });
+        if (!done.ok) throw Error(done.error || 'Workers failed');
+      }
     } else if (s.note) {
       const r = await post('/api/agent/note', { conversation: s.conversation || process.env.AGENT_CHAT_CONV || sid, message: s.note });
       if (r.error) process.stderr.write('note: ' + r.error + '\n');

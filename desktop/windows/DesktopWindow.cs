@@ -125,8 +125,9 @@ namespace AccStudio
             core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += (_, e) => {
                 bool main = e.ResourceContext == CoreWebView2WebResourceContext.Document && e.Request.Uri == ShellOrigin;
-                var bytes = System.Text.Encoding.UTF8.GetBytes(main ? Program.Resource(Program.Language + ".html") : "");
-                e.Response = env.CreateWebResourceResponse(new MemoryStream(bytes), main ? 200 : 404,
+                // The embedded HTML is already UTF-8. Give WebView a fresh seekable stream per request.
+                var content = main ? Program.ResourceStream(Program.Language + ".html") : new MemoryStream();
+                e.Response = env.CreateWebResourceResponse(content, main ? 200 : 404,
                     main ? "OK" : "Not Found", "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store");
             };
             core.NavigationStarting += (_, e) => e.Cancel = e.Uri != ShellOrigin;

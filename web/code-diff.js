@@ -17,25 +17,94 @@
   const size=n=>n<1024?n+' B':(n/1024).toLocaleString(I18N.locale,{maximumFractionDigits:1})+' KiB';
 
   // Only the hunk range and the first character of each patch line are syntax.
-  function parsePatch(patch) {
-    const entries=[];
-    let old=0, fresh=0, previous=null;
-    for (const line of patch.split('\n')) {
-      const header=/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
-      if (header) {
-        entries.push({kind:'hunk',text:line});previous=null;
-        old=Number(header[1]);fresh=Number(header[2]);continue;
-      }
-      if (line.startsWith('\\') && previous) { previous.noNewline=true;continue; }
-      const mark=line[0];
-      if (mark!==' ' && mark!=='+' && mark!=='-') continue;
-      previous={kind:mark,old:mark==='+'?null:old++,fresh:mark==='-'?null:fresh++,text:line.slice(1).replace(/\r$/,'')};
-      entries.push(previous);
+  // Index positions once per file. Decode text and compute word highlights only
+  // for the requested page, even when a single edit spans the whole file.
+  const hunkHeader=/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
+  function indexPatch(text) {
+    let starts=new Int32Array(512), length=0, splitLength=0, removed=0, added=0;
+    function line(at) {
+      const end=text.indexOf('\n',at);
+      return text.slice(at,end<0?text.length:end);
     }
-    return entries;
+    for(let at=0;at<text.length;) {
+      const pos=at, end=text.indexOf('\n',at);
+      at=end<0?text.length:end+1;
+      const mark=text[pos];
+      if(mark==='-') removed++;
+      else if(mark==='+') added++;
+      else if(mark===' ' || (mark==='@' && hunkHeader.test(line(pos)))) {
+        splitLength+=Math.max(removed,added)+1;
+        removed=added=0;
+      } else {
+        // A negative offset tags the preceding code line as unterminated.
+        if(mark==='\\' && length && starts[length-1]>=0 && text[starts[length-1]]!=='@')
+          starts[length-1]=~starts[length-1];
+        continue;
+      }
+      if(length===starts.length) {
+        const next=new Int32Array(length*2);
+        next.set(starts);starts=next;
+      }
+      starts[length++]=pos;
+    }
+    splitLength+=Math.max(removed,added);
+    const offset=i=>starts[i]<0?~starts[i]:starts[i];
+    const kind=i=>text[offset(i)];
+    const code=i=>({kind:kind(i),text:line(offset(i)+1).replace(/\r$/,''),noNewline:starts[i]<0});
+    function* rows(split) {
+      let old=0,fresh=0;
+      for(let i=0;i<length;) {
+        if(kind(i)==='@') {
+          const title=line(offset(i++)), header=hunkHeader.exec(title);
+          old=Number(header[1]);fresh=Number(header[2]);
+          yield {kind:'hunk',text:title};
+        } else if(kind(i)===' ') {
+          const row=code(i++);row.old=old++;row.fresh=fresh++;
+          yield split?{left:row,right:row}:row;
+        } else {
+          // Pair the nth removal with the nth addition, including interleaved edits.
+          let end=i,left=i,right=i;
+          while(end<length && (kind(end)==='-' || kind(end)==='+')) end++;
+          function take(mark) {
+            if(mark==='-') {
+              while(left<end && kind(left)!=='-') left++;
+              return left<end?code(left++):null;
+            }
+            while(right<end && kind(right)!=='+') right++;
+            return right<end?code(right++):null;
+          }
+          if(split) {
+            for(;;) {
+              const a=take('-'),b=take('+');
+              if(!a && !b) break;
+              if(a) a.old=old++;
+              if(b) b.fresh=fresh++;
+              const pair={left:a,right:b};
+              if(a && b) highlightPair(pair);
+              yield pair;
+            }
+            i=end;
+          } else {
+            while(i<end) {
+              const row=code(i++);
+              if(row.kind==='-') {
+                row.old=old++;
+                const b=take('+');
+                if(b) highlightPair({left:row,right:b});
+              } else {
+                row.fresh=fresh++;
+                const a=take('-');
+                if(a) highlightPair({left:a,right:row});
+              }
+              yield row;
+            }
+          }
+        }
+      }
+    }
+    return {length,splitLength,rows};
   }
   function highlightPair(pair) {
-    pair.scanned=true;
     const {left,right}=pair;
     if(left.text===right.text || Math.max(left.text.length,right.text.length)>4000)return;
     const words=s=>s.match(/[\p{L}\p{M}\p{N}_$]+|[ \t]+|[\s\S]/gu)||[];
@@ -70,23 +139,6 @@
     }
     left.spans=makeSpans(a,ai);right.spans=makeSpans(b,bi);
   }
-  function pairLines(lines, split) {
-    const result=[],removed=[],added=[];
-    function flush() {
-      for(let i=0;i<Math.max(removed.length,added.length);i++){
-        const left=removed[i],right=added[i],pair={left,right};
-        if(left && right){left.pair=pair;right.pair=pair;}
-        if(split)result.push(pair);
-      }
-      removed.length=0;added.length=0;
-    }
-    for (const row of lines) {
-      if (row.kind==='-') removed.push(row);
-      else if (row.kind==='+') added.push(row);
-      else { flush();if(split)result.push(row.kind==='hunk'?row:{left:row,right:row}); }
-    }
-    flush();return split?result:lines;
-  }
   function addButton(parent,label,fn,className='sm') {
     const b=node('button',label,parent,className);
     b.type='button';b.onclick=fn;return b;
@@ -99,9 +151,9 @@
     node('span','−'+removed,stats,'diff-delete-count');
   }
   function paintPatch(target,patch,split) {
-    const unified=parsePatch(patch);
-    if (!unified.length) { node('p',T('바뀐 텍스트 줄이 없습니다.'),target,'diff-message');return; }
-    const rows=pairLines(unified,split), cols=split?6:4;
+    const index=typeof patch==='string'?indexPatch(patch):patch;
+    if (!index.length) { node('p',T('바뀐 텍스트 줄이 없습니다.'),target,'diff-message');return; }
+    const rows=index.rows(split), count=split?index.splitLength:index.length, cols=split?6:4;
     const scroller=node('div',null,target,'patch-scroll'), table=node('table',null,scroller,'patch-table');
     table.setAttribute('aria-label',split?T('변경 전과 변경 후 나란히 보기'):T('변경 전과 변경 후 합쳐 보기'));
     const colgroup=node('colgroup',null,table);
@@ -117,7 +169,6 @@
       const td=cell(tr,null,style+' code');
       if (!row) return;
       const line=node('span',null,td,'line-text');
-      if(row.pair && !row.pair.scanned)highlightPair(row.pair);
       if(row.spans) {
         for(const span of row.spans){
           if(span.changed)node('mark',span.text,line);else line.append(span.text);
@@ -129,9 +180,9 @@
     let cursor=0;
     const more=addButton(target,'',renderMore,'sm patch-more');
     function renderMore() {
-      const batch=document.createDocumentFragment(),end=Math.min(rows.length,cursor+200);
+      const batch=document.createDocumentFragment(),end=Math.min(count,cursor+200);
       for (;cursor<end;cursor++) {
-        const row=rows[cursor],tr=node('tr',null,batch);
+        const row=rows.next().value,tr=node('tr',null,batch);
         if(row.kind==='hunk') {
           const td=cell(tr,row.text,'hunk');td.colSpan=cols;continue;
         }
@@ -144,8 +195,8 @@
           cell(tr,row.old,s+' line-num');cell(tr,row.fresh,s+' line-num');content(tr,row,s);
         }
       }
-      body.append(batch);more.hidden=cursor>=rows.length;
-      if(!more.hidden)more.textContent=T('다음 {0}행 보기', Math.min(200,rows.length-cursor));
+      body.append(batch);more.hidden=cursor>=count;
+      if(!more.hidden)more.textContent=T('다음 {0}행 보기', Math.min(200,count-cursor));
     }
     renderMore();
   }
@@ -201,7 +252,7 @@
       switches.setAttribute('role','group');switches.setAttribute('aria-label',T('코드 표시 방법'));
       const body=node('div',null,wrapper,'patch-body');
       const loaded=new Map();
-      let draw=0;
+      let draw=0,patchIndex;
       function fetchFile(view) {
         if (!loaded.has(view))loaded.set(view,api(url(view,{path:entry.file})).catch(e=>{loaded.delete(view);throw e;}));
         return loaded.get(view);
@@ -221,7 +272,7 @@
           if(a && z && a!==z)node('p',a+' → '+z,body,'diff-message');
           if(data.patch==='' && data.change!=='modified'){
             node('p',data.change==='added'?T('빈 파일이 추가되었습니다.'):T('빈 파일이 삭제되었습니다.'),body,'diff-message');
-          }else paintPatch(body,data.patch,next==='split');
+          }else paintPatch(body,patchIndex ||= indexPatch(data.patch),next==='split');
         } catch(e) {
           if(stamp===fileSeq && seq===draw && host.isConnected){progress.textContent=e.message;addButton(body,T('다시 시도'),()=>layout(next));}
         }

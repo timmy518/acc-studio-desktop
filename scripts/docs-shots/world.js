@@ -575,8 +575,9 @@ ul{list-style:none;margin:0;padding:0;background:#fff;border:1px solid #e3e6ec;b
       { match: REQ.sendTip, agent: 'claude', steps: [{ conversation: D.names.fix,
         note: lang === 'en' ? 'The coupon test passed for all 12 orders.' : '주문 12건 모두 쿠폰 적용 검사를 통과했습니다.' }],
         answer: lang === 'en' ? 'I sent the result.' : '검사 결과를 전했습니다.' },
-      { match: REQ.command, agent: 'claude', steps: [{ workers }], answer: lang === 'en' ? 'Both checks passed.' : '두 항목을 확인했습니다.' },
-      ...workers.map(w => ({ match: w.instruction, agent: w.agent, steps: [{ hold: 'lead-demo' }], answer: lang === 'en' ? 'Checked.' : '확인했습니다.' })),
+      { match: REQ.command, agent: 'claude', steps: [{ workers, guidance: D.relay.guidance }], answer: lang === 'en' ? 'Both checks passed.' : '두 항목을 확인했습니다.' },
+      ...workers.map((w, i) => ({ match: w.instruction, agent: w.agent, guidanceReply: i === 0 ? D.relay.answer : '',
+        steps: [{ hold: 'lead-demo' }], answer: lang === 'en' ? 'Checked.' : '확인했습니다.' })),
       { match: REQ.fix, agent: 'claude', steps: [
         { think: S.fix.think },
         { grep: 'subtotal', path: 'src', out: 'src/cart.js:2:function subtotal(items) {\nsrc/cart.js:13:  return applyCoupon(subtotal(items), coupon);' },

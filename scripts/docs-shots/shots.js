@@ -339,18 +339,25 @@ return [
     })()` }], clip: '#leadDialog', pad: 1, desc: '휴대폰에서 같은 모델에 서로 다른 역할과 강도를 지정합니다.' },
   { name: 'chat-lead-composer', title: '지휘 모드 · 전송 전 확인', url: '/#c=@fix',
     prep: leadSetup(false,true), clip: '#composer', pad: 0, desc: '전송 전 지휘 모델과 하위 인원을 확인하고 변경하거나 지휘를 끌 수 있습니다.' },
-  { name: 'chat-lead-running', title: '지휘 모드 · 자동 배정', url: '/#c=@fix', late: true, height: 1240,
-    prep: [...leadSetup(true,true), { click: '#go' }, { waitFor: '#live .who[data-worker="2"]', ms: 15000, wait: 800 },
+  { name: 'chat-lead-running', title: '지휘 모드 · 자동 배정', url: '/#c=@fix', late: true, height: 1560,
+    prep: [{ post: '/api/setting', body: { codexRunner: 'appserver' } }, ...leadSetup(true,true), { click: '#go' },
+      { waitFor: '#live .who[data-worker="2"]', ms: 30000 },
+      { waitFor: '#live .send-row[data-channel="guidance"][data-inbox-job] + .send-row[data-channel="answer"][data-outbox-receipt]', ms: 32000 },
+      { waitFor: '#live .send-row[data-channel="guidance"][data-outbox-receipt] + .send-row[data-channel="answer"][data-inbox-job]', ms: 12000, wait: 500 },
       { eval: `(() => {
         const label = el => el.querySelector('.who')?.textContent || '';
         const direct = document.querySelector('#live .card.user[data-origin="user"]');
         const children = [...document.querySelectorAll('#live .card.user[data-origin="delegate"]')];
         if (!direct || !/^(사용자|User) → /.test(label(direct)) || children.length!==2 ||
             children.some(el=>!/^(AI 위임|AI assignment) · Claude #[12] → /.test(label(el)))) throw Error('Wrong live prompt sender');
+        const rows = [...document.querySelectorAll('#live .send-row')];
+        if (rows.length !== 4 || rows.some(row => row.closest('.live-activity') || !row.querySelector('.send-tag')) ||
+            rows.filter(row => row.querySelector('.send-text').textContent === ${JSON.stringify(D.relay.answer)}).length !== 2 ||
+            document.querySelector('#live').textContent.includes('↩')) throw Error('Wrong Send pair');
       })()` }],
-    clip: '#live', pad: 2, desc: '주문 금액을 검토하는 두 작업에 지휘 모델이 선택한 모델과 강도, 난이도, 이유가 표시됩니다.',
-    after: [{ release: 'lead-demo', wait: 4500 }, { eval: 'location.reload()', wait: 2600 },
-      { waitFor: '#list .commandJob', text: lang==='en'?'Rounding tests':'반올림 시험', ms: 10000 },
+    clip: '#live', pad: 2, desc: '두 작업의 모델, 강도, 난이도와 선택 이유가 보입니다. 첫 작업에 보낸 추가 지시와 답변은 같은 번호의 Send 두 줄로 표시됩니다.',
+    after: [{ release: 'lead-demo', wait: 8000 }, { post: '/api/setting', body: { codexRunner: 'exec' } }, { eval: 'location.reload()', wait: 2600 },
+      { waitFor: '#list .commandJob', text: lang==='en'?'Rounding tests':'반올림 시험', ms: 20000 },
       { eval: `(() => { const rows=[...document.querySelectorAll('#list .commandJob')];
         if (![...document.querySelectorAll('#list .card.user[data-origin="delegate"] .who')].some(e=>/Claude #2 → /.test(e.textContent)))throw Error('Wrong saved prompt sender');
         if (rows.length < 3 || !rows.some(e=>e.textContent.includes('gpt-6-luna')&&e.textContent.includes('medium')) || !document.querySelector('#leadBar').hidden)throw Error('Lead history or reset failed'); })()` }] },

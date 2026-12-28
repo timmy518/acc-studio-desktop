@@ -19,7 +19,12 @@ function createOpenSession({
 
   const CLAUDE_DATA = path.join(importHome, 'AppData', 'Local', 'Claude-Data');
   let appLinkCache = { at: 0, map: {} };
+  let linksRead = false;
+  claudeAppLinks.prime = (map, at) => {
+    if (!linksRead && at > 0 && at <= Date.now()) appLinkCache = { at, map };
+  };
   function claudeAppLinks() {
+    linksRead = true;
     if (Date.now() - appLinkCache.at < 60000) return appLinkCache.map;
     const map = {};
     try {

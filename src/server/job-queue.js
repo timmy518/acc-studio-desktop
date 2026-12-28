@@ -1,5 +1,7 @@
 'use strict';
 
+const { turns: turnTimes } = require('./service-timing');
+
 const { parallelSetting } = require('./window-settings');
 const { promptSource } = require('./prompts');
 
@@ -10,25 +12,37 @@ function createJobQueue({
   AGENTS, jobs, running, queues, jobRoot, getSettings, isClaudeUpdating, startJob,
   approvalsOf, approvalDecide, broadcast, T,
 }) {
-  function sameConversation(a, b) {
-    // A work_branch turn runs in its own copy and still counts toward the agent limit.
-    // Command workers own their sessions, including workers of the same provider.
-    if (a.branchOf || b.branchOf || a.worker || b.worker) return false;
-    if (a.group && a.group === b.group) return true;
-    const root = jobRoot(a);
-    return !!root && root === jobRoot(b);
+  // Branches and command workers own their sessions but still take a slot.
+  // Resolve links once per decision. A start or stop can change them before
+  // the very next queued job, so don't keep a cross-job root index.
+  function sameConversation(job, root, other) {
+    if (other.branchOf || other.worker) return false;
+    return (job.group && job.group === other.group) || (!!root && root === jobRoot(other));
   }
 
   function blockedBy(job) {
     if (job.agent === 'claude' && isClaudeUpdating()) return 'update';
     const active = running[job.agent];
+    if (!active.size) return null;
     const limit = parallelSetting(getSettings().parallel);
-    let same = 0;
-    for (const r of active) if (sameConversation(job, r)) same++;
-    // A lowered limit can still block this job even if its own earlier turn
-    // exits. In that case stopping that turn would buy no capacity.
-    if (limit !== 'unlimited' && active.size - same >= limit) return 'limit';
-    return same ? 'lane' : null;
+    const full = limit !== 'unlimited' && active.size >= limit;
+    if (job.branchOf || job.worker) return full ? 'limit' : null;
+    const root = jobRoot(job);
+    if (!root && !job.group) return full ? 'limit' : null;
+
+    // After a limit decrease, stopping all matches must still free a slot.
+    // Stop scanning as soon as either outcome is certain.
+    let same = 0, other = 0;
+    for (const r of active) {
+      if (sameConversation(job, root, r)) {
+        same++;
+        if (!full || active.size - same < limit) return 'lane';
+      } else {
+        other++;
+        if (full && other >= limit) return 'limit';
+      }
+    }
+    return null;
   }
 
   // When a page reconnects, report the current reason if it has changed since enqueue.
@@ -49,6 +63,7 @@ function createJobQueue({
     jobs.set(job.id, job);
     const why = blockedBy(job);
     if (!why) return startJob(job);
+    turnTimes.queue(job);
     job.status = 'queued';
     job.queuedWhy = why;
     job.lastQueueReason = why;
@@ -63,7 +78,12 @@ function createJobQueue({
       // A blocked conversation must not hold up unrelated work later in the queue.
       for (let i = 0; i < q.length;) {
         const job = q[i];
-        if (job.status !== 'queued') { q.splice(i, 1); continue; }
+        if (job.status !== 'queued') {
+          let end = i + 1;
+          while (end < q.length && q[end].status !== 'queued') end++;
+          q.splice(i, end - i);
+          continue;
+        }
         const reason = blockedBy(job);
         if (reason) {
           // A lane can clear while the model is still at capacity, or vice versa.
@@ -83,7 +103,13 @@ function createJobQueue({
   }
 
   function preemptTargets(job) {
-    return [...running[job.agent]].filter(r => r !== job && sameConversation(job, r));
+    const targets = [];
+    if (job.branchOf || job.worker) return targets;
+    const root = jobRoot(job);
+    for (const r of running[job.agent]) {
+      if (r !== job && sameConversation(job, root, r)) targets.push(r);
+    }
+    return targets;
   }
 
   function preemptJob(job) {

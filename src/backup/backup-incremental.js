@@ -102,7 +102,7 @@ function checkPack(file, passphrase, keys) {
   const a = archive().openArchive(file, passphrase);
   try {
     const seen = new Set();
-    for (const item of a.bundle.files) { a.extractBuffer(item); seen.add(item.path); }
+    for (const item of a.bundle.files) { a.readRow(item, false); seen.add(item.path); }
     a.finish();
     if (keys && (seen.size !== keys.length || keys.some(k => !seen.has(k)))) throw Error(T('조각 묶음 내용이 예상과 다릅니다: {0}', path.basename(file)));
   } finally { a.close(); }
@@ -118,7 +118,7 @@ function writePacks({ storeDir, items, passphrase, encrypt, km }) {
     const entries = batch.map(it => ({ path: it.key, size: it.size, mode: 0o600, load: it.load }));
     archive().writeArchive(file, passphrase, entries, [], { version: 1, pack: true, directories: [] }, () => {}, { encrypt });
     checkPack(file, passphrase, batch.map(it => it.key));
-    writeAtomicText(file.replace(/\.agpack$/, '.keys'), km.header + '\n' + batch.map(it => km.name(it.key)).join('\n') + '\n');
+    writeAtomicText(file.replace(/\.agpack$/, '.keys'), km.header + '\n' + batch.map(it => it.indexKey ?? km.name(it.key)).join('\n') + '\n');
     written.push({ file: name, entries: batch.length, raw, bytes: fs.statSync(file).size });
     batch = []; raw = 0;
   };
@@ -172,9 +172,10 @@ function contentRows(db) {
   for (const [table, prefix] of CONTENT_TABLES) {
     if (!present.has(table)) continue;
     const columns = table === 'content_chunks' ? 'hash, size AS plainSize' : 'hash';
-    const list = db.prepare(`SELECT ${columns}, length(body) AS size FROM ${table}`).all();
-    counts[table] = list.length;
+    const before = rows.length;
+    const list = db.prepare(`SELECT ${columns}, length(body) AS size FROM ${table}`).iterate();
     for (const r of list) rows.push({ table, hash: r.hash, plainSize: r.plainSize, size: Number(r.size) || 0, key: rowKey(prefix, r.hash) });
+    counts[table] = rows.length - before;
   }
   return { rows, counts, present };
 }
@@ -208,6 +209,9 @@ function createPoint({ stateDir, areaDir, libraryDir, catalogDir, records = null
     const db = new DatabaseSync(staged.dbFile);
     let counts, fts = [], rawChunkHashes;
     try {
+      // Only the private VACUUM INTO copy is open here. Keep one read snapshot for
+      // the indexed body lookups, then clear bodies in this same transaction.
+      db.exec('BEGIN');
       const content = contentRows(db);
       counts = content.counts;
       const getters = new Map();
@@ -232,14 +236,21 @@ function createPoint({ stateDir, areaDir, libraryDir, catalogDir, records = null
         try {
           const km = keyMode(d.L.store, passphrase, encrypt);
           const index = readKeyIndex(d.L.store, km);
-          const missing = content.rows.filter(r => !index.has(km.name(r.key)));
-          d.packs = writePacks({ storeDir: d.L.store, items: missing.map(r => ({ key: r.key, size: r.size, load: loader(r) })), passphrase, encrypt, km });
+          const missing = [];
+          let newBytes = 0;
+          for (const row of content.rows) {
+            // A keyed name belongs only to this destination's salt and passphrase.
+            const indexKey = km.name(row.key);
+            if (index.has(indexKey)) continue;
+            missing.push({ key: row.key, indexKey, size: row.size, load: loader(row) });
+            newBytes += row.size;
+          }
+          d.packs = writePacks({ storeDir: d.L.store, items: missing, passphrase, encrypt, km });
           d.newRows = missing.length;
-          d.newBytes = missing.reduce((sum, r) => sum + r.size, 0);
+          d.newBytes = newBytes;
         } catch (e) { d.error = e.message; }
       }
       // The point keeps every row with its key; the bodies are in the packs.
-      db.exec('BEGIN');
       for (const [table] of CONTENT_TABLES) if (content.present.has(table)) db.exec(`UPDATE ${table} SET body = x''`);
       db.exec('COMMIT');
       fts = dropSearchIndexes(db);
@@ -344,13 +355,17 @@ function pruneDestinations({ destinations = [], retention, passphrase = '', encr
 // Each point adds one small pack; once MERGE_AT small packs exist they become one (or a few, PACK_LIMIT each), so a
 // location keeps tens of packs, not one per turn. A pack that cannot be opened with the current passphrase stays.
 function mergeSmallPacks({ storeDir, passphrase = '', encrypt = true }) {
-  if (!fs.existsSync(storeDir)) return null;
+  const names = listDir(storeDir).filter(n => PACK_RE.test(n));
+  if (names.length < MERGE_AT) return null;
+  const candidates = names.filter(n => {
+    try { return fs.statSync(path.join(storeDir, n)).size < SMALL_PACK; }
+    catch { return false; }
+  });
+  if (candidates.length < MERGE_AT) return null;
   const km = keyMode(storeDir, passphrase, encrypt);
-  const small = listDir(storeDir).filter(n => PACK_RE.test(n)).filter(n => {
-    try {
-      return fs.statSync(path.join(storeDir, n)).size < SMALL_PACK &&
-        fs.readFileSync(path.join(storeDir, n.replace(/\.agpack$/, '.keys')), 'utf8').split('\n', 1)[0] === km.header;
-    } catch { return false; }
+  const small = candidates.filter(n => {
+    try { return fs.readFileSync(path.join(storeDir, n.replace(/\.agpack$/, '.keys')), 'utf8').split('\n', 1)[0] === km.header; }
+    catch { return false; }
   }).sort();
   if (small.length < MERGE_AT) return null;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-merge-'));
@@ -372,10 +387,13 @@ function mergeSmallPacks({ storeDir, passphrase = '', encrypt = true }) {
       finally { a.close(); }
     }
     if (merged.length < 2) return null;
+    // Read all merged rows under one lock on the private temporary database.
+    mdb.exec('BEGIN');
     const get = mdb.prepare('SELECT body FROM e WHERE key=?');
     const items = mdb.prepare('SELECT key, length(body) AS size FROM e ORDER BY key').all()
       .map(row => ({ key: row.key, size: Number(row.size) || 0, load: () => get.get(row.key).body }));
     const written = writePacks({ storeDir, items, passphrase, encrypt, km });
+    mdb.exec('COMMIT');
     for (const name of merged) {
       fs.rmSync(path.join(storeDir, name.replace(/\.agpack$/, '.keys')), { force: true });
       fs.rmSync(path.join(storeDir, name), { force: true });
@@ -397,7 +415,8 @@ function fillIncremental({ dbFile, storeDir, passphrase = '', incremental }) {
     for (const [table] of CONTENT_TABLES) {
       if ((counts[table] || 0) !== Number((incremental.tables || {})[table] || 0)) throw Error(T('증분 백업의 행 수가 기록과 다릅니다: {0}', table));
     }
-    const need = new Map(rows.map(r => [r.key, r]));
+    const need = new Map();
+    for (const row of rows) need.set(row.key, row);
     const update = new Map(CONTENT_TABLES.filter(([t]) => present.has(t)).map(([t]) => [t, db.prepare(`UPDATE ${t} SET body=? WHERE hash=?`)]));
     let filled = 0, used = 0;
     const unreadable = [];
@@ -410,10 +429,11 @@ function fillIncremental({ dbFile, storeDir, passphrase = '', incremental }) {
       try {
         db.exec('BEGIN');
         for (const item of a.bundle.files) {
-          const body = a.extractBuffer(item);
           const want = need.get(item.path);
+          const { body, sha256: storedHash } = a.readRow(item, !!want && !want.done);
           if (!want || want.done) continue;
-          let bytes = body, expected = want.hash;
+          // Raw objects and standalone chunks are hashed over exactly the bytes readRow verified.
+          let bytes = body, actual = storedHash, expected = want.hash;
           if (want.table === 'content_chunks') {
             if (!present.has('object_parts') && body.length === want.plainSize) {
               expected = incremental.rawChunkHashes?.[want.key] ?? want.hash;
@@ -421,10 +441,11 @@ function fillIncremental({ dbFile, storeDir, passphrase = '', incremental }) {
               // Studio hashes the original bytes before raw DEFLATE (studio-objects.js).
               try { bytes = inflateRawSync(body, { maxOutputLength: 512 * 1024 }); }
               catch { throw Error(T('조각 해시가 맞지 않습니다: {0}', item.path)); }
+              actual = sha256(bytes);
             }
             if (bytes.length !== want.plainSize) throw Error(T('조각 해시가 맞지 않습니다: {0}', item.path));
           }
-          if (sha256(bytes) !== expected) throw Error(T('조각 해시가 맞지 않습니다: {0}', item.path));
+          if (actual !== expected) throw Error(T('조각 해시가 맞지 않습니다: {0}', item.path));
           update.get(want.table).run(body, want.hash);
           want.done = true; filled++; hits++;
         }
@@ -446,7 +467,7 @@ function fillIncremental({ dbFile, storeDir, passphrase = '', incremental }) {
 }
 
 // For the status page: what a location holds (counts, bytes, newest point and full, older-layout archives).
-function summarizeDestination(directory) {
+function summarizeDestination(directory, scheduleOnly = false) {
   const out = { exists: false, points: 0, fulls: 0, packs: 0, bytes: 0, lastPoint: null, lastFull: null, legacy: { count: 0, bytes: 0 } };
   if (!directory) return out;
   try { out.exists = fs.statSync(directory).isDirectory(); } catch { return out; }
@@ -461,6 +482,9 @@ function summarizeDestination(directory) {
   };
   scan(L.points, POINT_RE, (n, st, m) => { out.points++; out.bytes += st.size; const t = stampTime(m[1]); if (!(out.lastPoint >= t)) out.lastPoint = t; });
   scan(L.full, FULL_RE, (n, st, m) => { out.fulls++; out.bytes += st.size; const t = stampTime(m[1]); if (!(out.lastFull >= t)) out.lastFull = t; });
+  // The automatic full-backup schedule only needs the points and fulls. Avoid walking
+  // every pack, key list and legacy archive on the server thread, especially on a NAS.
+  if (scheduleOnly === true) return out;
   scan(L.store, /^pack-.+\.(?:agpack|keys)$/, (n, st) => { if (n.endsWith('.agpack')) out.packs++; out.bytes += st.size; });
   scan(directory, LEGACY_RE, (n, st) => { out.legacy.count++; out.legacy.bytes += st.size; });
   return out;

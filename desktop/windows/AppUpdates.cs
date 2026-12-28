@@ -139,7 +139,9 @@ namespace AccStudio
                             }
                         }
                     }
-                    using (var stream = File.OpenRead(file)) await Task.Run(() => Verify(stream, asset), token);
+                    using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 131072,
+                        FileOptions.SequentialScan))
+                        await Task.Run(() => Verify(stream, asset), token);
                     return file;
                 }
                 catch {

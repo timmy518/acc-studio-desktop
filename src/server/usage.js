@@ -2,7 +2,7 @@
 // Token normalization and usage accounting. The server owns the ledger, model
 // discovery and subscription polling; getters keep those inputs current.
 const { T } = require('./i18n');
-const num = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
+function num(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
 const kstCalendar = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' });
 function kstDay(ts) {
   const date = new Date(ts);
@@ -29,6 +29,22 @@ function addCodexCall(totals, model, call) {
 
 // Arithmetic on calendar labels, independent of the browser and host time zones.
 const DAY = 86400000;
+// Ledger rows usually cluster on the same Seoul day. Reuse just the last
+// label within a report. Keep historical offsets and DST on the Intl path.
+function reportCalendar() {
+  const modern = Date.UTC(1990, 0, 1);
+  let lastDay, label;
+  return ts => {
+    const ms = typeof ts === 'string' ? Date.parse(ts) : new Date(ts).getTime();
+    if (!(ms >= modern)) return kstDay(ms);
+    const day = Math.floor((ms + 9 * 3600000) / DAY);
+    if (day !== lastDay) {
+      label = kstCalendar.format(ms);
+      lastDay = day;
+    }
+    return label;
+  };
+}
 function shiftDay(day, delta) {
   return new Date(Date.parse(day) + delta * DAY).toISOString().slice(0, 10);
 }
@@ -110,11 +126,15 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
     const last = new Map(), costs = new Map();
     for (const r of rows) {
       if (r.agent !== 'claude') continue;
-      const total = Number(r.cost), k = r.session_id || '', prev = k ? last.get(k) : undefined, est = claudeEstimate(r);
+      const total = Number(r.cost), k = r.session_id || '', prev = k ? last.get(k) : undefined;
       let c;
-      if (!(total > 0)) c = est; // no total (an error before any call): the tokens, if any
+      if (!(total > 0)) c = claudeEstimate(r); // no total (an error before any call): the tokens, if any
       else if (prev !== undefined && total >= prev) { c = total - prev; last.set(k, total); }
-      else { c = est !== null && total > est * 1.5 + 0.05 ? est : total; if (k) last.set(k, total); }
+      else {
+        const est = claudeEstimate(r);
+        c = est !== null && total > est * 1.5 + 0.05 ? est : total;
+        if (k) last.set(k, total);
+      }
       costs.set(r, c == null ? null : c);
     }
     return costs;
@@ -182,7 +202,9 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
     const totals = { today: trio(), week: trio(), all: trio(), selected: trio() };
     // Price the full ledger before filtering. A resumed Claude session's first
     // turn in the range may include a balance from before the chosen start.
-    const byDay = new Map(), models = new Map(), claudeCosts = claudeTurnCosts(), recent = [];
+    const rows = getUsageLog(), dayOf = reportCalendar();
+    const byDay = new Map(), models = new Map(), claudeCosts = claudeTurnCosts(rows), recent = [];
+    let nextRecent = 0;
     let earliest = today;
     const inRange = d => (!from || d >= from) && d <= to;
     function bucket(d, key, fn) {
@@ -197,15 +219,16 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
       fn(row[key]);
     }
     const modelRow = (mk, agent, model, sub) => { let m = models.get(mk); if (!m) { m = { agent, model, ...(sub ? { sub: true, agents: 0 } : {}), ...blank(), levels: {} }; models.set(mk, m); } return m; };
-    for (const r of getUsageLog()) {
-      const d = kstDay(r.ts); const key = r.kind === 'helper' ? 'helper' : asAgent(r.agent);
-      let cost = r.agent === 'claude' ? (claudeCosts.has(r) ? claudeCosts.get(r) : null) : apiEquivalent(r);
+    for (const r of rows) {
+      const d = dayOf(r.ts); const key = r.kind === 'helper' ? 'helper' : asAgent(r.agent);
+      let cost = r.agent === 'claude' ? (claudeCosts.get(r) ?? null) : apiEquivalent(r);
       const sub = r.agent === 'claude' && r.kind !== 'helper' && r.sub ? r.sub : null, subCost = sub ? subTokenCost(r) : null;
       if (subCost !== null && cost !== null) cost = Math.max(0, cost - subCost); // the CLI's cost of a turn covers its subagents, which have rows of their own
       bucket(d, key, acc => add(acc, r, cost));
       if (sub) bucket(d, 'claude_sub', acc => addSub(acc, num(sub.n), sub, subCost));
       if (!inRange(d)) continue;
-      recent.push(r);
+      recent[nextRecent] = r;
+      nextRecent = (nextRecent + 1) % 15;
       // per model over the same days as the chart; an Antigravity model is one row whatever its level, with the levels counted inside
       const raw = r.model || T('(기본)'), lv = r.agent === 'antigravity' ? (raw.match(/-(minimal|low|medium|high|xhigh)$/) || [])[1] : '';
       const name = lv ? raw.slice(0, -lv.length - 1) : raw;
@@ -223,7 +246,7 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
       ids.add(t.thread);
     };
     for (const t of getChildUsage()) {
-      const d = kstDay(t.ts), rec = { agent: 'codex', model: t.model || '', input: t.input, cached: t.cached, cache_write: t.cache_write, output: t.output };
+      const d = dayOf(t.ts), rec = { agent: 'codex', model: t.model || '', input: t.input, cached: t.cached, cache_write: t.cache_write, output: t.output };
       const price = apiEquivalent(rec);
       bucket(d, 'codex_sub', acc => threadPart(acc, t, rec, price));
       if (inRange(d)) threadPart(modelRow('codex|' + (rec.model || T('(기본)')) + '|sub', 'codex', rec.model || T('(기본)'), true), t, rec, price);
@@ -238,7 +261,7 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
       });
     return { now: new Date(now).toISOString(), range: { from: start, to, today, span }, days: dayList, totals,
       models: [...models.values()].sort((a, b) => (Number(!!a.sub) - Number(!!b.sub)) || (b.turns - a.turns)),
-      limits: getLimitsReport(root), recent: recent.slice(-15).reverse(), records: getUsageLog().length };
+      limits: getLimitsReport(root), recent: recent.slice(nextRecent).concat(recent.slice(0, nextRecent)).reverse(), records: rows.length };
   }
 
   return { claudeUsage, codexUsage, agyUsage, claudeTokenCost, subTokenCost, claudeEstimate, claudeTurnCosts, apiEquivalent, accountUsage, usageReport };

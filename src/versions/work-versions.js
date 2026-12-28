@@ -9,15 +9,9 @@ const { DatabaseSync } = require('node:sqlite');
 const hash = data => crypto.createHash('sha256').update(data).digest('hex');
 const id = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
-const { captureMaterials, gitHead, configFiles, sensitive, utf8 } = require('./version-inputs');
-const { privateFile, secretDir } = require('./file-journal');
-const privateName = name => sensitive(name) || secretDir.test(name) || privateFile.test(name);
-const ignore = new Set(['.git', '.jj', '.dolt', 'node_modules', '.venv', 'venv', '__pycache__', '.ssh', '.aws', '.gnupg', '.gradle', '.next', 'dist', 'build', 'target']);
-const MAX_FILE_BYTES = Number(process.env.WORK_MAX_FILE_BYTES) || 512 * 1024 * 1024;
-const MAX_TOTAL_BYTES = Number(process.env.WORK_MAX_TOTAL_BYTES) || 2 * 1024 * 1024 * 1024;
-const MAX_ENTRIES = Number(process.env.WORK_MAX_ENTRIES) || 50000;
-const FULL_MODE_MAX_FILES = 3000;
-const FULL_MODE_MAX_BYTES = 100 * 1024 * 1024;
+const { captureMaterials, gitHead, configFiles, utf8 } = require('./version-inputs');
+const { secretDir } = require('./file-journal');
+const { SnapshotTree, snapshotFilter, safeParents, privateName, ignore, MAX_FILE_BYTES } = require('./snapshot-tree');
 const PREVIEW_MAX_BYTES = Number(process.env.WORK_DIFF_MAX_BYTES) || 16 * 1024 * 1024; // file and material contents are shown in full up to this size, the same limit as the change-history view
 const normDir = p => (process.platform === 'win32' ? p.toLowerCase() : p);
 const inside = (root, file) => { const rel = path.relative(root, file); return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel); };
@@ -29,12 +23,6 @@ const realish = p => {
   return abs;
 };
 const normAbs = p => normDir(realish(p));
-const nativeReal = p => {
-  const abs = path.resolve(p);
-  try { return fs.realpathSync.native(abs); } catch {}
-  try { return path.join(fs.realpathSync.native(path.dirname(abs)), path.basename(abs)); } catch {}
-  return abs;
-};
 const WATCH_KEEP_MS = 2 * 3600 * 1000; // ended turns stay comparable for two hours
 const { recordScope } = require('./record-scope');
 const MTIME_SLACK_MS = 2000; // a file modified this long after another turn ended cannot be that turn's write
@@ -60,31 +48,6 @@ const porcelainPaths = out => {
 const autoPushReason = (runId, conv, agent) => ['auto-push turn ' + String(runId).slice(0, 8), conv ? 'conv ' + String(conv).slice(0, 8) : '', agent || ''].filter(Boolean).join(' · ');
 // the turn's model rides along so the commit credits it by name ("Claude Opus 5.5"), see studio/vcs/coauthors.js
 const turnAgent = (job, result) => ({ agent: job.agent, model: (result && result.model) || job.model || null });
-function snapshotFilter(store, root) {
-  // By default the server creates branch copies under handoff/state/projects.
-  // Only a recorded copy can use that parent. Keep exclusions inside the copy.
-  const copy = store.isVerifiedCopy(root);
-  const realState = nativeReal(store.state);
-  const excluded = [store.state, ...(store.autoExcludes || [])].filter(Boolean).map(nativeReal)
-    .filter(dir => !copy || !inside(dir, realState));
-  const realRoot = nativeReal(root);
-  const privateRoot = realRoot.split(path.sep).some(p => secretDir.test(p) && !(copy && /^handoff$/i.test(p)));
-  return (full, parts) => privateRoot || parts.some(privateName) || excluded.some(dir => inside(dir, nativeReal(full)));
-}
-
-// Check from the root down, before resolving a file through any of its parents.
-// Missing directories are legitimate for a newly created file.
-function safeParents(file, root = path.parse(file).root) {
-  let dir = root;
-  for (const part of path.relative(root, file).split(path.sep).slice(0, -1)) {
-    dir = path.join(dir, part);
-    try {
-      const st = fs.lstatSync(dir);
-      if (st.isSymbolicLink() || !st.isDirectory()) return false;
-    } catch (e) { return e.code === 'ENOENT'; }
-  }
-  return true;
-}
 function isExcludedAutoPath(absPath, extraExcludes = [], registered = false) {
   if (!absPath || typeof absPath !== 'string' || absPath.includes('\0')) return true;
   const resolved = path.resolve(absPath);
@@ -129,14 +92,18 @@ function coveredBySnapshot(store, job, file) {
 }
 const objects=require('../studio/core/studio-objects');
 const {changedFiles:diff,workDiff} = require('./work-diff');
-class WorkVersions {
+const { enableWal, initVersionQueries, listRuns, summaryRows, conversationRows, changeFiles } = require('./version-queries');
+const { readCheckpoint, completionRecord, recordDetail } = require('./version-records');
+class WorkVersions extends SnapshotTree {
   constructor(state, area) {
+    super();
     require('../studio/ops/studio-secrets').capture();
     this.area = fs.realpathSync(area);
     this.library = process.env.WORK_VERSION_LIBRARY ? fs.realpathSync(process.env.WORK_VERSION_LIBRARY) : null;
     fs.mkdirSync(state, {recursive:true});
     this.db = new DatabaseSync(path.join(state, 'work-versions.sqlite'));
-    this.db.exec(`PRAGMA busy_timeout=15000; PRAGMA journal_mode=WAL;
+    enableWal(this.db);
+    this.db.exec(`
       CREATE TABLE IF NOT EXISTS objects (hash TEXT PRIMARY KEY, body BLOB NOT NULL);
       CREATE TABLE IF NOT EXISTS spaces (folder TEXT PRIMARY KEY, project TEXT NOT NULL, head TEXT);
       CREATE TABLE IF NOT EXISTS forks (folder TEXT PRIMARY KEY, point TEXT NOT NULL);
@@ -159,6 +126,7 @@ class WorkVersions {
             (SELECT head FROM spaces WHERE spaces.folder=forks.folder));`);
       }
       this.db.exec('CREATE INDEX IF NOT EXISTS forks_source ON forks(source); CREATE INDEX IF NOT EXISTS runs_parent ON runs(parent)');
+      initVersionQueries(this.db);
     });
     objects.initObjects(this.db);
     this.state=state;
@@ -170,19 +138,14 @@ class WorkVersions {
     this._runJob = new Map(); // active version-space run -> jobId
     this.contextIndex = new (require('../studio/ops/studio-context-index').ContextIndex)(this.db);
     require('./version-corrections').initHistoryView(this.db);
-    this.studio=new (require('../studio/core/studio').Studio)(this);
+    // Serialize the Studio schema check and ALTERs when two windows open an old store.
+    const { Studio } = require('../studio/core/studio');
+    this.studio = this.tx(() => new Studio(this));
     require('../studio/core/studio-operations').start(this.studio);
   }
   tx(fn) { this.db.exec('BEGIN IMMEDIATE'); try {const result=fn(); this.db.exec('COMMIT'); return result;} catch(e){this.db.exec('ROLLBACK'); throw e;} }
-  isVerifiedCopy(dir) {
-    if (!dir || !fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return false;
-    const realDir = nativeReal(dir), realArea = nativeReal(this.area), realState = nativeReal(this.state);
-    if (normDir(path.dirname(realDir)) !== normDir(realArea) || !inside(realState, realArea)) return false;
-    const base = path.basename(realDir);
-    if (normDir(path.basename(dir)) !== normDir(base)) return false;
-    const stored = path.join(this.area, base);
-    return !!this.db.prepare(`SELECT 1 FROM studio_checkouts c JOIN studio_tasks t ON t.id=c.task AND t.folder=c.folder WHERE c.folder=? OR c.folder=?
-      UNION ALL SELECT 1 FROM forks f JOIN spaces s ON s.folder=f.folder WHERE f.folder=? OR f.folder=?`).get(realDir, stored, realDir, stored);
+  prepareTurnSnapshots(job, phase, shouldVersion, excludes = this.autoExcludes || []) {
+    return require('./snapshot-service').prepareTurnSnapshots(this, job, phase, shouldVersion, excludes);
   }
   put(buffer) { return objects.put(this.db,buffer); }
   // ---- turn watch registry: which running turn watched which folder and claimed which file ----
@@ -353,125 +316,6 @@ class WorkVersions {
     }
     return res;
   }
-  snapshotGit(folder, incremental = true) {
-    const real = fs.realpathSync(folder);
-    if (!fs.existsSync(path.join(real, '.git'))) return null;
-    const res = spawnSync('git', ['-c', 'safe.directory=*', '-C', real, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
-      windowsHide: true, timeout: 10000, maxBuffer: 32 * 1024 * 1024,
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }
-    });
-    if (res.status !== 0 || !res.stdout) return null;
-    const list = res.stdout.toString('utf8').split('\0').filter(Boolean);
-    const files = Object.create(null), dirSet = new Set(), skipped = [];
-    let bytes = 0, count = 0;
-    const prevCache = incremental ? this._snapCache.get(normDir(real)) : null;
-    const nextCache = new Map();
-    const freshCutoff = Date.now() - 2000;
-    const excluded = snapshotFilter(this, real);
-    for (const rawRel of list) {
-      const rel = rawRel.split('\\').join('/');
-      const parts = rel.split('/');
-      if (parts.some(p => ignore.has(p))) continue;
-      if (++count > MAX_ENTRIES) throw Error(T`작업 폴더 항목 한도(${MAX_ENTRIES}) 초과`);
-      const full = path.join(real, ...parts);
-      if (parts.includes('..') || !inside(real, full) || excluded(full, parts) || !safeParents(full, real)) { skipped.push(rel); continue; }
-      let stat;
-      try { stat = fs.lstatSync(full); } catch { continue; }
-      if (stat.isSymbolicLink() || !stat.isFile()) { if (stat.isSymbolicLink()) skipped.push(rel); continue; }
-      if (stat.size > MAX_FILE_BYTES || bytes + stat.size > MAX_TOTAL_BYTES) { skipped.push(rel); continue; }
-      const cached = prevCache && prevCache.get(rel);
-      let key;
-      if (cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs && stat.mtimeMs < freshCutoff) {
-        key = cached.key;
-      } else {
-        try {
-          key = objects.putFile(this.db, full, stat.size);
-          const end = fs.statSync(full);
-          if (end.size !== stat.size || end.mtimeMs !== stat.mtimeMs) { skipped.push(rel); continue; }
-        } catch { skipped.push(rel); continue; }
-      }
-      files[rel] = key; bytes += stat.size;
-      nextCache.set(rel, { size: stat.size, mtimeMs: stat.mtimeMs, key });
-      for (let i = 1; i < parts.length; i++) dirSet.add(parts.slice(0, i).join('/'));
-    }
-    this._snapCache.set(normDir(real), nextCache);
-    return { files, dirs: [...dirSet].sort(), skipped };
-  }
-  snapshotProject(folder, incremental = true) {
-    const real = fs.realpathSync(folder);
-    if (fs.existsSync(path.join(real, '.git'))) {
-      const gitSnap = this.snapshotGit(real, incremental);
-      if (gitSnap) return gitSnap;
-    }
-    return this.snapshot(real, incremental);
-  }
-  snapshot(folder, incremental = false) {
-    const real = fs.realpathSync(folder);
-    if (fs.existsSync(path.join(real, '.git')) && fs.existsSync(path.join(real, '.gitignore'))) {
-      const gitSnap = this.snapshotGit(real, incremental);
-      if (gitSnap) return gitSnap;
-    }
-    const files=Object.create(null), dirs=[], skipped=[]; let bytes=0, count=0;
-    const prevCache = incremental ? this._snapCache.get(normDir(real)) : null;
-    const nextCache = new Map();
-    const freshCutoff = Date.now() - 2000;
-    const excluded = snapshotFilter(this, real);
-    const visit = (dir) => {
-      for (const entry of fs.readdirSync(dir,{withFileTypes:true})) {
-        const full=path.join(dir,entry.name), rel=path.relative(real,full).split(path.sep).join('/');
-        if(ignore.has(entry.name)) continue;
-        if(++count>MAX_ENTRIES) throw Error(T`작업 폴더 항목 한도(${MAX_ENTRIES}) 초과`);
-        if(entry.isSymbolicLink() || excluded(full, [entry.name])) {skipped.push(rel);continue;}
-        if(entry.isDirectory()) {dirs.push(rel);visit(full);continue;}
-        if(!entry.isFile()) {skipped.push(rel);continue;}
-        const stat=fs.statSync(full);
-        if(stat.size>MAX_FILE_BYTES || bytes+stat.size>MAX_TOTAL_BYTES){skipped.push(rel);continue;}
-        const cached = prevCache && prevCache.get(rel);
-        let key;
-        if (cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs && stat.mtimeMs < freshCutoff) {
-          key = cached.key;
-        } else {
-          key=objects.putFile(this.db,full,stat.size);
-          const end=fs.statSync(full);
-          if(end.size!==stat.size || stat.mtimeMs!==end.mtimeMs){skipped.push(rel);continue;}
-        }
-        files[rel]=key; bytes+=stat.size;
-        nextCache.set(rel, { size: stat.size, mtimeMs: stat.mtimeMs, key });
-      }
-    };
-    visit(real);
-    this._snapCache.set(normDir(real), nextCache);
-    return {files,dirs,skipped};
-  }
-  snapshotIncremental(folder) { return this.snapshot(folder, true); }
-  assessFolderScale(folder) {
-    const real = fs.realpathSync(folder);
-    if (fs.existsSync(path.join(real, '.git'))) {
-      const res = spawnSync('git', ['-c', 'safe.directory=*', '-C', real, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
-        windowsHide: true, timeout: 6000, maxBuffer: 32 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }
-      });
-      if (res.status === 0 && res.stdout) {
-        const count = res.stdout.toString('utf8').split('\0').filter(Boolean).length;
-        return { trackMode: count > 1500 ? 'touched' : 'full', isGit: true, files: count };
-      }
-      return { trackMode: 'full', isGit: true };
-    }
-    let files = 0, bytes = 0, over = false;
-    const visit = dir => {
-      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (ignore.has(e.name) || e.isSymbolicLink()) continue;
-        const full = path.join(dir, e.name);
-        if (e.isDirectory()) { visit(full); if (over) return; }
-        else if (e.isFile()) {
-          files++;
-          try { bytes += fs.statSync(full).size; } catch {}
-          if (files > FULL_MODE_MAX_FILES || bytes > FULL_MODE_MAX_BYTES) { over = true; return; }
-        }
-      }
-    };
-    try { visit(real); } catch { over = true; }
-    return { trackMode: over ? 'touched' : 'full', isGit: false, files, bytes };
-  }
   scopeFor(job) {
     if (!job) return null;
     if (!this.recordScopes.has(job)) {
@@ -481,13 +325,13 @@ class WorkVersions {
     return this.recordScopes.get(job);
   }
   canSnapshotCwd(job) { return this.scopeFor(job)?.cwd !== false; }
-  captureAutoCwdBaseline(cwd, existingBaselines = [], extraExcludes = [], job = null) {
+  captureAutoCwdBaseline(cwd, existingBaselines = [], extraExcludes = [], job = null, prepared) {
     if (!this.canSnapshotCwd(job)) return null;
-    const baseline = this._captureAutoCwdBaseline(cwd, existingBaselines, extraExcludes);
+    const baseline = this._captureAutoCwdBaseline(cwd, existingBaselines, extraExcludes, prepared);
     if (baseline && job) this.watchBegin(job, [baseline.folder]);
     return baseline;
   }
-  _captureAutoCwdBaseline(cwd, existingBaselines = [], extraExcludes = []) {
+  autoFolder(cwd, existingBaselines = [], extraExcludes = []) {
     try {
       if (!cwd || !fs.existsSync(cwd)) return null;
       const real = fs.realpathSync(cwd);
@@ -499,21 +343,29 @@ class WorkVersions {
       const realNorm = normDir(real);
       if (existingBaselines.some(b => normDir(b.folder) === realNorm)) return null;
       if (this.listRegisteredProjects().some(r => { try { return normDir(fs.realpathSync(r.folder)) === realNorm; } catch { return false; } })) return null;
-      const scale = this.assessFolderScale(real);
-      if (scale.trackMode !== 'full') return null;
-      const base = this.snapshotProject(real, true);
+      return real;
+    } catch { return null; }
+  }
+  _captureAutoCwdBaseline(cwd, existingBaselines = [], extraExcludes = [], prepared) {
+    try {
+      const real = this.autoFolder(cwd, existingBaselines, extraExcludes);
+      if (!real) return null;
+      const realNorm = normDir(real);
+      const scan = prepared?.('auto', real);
+      if (scan ? scan.skip : this.assessFolderScale(real).trackMode !== 'full') return null;
+      const base = scan ? scan.snapshot : this.snapshotProject(real, true);
       return {
         project_id: 'auto-' + hash(realNorm).slice(0, 12),
         name: path.basename(real) || real,
         folder: real,
         base,
-        gitHeadBefore: gitHead(real),
+        gitHeadBefore: scan ? scan.head : gitHead(real),
         registered: false,
         autoPush: false
       };
     } catch { return null; }
   }
-  captureRegisteredBaselines(excludeFolder = null, job = null) {
+  registeredTargets(excludeFolder = null, job = null) {
     let excludeNorm = '';
     if (excludeFolder) {
       try { excludeNorm = normDir(fs.realpathSync(excludeFolder)); } catch { excludeNorm = normDir(path.resolve(excludeFolder)); }
@@ -529,9 +381,19 @@ class WorkVersions {
         const real = fs.realpathSync(reg.folder);
         if (excludeNorm && normDir(real) === excludeNorm) continue;
         if (scope && !scope.registered(normDir(real))) continue;
-        const base = this.snapshotProject(real, true);
-        baselines.push({ project_id: reg.project_id, name: reg.name, folder: real, base, gitHeadBefore: gitHead(real) });
+        baselines.push({ project_id: reg.project_id, name: reg.name, folder: real });
       } catch { /* ignore unavailable or offline registered folder */ }
+    }
+    return baselines;
+  }
+  captureRegisteredBaselines(excludeFolder = null, job = null, prepared) {
+    const baselines = [];
+    for (const target of this.registeredTargets(excludeFolder, job)) {
+      try {
+        const scan = prepared?.('project', target.folder);
+        const base = scan ? scan.snapshot : this.snapshotProject(target.folder, true);
+        baselines.push({ ...target, base, gitHeadBefore: scan ? scan.head : gitHead(target.folder) });
+      } catch { /* offline or removed after enumeration */ }
     }
     if (job) this.watchBegin(job, baselines.map(b => b.folder));
     return baselines;
@@ -637,6 +499,7 @@ class WorkVersions {
       const changes = diff(baseFiles, afterFiles);
       if (!changes.length) continue;
       try {
+        const touchedHead = gitHead(target.folder);
         this.tx(() => {
           this.db.prepare('INSERT OR IGNORE INTO spaces VALUES (?,?,NULL)').run(target.folder, target.project_id);
           const space = this.db.prepare('SELECT * FROM spaces WHERE folder=?').get(target.folder);
@@ -646,7 +509,7 @@ class WorkVersions {
           const cfg = { ...config, projectInstructionFiles: {} };
           const initial = {
             definitionRevision: null,
-            gitHead: gitHead(target.folder),
+            gitHead: touchedHead,
             materials: [],
             branchPoint: null,
             reviewOf: job.reviewOf || null,
@@ -668,7 +531,6 @@ class WorkVersions {
             prompt,
             configVersion: hash(JSON.stringify(cfg)),
             workflowVersion: hash(JSON.stringify(workflow)),
-            contextVersion: hash(prompt),
             attachments: [],
             base,
             captureMode: 'touched',
@@ -693,7 +555,7 @@ class WorkVersions {
             model: result.model || null,
             session: job.sessionId || job.root || null,
             usage: result.usage || null,
-            gitHead: gitHead(target.folder),
+            gitHead: touchedHead,
             gitCheckpoint: job.snapshot?.commit || null,
             after,
             changes
@@ -749,7 +611,7 @@ class WorkVersions {
     try { if (typeof this.onAutoPushFail === 'function') this.onAutoPushFail({ project: info.projectId, folder: info.folder || null, error: res.error, retried: attempt > 0 }); } catch {}
     return res;
   }
-  commitWatchedChanges(baselines, job, config, workflow, prompt, result) {
+  commitWatchedChanges(baselines, job, config, workflow, prompt, result, prepared) {
     if (!Array.isArray(baselines) || !baselines.length) return [];
     this.watchBegin(job, baselines.map(b => b && b.folder).filter(Boolean)); // also covers baselines captured without the job
     const watched = this.watchEnd(job, { settle: false });
@@ -760,8 +622,9 @@ class WorkVersions {
       let after = null, gitHeadAfter = null;
       try {
         if (!fs.existsSync(item.folder)) continue;
-        after = this.snapshotProject(item.folder, true);
-        gitHeadAfter = gitHead(item.folder);
+        const scan = prepared?.('project', item.folder);
+        after = scan ? scan.snapshot : this.snapshotProject(item.folder, true);
+        gitHeadAfter = scan ? scan.head : gitHead(item.folder);
       } catch { continue; }
       const attr = this.attribute(job, item.folder, diff(item.base.files, after.files));
       const changes = attr.own; // only files this turn wrote; other turns' and unattributable files are listed, not taken
@@ -798,7 +661,6 @@ class WorkVersions {
             prompt,
             configVersion: hash(JSON.stringify(cfg)),
             workflowVersion: hash(JSON.stringify(workflow)),
-            contextVersion: hash(prompt),
             attachments: [],
             base: item.base,
             registered: item.registered !== false,
@@ -959,10 +821,11 @@ class WorkVersions {
     return m;
   }
   handoff(cwd) {
-    const r=this.db.prepare('SELECT s.head,r.folder,r.final,r.initial FROM spaces s JOIN runs r ON r.id=s.head WHERE s.folder=?').get(fs.realpathSync(cwd));
-    if(!r || r.folder===fs.realpathSync(cwd))return '';
+    const folder=fs.realpathSync(cwd);
+    const r=this.db.prepare('SELECT s.head,r.folder,r.final,r.initial FROM spaces s JOIN runs r ON r.id=s.head WHERE s.folder=?').get(folder);
+    if(!r || r.folder===folder)return '';
     const prev=JSON.parse(r.initial),final=JSON.parse(r.final);
-    const point=this.db.prepare('SELECT point FROM forks WHERE folder=?').get(fs.realpathSync(cwd))?.point;
+    const point=this.db.prepare('SELECT point FROM forks WHERE folder=?').get(folder)?.point;
     const details=point==='before'?'시작 전 파일을 복원했습니다.':JSON.stringify({result:final?.answer,changed:final?.changes.map(c=>c.file),error:final?.error}).slice(0,3000);
     return '[분기된 작업 이력 · 이전 요청은 참고용] '+r.head+'\n'+prev.request.slice(0,1200)+'\n'+details;
   }
@@ -972,7 +835,7 @@ class WorkVersions {
   }
   compareFiles(version,params) { return workDiff(this.db,version,params,null,{review:this.review(version)}); }
   file(version,name){
-    const r=this.record(version); const read=s=>{
+    const r=this.checkpoint(version); const read=s=>{
       const key=s && Object.hasOwn(s.files,name) && s.files[name];if(!key)return null;
       const bytes=objects.sizeOf(this.db,key);
       return (bytes<=PREVIEW_MAX_BYTES ? utf8(this.object(key)) : null)??{sha256:key,bytes};
@@ -991,33 +854,41 @@ class WorkVersions {
     return captureMaterials(manifest,folder,lib,pin?JSON.parse(pin.materials):[],key=>this.object(key));
   }
   material(version,key) {
-    const input=this.record(version).initial.materials?.find(row=>row.id===key);
+    const input=this.checkpoint(version).initial.materials?.find(row=>row.id===key);
     if(!input) throw Error(T('이 작업의 자료 목록에 없는 ID입니다'));
     const body=this.object(input.sha256);
     return {...input,content:body.length<=PREVIEW_MAX_BYTES?utf8(body):null};
   }
-  begin(job, config, workflow, prompt, materials=[]) {
+  begin(job, config, workflow, prompt, materials=[], prepared) {
     const folder=fs.realpathSync(job.cwd);
     if(!this.isAllowedFolder(folder)) throw Error(T('등록된 프로젝트 또는 시험 프로젝트 폴더에서만 실행할 수 있습니다'));
+    const declared = this.manifest(folder);
+    const known = this.db.prepare('SELECT project FROM spaces WHERE folder=?').get(folder);
+    if (declared.project_id && known && known.project !== declared.project_id) throw Error(T('기존 프로젝트 ID와 다릅니다'));
+    const scan = prepared?.('run', folder);
+    const base = scan ? scan.snapshot : this.snapshotIncremental(folder);
+    const head = scan ? scan.head : gitHead(folder);
+    for (const {data} of materials) this.put(data);
+    const attachments = (job.attachments || []).map(a => {
+      const bytes = fs.statSync(a.path).size;
+      return { name: a.name, path: a.path, type: a.type, bytes, sha256: objects.putFile(this.db, a.path, bytes) };
+    });
+    // Only immutable objects have been written so far. Select the current
+    // parent and overlapping runs under the same lock as the new record.
     return this.tx(()=>{
-      const declared=this.manifest(folder);
       this.db.prepare('INSERT OR IGNORE INTO spaces VALUES (?,?,NULL)').run(folder,declared.project_id||id());
       const space=this.db.prepare('SELECT * FROM spaces WHERE folder=?').get(folder);
       if(declared.project_id && space.project!==declared.project_id)throw Error(T('기존 프로젝트 ID와 다릅니다'));
-      const version=id(), base=this.snapshot(folder);
+      const version=id();
       const concurrent=this.db.prepare('SELECT id FROM runs WHERE folder=? AND final IS NULL').all(folder).filter(r=>this.active.has(r.id));
       for(const other of concurrent)this.event(other.id,'workspace.shared',{other:version});
       config={...config,projectInstructionFiles:configFiles(base.files)};
-      for (const {data} of materials) this.put(data);
       const origin=this.db.prepare('SELECT point FROM forks WHERE folder=?').get(folder);
-      const initial={definitionRevision:declared.definition_revision||null,gitHead:gitHead(folder),materials:materials.map(m=>m.ref),
+      const initial={definitionRevision:declared.definition_revision||null,gitHead:head,materials:materials.map(m=>m.ref),
         branchPoint:space.head && this.db.prepare('SELECT folder FROM runs WHERE id=?').get(space.head)?.folder!==folder ? origin?.point : null,
         reviewOf:job.reviewOf || null,relayFrom:job.relayFrom || null,relayKind:job.relayKind || null,concurrent:concurrent.map(r=>r.id),catalogVersion:declared.catalog_version||null,host:require('node:os').hostname(),root:job.root||null,resume:job.resumeId||null,parentJob:job.delegateFrom||null,teamRun:job.teamRun||null,debate:job.debateId||null,job:job.id,request:job.text,agent:job.agent,config,workflow,prompt,
-        configVersion:hash(JSON.stringify(config)),workflowVersion:hash(JSON.stringify(workflow)),contextVersion:hash(prompt),
-        attachments:(job.attachments||[]).map(a=>{
-          const bytes=fs.statSync(a.path).size;
-          return {name:a.name,path:a.path,type:a.type,bytes,sha256:objects.putFile(this.db,a.path,bytes)};
-        }),base};
+        configVersion:hash(JSON.stringify(config)),workflowVersion:hash(JSON.stringify(workflow)),
+        attachments,base};
       initial.promptSha256=hash(prompt);
       initial.contextVersion=hash(JSON.stringify({prompt:initial.promptSha256,attachments:initial.attachments.map(a=>a.sha256),materials:initial.materials.map(m=>m.sha256)}));
       this.db.prepare('INSERT INTO runs VALUES (?,?,?,?,?,?,NULL)').run(version,folder,space.project,space.head,now(),JSON.stringify(initial));
@@ -1066,69 +937,77 @@ class WorkVersions {
     }
     this.db.prepare('INSERT INTO events(run,at,type,body) VALUES(?,?,?,?)').run(version,now(),type,JSON.stringify(body));
   }
-  finish(version,job,result) {
+  finish(version,job,result,prepared) {
     if(!this.active.has(version)) return;
     let autoPushInfo = null;
     this.watchEnd(job,{settle:false});
-    try{this.tx(()=>{
-      const r=this.record(version);
-      let after=null, captureError=job.versionError || '';
-      try { after=this.snapshot(r.folder); } catch(e) {captureError=[captureError,e.message].filter(Boolean).join(' · ');}
-      if(captureError)job.versionError=captureError;
-      const all=after?diff(r.initial.base.files,after.files):[];
-      // A studio run works in its own folder; a window turn keeps only the files it wrote itself.
-      const attr=job.studio?null:this.attribute(job,r.folder,all);
-      const final={at:now(),ok:!!result.ok && !captureError,error:[result.error,captureError].filter(Boolean).join(' · ')||null,
-        executionOk:!!result.ok,captureError:captureError||null,answer:result.answer,model:result.model,session:job.sessionId||null,
-        usage:result.usage||null,gitHead:gitHead(r.folder),gitCheckpoint:job.snapshot?.commit||null,after,changes:attr?attr.own:all,
-        ...(attr?{foreign:attr.foreign,unknown:attr.unknown.map(c=>({file:c.file,change:c.change})),attribution:2}:{})};
-      if(attr)this._recordUnattributed(job,r.folder,attr.unknown,attr.related);
-      if(job.studio){
-        this.db.exec('SAVEPOINT frame_capture');
-        try {this.studio.runtime.capture(job,version,after,'end',result);this.db.exec('RELEASE frame_capture');}
-        catch(e){this.db.exec('ROLLBACK TO frame_capture; RELEASE frame_capture');job.versionError=e.message;final.ok=false;final.captureError=e.message;final.error=[final.error,e.message].filter(Boolean).join(' · ');}
-      }
-      this.db.prepare('UPDATE runs SET final=? WHERE id=? AND final IS NULL').run(JSON.stringify(final),version);
-      if(job.studio){const assignment=this.db.prepare('SELECT * FROM studio_assignments WHERE run=?').get(version);if(assignment)this.studio.config.observe(r.project,assignment);}
-      this.db.prepare('UPDATE spaces SET head=? WHERE folder=?').run(version,r.folder);
-      if(final.ok && !job.studio && final.changes?.length){
-        autoPushInfo={projectId:r.project,folder:r.folder,runId:version,agents:[turnAgent(job,result)],paths:final.changes.map(c=>c.file),
-          reason:autoPushReason(version,r.initial.root||job.root||job.sessionId,job.agent)};
-      }
-      // Archive lossless plaintext + auto-labels + active pre-edit decisions + FTS5 index + token-drop compaction check
-      try {
-        const latestRev = job.studio ? (this.db.prepare('SELECT tip FROM studio_tasks WHERE id=?').get(job.studio.task)?.tip || null)
-          : (this.db.prepare('SELECT main FROM studio_projects WHERE p=?').get(r.project)?.main || null);
-        const evRows = this.db.prepare("SELECT type, body FROM events WHERE run=? AND type IN ('tool.result','job.step') ORDER BY seq LIMIT 60").all(version);
-        const toolsText = evRows.map(e => {
-          try {
-            const b = JSON.parse(e.body);
-            if (e.type === 'tool.result') return `[tool:${b.toolId || ''} ${b.state || ''}] ${String(b.output || '').slice(0, 1200)}`;
-            if (e.type === 'job.step' && b.step) return `[step:${b.step.tool || b.step.kind || ''}] ${b.step.label || ''} ${String(b.step.detail || '').slice(0, 300)}`;
-          } catch {}
-          return '';
-        }).filter(Boolean).join('\n');
-        const convRoot = job.studio ? ('studio-task:' + job.studio.task) : (job.root || job.sessionId || job.resumeId || r.folder);
-        this.contextIndex.recordTurn({
-          projectId: r.project,
-          convRoot,
-          parentConv: job.forkFrom || job.crossFrom || null,
-          runId: version,
-          taskId: job.studio?.task || null,
-          revId: latestRev,
-          parentRevId: job.studio?.tip || null,
-          agent: job.agent,
-          requestText: r.initial.request || '',
-          answerText: result.answer || '',
-          toolsText,
-          changedFiles: (final.changes || []).map(c => c.file),
-          ok: final.ok
-        });
-        if (result.usage) {
-          this.contextIndex.observeUsage({ projectId: r.project, convRoot, sessionId: job.sessionId || job.resumeId, agent: job.agent, usage: result.usage });
+    try {
+      const row = this.db.prepare('SELECT folder FROM runs WHERE id=?').get(version);
+      if (!row) throw Error(T('작업 버전을 찾을 수 없습니다'));
+      const scan = prepared?.('run', row.folder);
+      let after = null, captureError = job.versionError || '';
+      try { after = scan ? scan.snapshot : this.snapshotIncremental(row.folder); }
+      catch (e) { captureError = [captureError, e.message].filter(Boolean).join(' · '); }
+      const head = scan ? scan.head : gitHead(row.folder);
+      if (captureError) job.versionError = captureError;
+      this.tx(() => {
+        const r = this.checkpoint(version);
+        if (r.final || r.folder !== row.folder) throw Error(T('작업 버전을 찾을 수 없습니다'));
+        const all=after?diff(r.initial.base.files,after.files):[];
+        // A studio run works in its own folder; a window turn keeps only the files it wrote itself.
+        const attr=job.studio?null:this.attribute(job,r.folder,all);
+        const final={at:now(),ok:!!result.ok && !captureError,error:[result.error,captureError].filter(Boolean).join(' · ')||null,
+          executionOk:!!result.ok,captureError:captureError||null,answer:result.answer,model:result.model,session:job.sessionId||null,
+          usage:result.usage||null,gitHead:head,gitCheckpoint:job.snapshot?.commit||null,after,changes:attr?attr.own:all,
+          ...(attr?{foreign:attr.foreign,unknown:attr.unknown.map(c=>({file:c.file,change:c.change})),attribution:2}:{})};
+        if(attr)this._recordUnattributed(job,r.folder,attr.unknown,attr.related);
+        if(job.studio){
+          this.db.exec('SAVEPOINT frame_capture');
+          try {this.studio.runtime.capture(job,version,after,'end',result);this.db.exec('RELEASE frame_capture');}
+          catch(e){this.db.exec('ROLLBACK TO frame_capture; RELEASE frame_capture');job.versionError=e.message;final.ok=false;final.captureError=e.message;final.error=[final.error,e.message].filter(Boolean).join(' · ');}
         }
-      } catch { /* context archiving must never break run finish */ }
-    });}finally{this.active.delete(version);this._runJob.delete(version);if(job.studio)this.db.prepare('DELETE FROM studio_runner_leases WHERE run=? AND worker=?').run(version,this.studio.worker);}
+        this.db.prepare('UPDATE runs SET final=? WHERE id=? AND final IS NULL').run(JSON.stringify(final),version);
+        if(job.studio){const assignment=this.db.prepare('SELECT * FROM studio_assignments WHERE run=?').get(version);if(assignment)this.studio.config.observe(r.project,assignment);}
+        this.db.prepare('UPDATE spaces SET head=? WHERE folder=?').run(version,r.folder);
+        if(final.ok && !job.studio && final.changes?.length){
+          autoPushInfo={projectId:r.project,folder:r.folder,runId:version,agents:[turnAgent(job,result)],paths:final.changes.map(c=>c.file),
+            reason:autoPushReason(version,r.initial.root||job.root||job.sessionId,job.agent)};
+        }
+        // Archive lossless plaintext + auto-labels + active pre-edit decisions + FTS5 index + token-drop compaction check
+        try {
+          const latestRev = job.studio ? (this.db.prepare('SELECT tip FROM studio_tasks WHERE id=?').get(job.studio.task)?.tip || null)
+            : (this.db.prepare('SELECT main FROM studio_projects WHERE p=?').get(r.project)?.main || null);
+          const evRows = this.db.prepare("SELECT type, body FROM events WHERE run=? AND type IN ('tool.result','job.step') ORDER BY seq LIMIT 60").all(version);
+          const toolsText = evRows.map(e => {
+            try {
+              const b = JSON.parse(e.body);
+              if (e.type === 'tool.result') return `[tool:${b.toolId || ''} ${b.state || ''}] ${String(b.output || '').slice(0, 1200)}`;
+              if (e.type === 'job.step' && b.step) return `[step:${b.step.tool || b.step.kind || ''}] ${b.step.label || ''} ${String(b.step.detail || '').slice(0, 300)}`;
+            } catch {}
+            return '';
+          }).filter(Boolean).join('\n');
+          const convRoot = job.studio ? ('studio-task:' + job.studio.task) : (job.root || job.sessionId || job.resumeId || r.folder);
+          this.contextIndex.recordTurn({
+            projectId: r.project,
+            convRoot,
+            parentConv: job.forkFrom || job.crossFrom || null,
+            runId: version,
+            taskId: job.studio?.task || null,
+            revId: latestRev,
+            parentRevId: job.studio?.tip || null,
+            agent: job.agent,
+            requestText: r.initial.request || '',
+            answerText: result.answer || '',
+            toolsText,
+            changedFiles: (final.changes || []).map(c => c.file),
+            ok: final.ok
+          });
+          if (result.usage) {
+            this.contextIndex.observeUsage({ projectId: r.project, convRoot, sessionId: job.sessionId || job.resumeId, agent: job.agent, usage: result.usage });
+          }
+        } catch { /* context archiving must never break run finish */ }
+      });
+    } finally {this.active.delete(version);this._runJob.delete(version);if(job.studio)this.db.prepare('DELETE FROM studio_runner_leases WHERE run=? AND worker=?').run(version,this.studio.worker);}
     if(autoPushInfo){
       setImmediate(()=>{
         try{ if(this.db.isOpen) this.studio?.catalog?.runAutoPush(this, autoPushInfo); }
@@ -1140,50 +1019,18 @@ class WorkVersions {
   detachedVersions() {
     return new Map(this.db.prepare('SELECT version, replacement FROM detached_versions').all().map(d => [d.version, d.replacement]));
   }
-  record(version) {
-    const r=this.db.prepare('SELECT * FROM runs WHERE id=?').get(version);
-    if(!r) throw Error(T('작업 버전을 찾을 수 없습니다'));
-    if (this.db.prepare('SELECT 1 FROM detached_versions WHERE version=?').get(version)) r.detached = true;
-    r.initial=JSON.parse(r.initial);r.final=JSON.parse(r.final);
-    const review = this.review(version);
-    if (review) {
-      r.reviewedCommits = review.commits;
-      r.final.changes = review.changes;
-      r.final.unknown = [];
-    }
-    r.status=r.final?(r.final.ok?'성공':'실패·중단'):(this.active.has(version)?'실행 중':'종료 기록 없음');
-    r.events=this.db.prepare('SELECT seq,at,type,body FROM events WHERE run=? ORDER BY seq').all(version).map(e=>({...e,body:JSON.parse(e.body)}));
-    const reported=r.events.filter(e=>e.type==='agent.ready').map(e=>e.body);
-    r.observedConfigVersion=hash(JSON.stringify({requested:r.initial.configVersion,model:r.final?.model??null,reported}));
-    r.children=this.db.prepare("SELECT id,folder,json_extract(initial,'$.agent') agent,substr(json_extract(initial,'$.request'),1,120) request FROM runs WHERE parent=? ORDER BY rowid").all(r.id);
-    r.branches=this.db.prepare('SELECT folder,point FROM forks WHERE source=? ORDER BY rowid').all(r.id);
-    const {job,parentJob,reviewOf,teamRun,debate,concurrent=[]}=r.initial;
-    r.related=this.db.prepare(`SELECT id,json_extract(initial,'$.agent') agent,substr(json_extract(initial,'$.request'),1,120) request
-      FROM runs WHERE id<>? AND (json_extract(initial,'$.job') IN (?,?) OR json_extract(initial,'$.parentJob')=?
-      OR json_extract(initial,'$.reviewOf')=? OR json_extract(initial,'$.teamRun')=? OR json_extract(initial,'$.debate')=?
-      OR id IN (SELECT value FROM json_each(?))) ORDER BY rowid`).all(r.id,parentJob??null,reviewOf??null,job,job,teamRun??null,debate??null,JSON.stringify(concurrent));
-    return r;
+  checkpoint(version) { return this.record(version, { checkpoint: true }); }
+  completionRecord(version) { return completionRecord(this.db, version); }
+  record(version, options) {
+    return options?.checkpoint ? readCheckpoint(this, version) : recordDetail(this, version);
   }
-  list(query='', offset=0, agent='', changedOnly=false, project=''){
-    return this.db.prepare(`SELECT r.id,r.project,coalesce(rp.name,r.project) AS projectName,r.parent,r.started,r.folder,
-      json_extract(r.initial,'$.agent') agent,json_extract(r.initial,'$.root') root,json_extract(r.final,'$.session') session,
-      json_extract(r.initial,'$.captureMode') captureMode,
-      substr(json_extract(r.initial,'$.request'),1,200) request,json_extract(r.final,'$.ok') ok,r.owned_changes changes
-      FROM visible_work_runs r LEFT JOIN registered_projects rp ON rp.project_id=r.project
-      WHERE ${changedOnly ? `(json_array_length(r.owned_changes)>0 ${this.fileJournal ? "OR EXISTS(SELECT 1 FROM file_journal_turns t JOIN file_journal_entries e ON e.turn=t.id WHERE t.run=r.id AND e.source<>'gap' AND e.after_hash IS NOT e.before_hash)" : ''}) AND` : ''} (?='' OR r.project=?) AND (?='' OR json_extract(r.initial,'$.agent')=?) AND
-      (?='' OR instr(lower(json_extract(r.initial,'$.request')),lower(?))>0 OR instr(lower(coalesce(rp.name,r.folder)),lower(?))>0 OR EXISTS
-        (SELECT 1 FROM json_each(r.owned_changes) c WHERE instr(lower(json_extract(c.value,'$.file')),lower(?))>0))
-      ORDER BY r.started DESC, r.rowid DESC LIMIT 200 OFFSET ?`).all(project,project,agent,agent,query,query,query,query,Math.max(0,Math.trunc(Number(offset)||0))).map(r=>({...r,files:JSON.parse(r.changes||'[]').map(c=>c.file),changes:undefined,status:r.ok===null?(this.active.has(r.id)?'실행 중':'종료 기록 없음'):(r.ok?'성공':'실패·중단')}));
+  list(query='', offset=0, agent='', changedOnly=false, project='', after=''){
+    return listRuns(this.db, query, offset, agent, changedOnly, project, this.fileJournal, after)
+      .map(r=>({...r,files:changeFiles(r.changes)||[],changes:undefined,status:r.ok===null?(this.active.has(r.id)?'실행 중':'종료 기록 없음'):(r.ok?'성공':'실패·중단')}));
   }
   historySummary(){
     const regs = new Map(this.listRegisteredProjects().map(p => [p.project_id, p]));
-    const rows = this.db.prepare(`SELECT r.id,r.project,r.folder,coalesce(rp.name,r.project) AS projectName,
-      json_extract(r.initial,'$.root') root,json_extract(r.final,'$.session') session,
-      json_extract(r.initial,'$.captureMode') captureMode,
-      coalesce(json_array_length(r.owned_changes),0) changeCount,r.started
-      FROM visible_work_runs r LEFT JOIN registered_projects rp ON rp.project_id=r.project
-      WHERE coalesce(json_array_length(r.owned_changes),0) > 0
-      ORDER BY r.rowid DESC`).all();
+    const rows = summaryRows(this.db);
     const bySession = Object.create(null);
     const projMap = new Map();
     for (const p of regs.values()) {
@@ -1211,24 +1058,11 @@ class WorkVersions {
     return { bySession, projects };
   }
   conversationRuns(ids){
-    const jsonIds=JSON.stringify(ids);
-    return this.db.prepare(`SELECT r.id AS version,r.project,r.folder,coalesce(rp.name,r.project) AS projectName,
-      CASE WHEN rp.project_id IS NOT NULL THEN 1 ELSE 0 END AS registered,
-      json_extract(r.initial,'$.captureMode') captureMode,
-      json_extract(r.initial,'$.job') jobId,json_extract(r.initial,'$.agent') agent,
-      json_extract(r.initial,'$.request') request,coalesce(json_extract(r.final,'$.at'),r.started) ts,
-      r.started,coalesce(json_extract(r.final,'$.session'),json_extract(r.initial,'$.root')) session_id,
-      substr(json_extract(r.final,'$.answer'),1,1600) answer,r.owned_changes changes,
-      CASE WHEN json_type(r.final,'$.after.files')='object' AND coalesce(json_array_length(r.initial,'$.base.skipped'),0)=0
-        AND coalesce(json_array_length(r.final,'$.after.skipped'),0)=0 THEN 1 ELSE 0 END completeDiff,
-      json_extract(r.final,'$.ok') ok,json_extract(r.final,'$.error') error FROM visible_work_runs r
-      LEFT JOIN registered_projects rp ON rp.project_id=r.project
-      WHERE (coalesce(json_extract(r.final,'$.session'),json_extract(r.initial,'$.root')) IN (SELECT value FROM json_each(?))
-        OR json_extract(r.initial,'$.root') IN (SELECT value FROM json_each(?)))`).all(jsonIds,jsonIds)
-      .map(({changes,...r})=>({...r,projectName:(r.projectName&&r.projectName!==r.project)?r.projectName:path.basename(r.folder||r.project),changedFiles:changes?JSON.parse(changes).map(c=>c.file):null}));
+    return conversationRows(this.db, ids)
+      .map(({changes,...r})=>({...r,projectName:(r.projectName&&r.projectName!==r.project)?r.projectName:path.basename(r.folder||r.project),changedFiles:changeFiles(changes)}));
   }
   definition(version) {
-    const r=this.record(version);
+    const r=this.checkpoint(version);
     const key=r.initial.base.files['work-context.json'];
     const m=key ? JSON.parse(this.object(key).toString('utf8').replace(/^\uFEFF/,'')) : {};
     const history=this.db.prepare('SELECT id,project,source,parent,created,name,spec FROM definitions WHERE project=? ORDER BY rowid DESC').all(r.project);
@@ -1236,7 +1070,7 @@ class WorkVersions {
       history:history.map(row=>({...row,spec:JSON.parse(row.spec)}))};
   }
   saveDefinition(version,input) {
-    const r=this.record(version);
+    const r=this.checkpoint(version);
     const name=String(input.name||'').trim(), raw=input.spec;
     if(!name || name.length>120 || !raw || typeof raw!=='object') throw Error(T('구성 이름과 내용을 확인하세요'));
     const spec={agents:{},workflow:raw.workflow??''};
@@ -1258,7 +1092,7 @@ class WorkVersions {
     });
   }
   fork(version,point,definitionId=null) {
-    const r=this.record(version);
+    const r=this.checkpoint(version);
     if(this.active.has(version)) throw Error(T('실행이 끝난 뒤 분기할 수 있습니다'));
     if(!['before','after'].includes(point))throw Error(T('복원 시점을 선택하세요'));
     const snap=point==='before'?r.initial.base:r.final?.after;

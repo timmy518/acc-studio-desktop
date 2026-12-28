@@ -211,3 +211,34 @@ test('a version from another folder never sends relative paths to the working fo
   assert.equal(f.all('capture').length, 0);
   assert.equal(f.all('stop').length, 1);
 });
+
+test('preparing a final snapshot holds the slot and publishes one outcome even on worker exit', async () => {
+  for (const fail of [false, true]) {
+    const f = fixture({ version: 'v' });
+    const gate = Promise.withResolvers();
+    f.versions.prepareTurnSnapshots = (job, phase) => {
+      assert.equal(phase, 'finish');
+      assert.equal(job, f.job);
+      return gate.promise;
+    };
+    const { finishJob } = createTurnCompletion(f.deps);
+    let published = 0;
+    const first = finishJob(f.job, { ok: true, finalText: 'first' }, () => published++);
+    assert.equal(published, 0);
+    finishJob(f.job, { ok: false, error: 'duplicate' });
+    assert.equal(f.job.status, 'running');
+    assert.equal(f.running.claude.size, 1);
+    assert.equal(f.all('job.done').length, 0);
+    const prepared = () => null;
+    if (fail) gate.reject(Error('unavailable'));
+    else gate.resolve(prepared);
+    await first;
+    assert.equal(published, 1);
+    assert.equal(f.all('version').length, 1);
+    assert.equal(f.all('version')[0][4], fail ? undefined : prepared);
+    assert.equal(f.all('job.done').length, 1);
+    assert.equal(f.done().finalText, 'first');
+    assert.equal(f.running.claude.size, 0);
+    assert.equal(f.all('pump').length, 1);
+  }
+});

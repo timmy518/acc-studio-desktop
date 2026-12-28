@@ -81,7 +81,7 @@
   function adopt(tab, sid) {
     const d = tab.data;
     d.sid = sid; st.map.set(sid, tab);
-    if (tab.visible()) { start(tab); resize(tab, true); }
+    if (tab.visible()) start(tab);
   }
 
   // ---- the kind ----
@@ -241,8 +241,8 @@
     re.onclick = () => nav(tab, d.state && d.state.loading ? 'stop' : 'reload');
     url.onkeydown = ev => { if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); go(tab); } else if (ev.key === 'Escape') { url.value = (d.state && d.state.url) || ''; url.blur(); } };
     url.onfocus = () => url.select();
-    img.onload = () => { if (img.src !== BLANK) { d.drawn = true; paintHint(tab); } };
-    img.onerror = () => { if (d.streaming) { d.streaming = false; setTimeout(() => { if (tab.visible() && !d.streaming) start(tab); }, 2000); } };
+    img.onload = () => { if (!d.drawn && img.src !== BLANK) { d.drawn = true; paintHint(tab); } };
+    img.onerror = () => { if (d.streaming) { d.streaming = false; d.retry = setTimeout(() => { if (tab.visible() && !d.streaming) start(tab); }, 2000); } };
     pointer(tab); keys(tab);
     d.ro = new ResizeObserver(() => { clearTimeout(d.rt); d.rt = setTimeout(() => resize(tab), 150); });
     d.ro.observe(screen);
@@ -251,7 +251,10 @@
   }
   function unmount(host, tab) {
     const d = tab.data;
+    d.closed = true;
     stop(host, tab);
+    clearTimeout(d.rt); clearTimeout(d.moveTimer); clearTimeout(d.wheelTimer);
+    d.img.onload = d.img.onerror = null;
     if (d.ro) d.ro.disconnect();
     if (d.sid && !d.gone) { st.map.delete(d.sid); if (control()) post('close', { tab: d.sid }); else st.dismissed.add(d.sid); }
   }
@@ -259,7 +262,8 @@
   // ---- the picture ----
   function start(host, tab) {
     tab = tab || host; const d = tab.data;
-    if (!d.sid || d.streaming || document.hidden) return;
+    if (!d.sid || d.streaming || d.closed || document.hidden) return;
+    clearTimeout(d.retry);
     d.streaming = true;
     const s = d.state || {}; d.streamW = s.w; d.streamH = s.h;
     d.img.src = '/api/browser/stream?tab=' + encodeURIComponent(d.sid) + '&n=' + (++d.n);
@@ -267,6 +271,7 @@
   }
   function stop(host, tab) {
     tab = tab || host; const d = tab.data;
+    clearTimeout(d.retry);
     if (!d.streaming) return;
     d.streaming = false;
     d.img.src = BLANK; // ends the stream; the server stops the screencast when nobody watches
@@ -276,7 +281,7 @@
   });
   function resize(tab, force) {
     const d = tab.data;
-    if (!d.sid || !control() || !tab.visible()) return;
+    if (d.closed || !d.sid || !control() || !tab.visible()) return;
     const r = d.screen.getBoundingClientRect();
     const w = Math.round(r.width), h = Math.round(r.height), dpr = Math.min(2, Math.max(1, Math.round((window.devicePixelRatio || 1) * 100) / 100));
     if (w < 50 || h < 50) return;
@@ -293,13 +298,20 @@
     d.state = Object.assign({}, d.state || {}, s);
     s = d.state;
     if (s.wait) d.waited = true; else if (d.waited) { d.waited = false; tab.settle(); } // the model's wait is over: its marks go
-    tab.setTitle(s.title || hostOf(s.url) || T('새 탭'), s.url || '');
+    const title = s.title || hostOf(s.url) || T('새 탭'), url = s.url || '';
+    if (d.lastTitle !== title || d.lastUrl !== url) {
+      tab.setTitle(title, url);
+      d.lastTitle = title; d.lastUrl = url;
+    }
     if (!d.url) return;
-    if (document.activeElement !== d.url) d.url.value = s.url || '';
+    if (document.activeElement !== d.url && d.url.value !== url) d.url.value = url;
     d.back.disabled = !control() || !s.canBack;
     d.fwd.disabled = !control() || !s.canForward;
-    d.re.textContent = s.loading ? '✕' : '⟳';
-    d.re.title = s.loading ? T('멈춤') : T('새로 고침'); d.re.setAttribute('aria-label', d.re.title);
+    const label = s.loading ? T('멈춤') : T('새로 고침');
+    if (d.re.title !== label) {
+      d.re.textContent = s.loading ? '✕' : '⟳';
+      d.re.title = label; d.re.setAttribute('aria-label', label);
+    }
     d.re.disabled = !control() || !d.sid;
     d.screen.classList.toggle('loading', !!s.loading);
     paintNotes(tab); paintHint(tab);
@@ -322,10 +334,12 @@
     else if (s.crashed) text = T('페이지가 멈췄습니다. ⟳로 다시 불러오세요.');
     else if (s.sleeping && !d.drawn) text = T('브라우저를 깨우는 중…');
     else if (!d.drawn && d.streaming) text = T('화면을 불러오는 중…');
-    d.hint.textContent = text; d.hint.hidden = !text;
+    if (d.hint.textContent !== text) d.hint.textContent = text;
+    if (d.hint.hidden !== !text) d.hint.hidden = !text;
   }
   function paintNotes(tab) {
     const d = tab.data, s = d.state || {};
+    if (!s.wait && !s.dialog && !s.notice && !d.notes.firstChild) return;
     d.notes.textContent = '';
     if (s.wait) {
       const n = el('div', 'sb-note wait');
@@ -366,6 +380,7 @@
     if (!v || !control()) return;
     const r = await post('open', d.sid ? { tab: d.sid, url: v } : { url: v, req: d.key, conv: tab.conv || '' });
     if (r.ok === false) { say(r.error || T('열지 못했습니다'), 'err'); return; }
+    if (d.closed) { if (!d.sid && r.tab?.id && !st.map.has(r.tab.id) && control()) post('close', { tab: r.tab.id }); return; }
     if (!d.sid && r.tab && r.tab.id) { adopt(tab, r.tab.id); paint(tab, r.tab); }
     if (r.error) say(T('페이지를 불러오지 못했습니다: {0}', r.error), 'err');
     d.url.blur();
@@ -383,11 +398,12 @@
   async function flush(tab) {
     const d = tab.data;
     d.busy = true;
-    while (d.queue.length) {
+    while (d.queue.length && !d.closed && control()) {
       const events = d.queue.splice(0, 120);
       const r = await post('input', { tab: d.sid, events });
       if (r && r.ok === false) { d.queue.length = 0; if (r.code === 'view-only') refresh(); else if (r.error) say(r.error, 'err'); }
     }
+    d.queue.length = 0;
     d.busy = false;
   }
   const mods = ev => (ev.altKey ? 1 : 0) | (ev.ctrlKey ? 2 : 0) | (ev.metaKey ? 4 : 0) | (ev.shiftKey ? 8 : 0);

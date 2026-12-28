@@ -134,7 +134,7 @@ module.exports = {
   'chat-lead-unavailable': { title: 'Lead mode · unavailable choices', desc: 'If a saved model or reasoning effort disappears, choose a replacement for each highlighted option before applying.' },
   'chat-lead-mobile': { title: 'Lead mode on a phone', desc: 'Assign different roles and reasoning efforts to the same model on a phone.' },
   'chat-lead-composer': { title: 'Lead mode · before sending', desc: 'Check or change the lead and worker count, or turn off lead mode.' },
-  'chat-lead-running': { title: 'Lead mode · automatic assignments', desc: 'Two tasks to verify order totals. Each shows the model, effort, difficulty and reason for the choice.' },
+  'chat-lead-running': { title: 'Lead mode · automatic assignments', desc: 'Each assignment shows its model, effort, difficulty and selection reason. The lead’s follow-up and the first worker’s reply appear on two Send lines with the same message number.' },
   'chat-composer-multi': {
     title: 'Composer · multiple models',
     desc: '"Multiple models" pressed. The model tabs on the first row add or remove a receiving model (a chosen tab has a √); the second row has a "■ model · effort ▾" button per chosen model (■ in that model\'s colour), with "↯ Ultracode" after Claude\'s. The line about the conversation it sends to names the models too.'

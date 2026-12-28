@@ -399,6 +399,37 @@ Recovery from a writer lock runs only before dispatch in an ordinary local Codex
 
 ## Running the tests
 
+### Measuring performance and investigating delays
+
+Run these commands on the same machine after other tests finish. The benchmark uses temporary directories and synthetic data. It needs no real conversations or models. The `--baseline` flag executes code from the directory you specify, so use a trusted previous checkout.
+
+```sh
+npm run bench
+node scripts/bench-acc.js --baseline ../previous --long
+```
+
+The short run takes five samples after one warm-up. The long run takes 100 samples per operation after five warm-ups. When comparing checkouts, first check that `comparison.equivalent` is `true`. A difference in the output hashes causes the command to fail. If the results match, compare `p50Ms` for typical times and `p95Ms` for slower requests. Per-process memory figures include the runtime.
+
+If you see `[ACC] slow operation` in the server log, check the operation name and elapsed time in milliseconds. The server logs operations taking at least 250 ms at most once per operation type every ten seconds. An in-process subscriber to the `acc.performance` diagnostics channel receives names and timings. These measurements omit paths, conversation text and session IDs. Recent operations listed alongside an event loop delay include I/O waits. Check for a causal link before attributing a delay to any one operation.
+
+On the diagnostics channel, `turn.queue` measures time waiting in the queue, `turn.prepare` measures setup and `turn.firstText` measures the delay from dispatch to the first text. `turn.provider` covers the whole execution phase. `turn.stream` covers the part from first text to completion, so do not add the two values. Waiting for external tools or user decisions may be included. `turn.persist` covers finalization and writing the record. Queue and provider waits do not trigger server delay warnings.
+
+The server reads titles and links for app conversations on a separate thread and checks whether the source files have changed before listing them. The diagnostics channel reports this preparation time as `discovery.headers`. When saving a snapshot of small files, the server reads and hashes the files first, then writes up to 64 objects or 512 KiB per batch.
+
+The first time you open work versions, building query indexes can take extra time and disk space. The server starts separate threads for snapshots and history reads on demand and closes them when idle. It reads recently edited files and files with changed metadata again. The NAS log reader reads additions and rebuilds the list on detecting replacement or deletion. Restarting the server clears these in-memory caches. Changes to the main server and its worker threads take effect on the next restart. Let active jobs finish first.
+
+While the stream is healthy, the server checks the log once for all subscribed windows. Each window resumes from its previous position in the file, including records that arrived late or share a timestamp. If the connection drops, windows poll directly. After a restart or file replacement, they resync using timestamps and recent entries. Conversation search runs in a separate read-only process. It keeps the temporary index for short queries in memory and builds it through the regular search table if the storage layout is unfamiliar.
+
+### Checking shared code and file chunking
+
+Run `npm run engine:check -- ../acc-studio` to compare the shared files in two checkouts. Substitute the path to the other checkout. The check covers the files listed in `scripts/shared-engine.json` so each edition can keep its own startup and permission settings.
+
+The file splitter ships with WebAssembly built from `scripts/chunk/scan.c`. When WebAssembly is unavailable, JavaScript applies the same boundary rules. Running the app needs no compiler. To verify the generated module, install Clang and wasm-ld from LLVM 23.1.2 and run `npm run chunk:build -- --check`. Set `LLVM_BIN` to specify the directory containing the tools. After editing the C code, regenerate it with `npm run chunk:build` and run `npm test` to check compatibility with existing files.
+
+For a Windows build, run `npm run desktop:package` followed by `npm run desktop:verify` to check the bundled server and installer.
+
+The build and update tests use the same list of server files. That list includes newly split shared modules even before Git tracks them. If a window reading the update status file temporarily prevents Windows from replacing it, the app keeps the previous status visible and retries the replacement. It does not repeat an update that was already applied or prepared for the next launch.
+
 ### Commands
 
 | Command | What it does |

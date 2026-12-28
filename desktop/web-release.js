@@ -154,6 +154,24 @@ async function readLocal(root, name, entry) {
   } catch { /* Fetch the verified blob instead. */ }
 }
 
+// Keep a slow fetch from blocking the other lanes. Stop on the first error
+// and drain every in-flight write before a failed slot can be removed.
+async function forEachLimit(items, count, run) {
+  let next = 0, failure;
+  async function consume() {
+    while (next < items.length) {
+      try { await run(items[next++]); }
+      catch (err) {
+        if (!failure) failure = { err };
+        return;
+      }
+      if (failure) return;
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(count, items.length) }, consume));
+  if (failure) throw failure.err;
+}
+
 async function download(source, offer, currentRoot, base) {
   check(sha.test(offer.sha) && newer(offer.version, base.version));
   const items = manifest(await source.tree(offer.sha));
@@ -166,15 +184,16 @@ async function download(source, offer, currentRoot, base) {
       (name.startsWith('chrome-extension/') && currentRoot === base.bundled &&
         await readLocal(path.dirname(currentRoot), name, entry));
     const bytes = local || await source.file(offer.sha, name, entry.size);
-    check(matches(bytes, entry));
+    // readLocal already verified the exact bytes, including CRLF normalization.
+    if (!local) check(matches(bytes, entry));
     try { syntax(name, bytes); } catch { check(false); }
     files.set(name, bytes);
   };
   await Promise.all(['package.json','package-lock.json'].map(load));
   compatible(files, base, offer.version);
   const names = [...items.keys()].filter(key => !files.has(key));
-  for (let i = 0; i < names.length; i += 5) await Promise.all(names.slice(i, i + 5).map(load));
+  await forEachLimit(names, 5, load);
   return files;
 }
 
-module.exports = { check, newer, fileName, manifest, github, download, compatible, validVersion, limit };
+module.exports = { check, newer, fileName, manifest, github, download, compatible, validVersion, limit, forEachLimit };

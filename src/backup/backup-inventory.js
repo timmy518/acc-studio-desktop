@@ -22,9 +22,11 @@ module.exports = function backupInventory(stageDir, outputFile, safeParts) {
   const scratch = fs.realpathSync(stageDir);
   const stamp = st => [st.dev,st.ino,st.size,st.mode,st.mtimeNs,st.ctimeNs].join(':');
   function watch(file) {
-    const sig = stamp(fs.lstatSync(file,{bigint:true}));
+    const st = fs.lstatSync(file,{bigint:true});
+    const sig = stamp(st);
     if (watches.has(file) && watches.get(file) !== sig) throw Error(T('백업 중 원본 변경: {0}', file));
     watches.set(file,sig);
+    return st;
   }
   function validateSources() {
     for (const [file,before] of watches) {
@@ -39,14 +41,18 @@ module.exports = function backupInventory(stageDir, outputFile, safeParts) {
   }
   function addFile(rel, source) {
     reserve(rel);
-    if (!fs.lstatSync(source).isFile()) throw Error(T('일반 파일만 백업할 수 있습니다: {0}', source));
-    watch(source);
+    const before = watch(source);
+    if (!before.isFile()) throw Error(T('일반 파일만 백업할 수 있습니다: {0}', source));
     // SQLite/Dolt already snapshot to this private scratch area.
     const sub = path.relative(scratch,source);
     const staged = (!sub.startsWith('..'+path.sep) && !path.isAbsolute(sub)) ? source : path.join(stageDir,'file-'+entries.length);
-    if (staged !== source) fs.copyFileSync(source,staged,fs.constants.COPYFILE_EXCL);
-    watch(source);
-    entries.push({path:rel,fullPath:staged,size:fs.statSync(staged).size,mode:fs.statSync(source).mode & 0o777});
+    let size = Number(before.size);
+    if (staged !== source) {
+      fs.copyFileSync(source,staged,fs.constants.COPYFILE_EXCL);
+      watch(source);
+      size = fs.statSync(staged).size;
+    }
+    entries.push({path:rel,fullPath:staged,size,mode:Number(before.mode) & 0o777});
   }
   function addTree(rel, source, skipName) {
     if (!fs.lstatSync(source).isDirectory()) throw Error(T('백업 원본 폴더 확인 필요: {0}', source));

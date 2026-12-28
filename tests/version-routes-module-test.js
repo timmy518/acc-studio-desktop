@@ -172,3 +172,13 @@ test('record paths keep response codes for forks, missing headers, bad JSON and 
   assert.equal(r.status, 400);
   assert.equal(r.data.error, 'test diff');
 });
+
+test('history paging forwards a bounded optional cursor only on later pages', async () => {
+  const f = fixture();
+  for (const [offset, key, expected] of [[200, 'abc-123', 'abc-123'], [200, 'bad value', null], [0, 'abc', null]]) {
+    const r = await f.send('/api/work-versions?offset=' + offset, undefined, { headers: { 'x-acc-after': key } });
+    assert.equal(r.status, 200);
+    const call = f.of('list').at(-1);
+    assert.deepEqual(call.slice(1), ['', String(offset), '', false, '', ...(expected ? [expected] : [])]);
+  }
+});

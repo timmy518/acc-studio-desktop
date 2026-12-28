@@ -136,7 +136,8 @@ namespace AccStudio
             PaintPanel();
             try {
                 if (!appOffer.Same(await AppUpdates.Latest())) throw new InvalidDataException();
-                using (var file = File.OpenRead(download)) {
+                using (var file = new FileStream(download, FileMode.Open, FileAccess.Read, FileShare.Read, 131072,
+                    FileOptions.SequentialScan)) {
                     await Task.Run(() => AppUpdates.Verify(file, appOffer.Asset));
                     if (closing || pending || question != null) return;
                     if (AppUpdates.Installed) await Disconnect(true, () => AppUpdates.Open(download));

@@ -158,7 +158,7 @@ function automaticBackups(versions, config = {}, options = {}) {
     const r = state.retention;
     if (r.fullEveryDays > 0) {
       const due = dests.filter(d => {
-        const s = inc.summarizeDestination(d.directory);
+        const s = inc.summarizeDestination(d.directory, true);
         return s.points > 0 && (!s.lastFull || t - s.lastFull >= r.fullEveryDays * 86400000);
       });
       if (due.length) {

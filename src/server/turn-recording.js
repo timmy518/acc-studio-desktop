@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { spawnSync } = require('node:child_process');
+const { spawnSync, execFile } = require('node:child_process');
 const { cliCommand } = require('./cli-command');
 const { T } = require('./i18n');
 
@@ -13,6 +13,24 @@ function createTurnRecording({
   membersOf, transcriptOf, composePrompt, jobs, getHiddenConvs, rewritePromptAttachments,
 }) {
   const cliVersions = new Map();
+  // The first CLI probe may take seconds. Share it between simultaneous
+  // requests and wait before snapshotting, so the baseline stays current.
+  const probing = new Map();
+  function prepareRecording(bin) {
+    if (!versions || process.env.SHARED_TEST_DIR || cliVersions.has(bin)) return;
+    if (probing.has(bin)) return probing.get(bin);
+    const probe = new Promise(resolve => {
+      const done = (error, stdout) => {
+        cliVersions.set(bin, error ? null : String(stdout).trim().slice(0, 160));
+        resolve();
+      };
+      try { execFile(...cliCommand(bin, ['--version']), { windowsHide: true, encoding: 'utf8', timeout: 4000 }, done); }
+      catch (e) { done(e); }
+    }).finally(() => probing.delete(bin));
+    probing.set(bin, probe);
+    return probe;
+  }
+
   function cliVersion(bin) {
     if (process.env.SHARED_TEST_DIR) return '테스트 CLI';
     if (!cliVersions.has(bin)) {
@@ -94,10 +112,10 @@ function createTurnRecording({
     });
   }
 
-  function captureBaselines(job, bin, prompt) {
-    const baselines = versions.captureRegisteredBaselines(job.version ? job.cwd : null, job);
+  function captureBaselines(job, bin, prompt, prepared) {
+    const baselines = versions.captureRegisteredBaselines(job.version ? job.cwd : null, job, prepared);
     if (!job.version && job.cwd && process.env.WORK_DISABLE_TOUCHED !== '1') {
-      const autoCwd = versions.captureAutoCwdBaseline(job.cwd, baselines, AUTO_EXCLUDES, job);
+      const autoCwd = versions.captureAutoCwdBaseline(job.cwd, baselines, AUTO_EXCLUDES, job, prepared);
       if (autoCwd) baselines.push(autoCwd);
     }
     const workflow = workflowFor(job, null);
@@ -106,7 +124,7 @@ function createTurnRecording({
     job.watchedMeta = { config, workflow, prompt };
   }
 
-  function beginTurnRecords(job, bin, prompt) {
+  function beginTurnRecords(job, bin, prompt, prepared) {
     const bodyLength = prompt.length;
     try {
       if (job.studio || (shouldVersion(job.cwd) && versions.canSnapshotCwd?.(job) !== false)) {
@@ -133,7 +151,7 @@ function createTurnRecording({
         const workflow = workflowFor(job, manifest.workflow);
         const config = configFor(job, bin, guidance);
         addAdapterFiles(job, config);
-        job.version = versions.begin(job, config, workflow, prompt, materials);
+        job.version = versions.begin(job, config, workflow, prompt, materials, prepared);
         if (recovery && recovery.compactionId) {
           try {
             versions.db.prepare('UPDATE context_compactions SET recovered_turn_run=?, injected_at=? WHERE id=?')
@@ -150,7 +168,7 @@ function createTurnRecording({
       preStartNote(job, T('⚠ 작업 기록을 시작하지 못해 이 턴은 기록 없이 진행합니다 · {0}', job.versionError));
     }
     if (versions && !job.studio) {
-      try { captureBaselines(job, bin, prompt); } catch {}
+      try { captureBaselines(job, bin, prompt, prepared); } catch {}
     }
     if (fileJournal) {
       try {
@@ -206,7 +224,7 @@ function createTurnRecording({
     return prompt;
   }
 
-  return { beginTurnRecords, recoverCodexResume };
+  return { beginTurnRecords, prepareRecording, recoverCodexResume };
 }
 
 module.exports = { createTurnRecording };

@@ -137,6 +137,12 @@ function createProjectRecords({
   let hookMapTimer = null, hookMapLast = 0, hookMapSessions = new Set();
   function scheduleHookMap() {
     if (!registry || hookMapTimer) return;
+    const pending = conversationList.warming?.();
+    if (pending) {
+      hookMapTimer = pending;
+      pending.then(() => { hookMapTimer = null; scheduleHookMap(); });
+      return;
+    }
     hookMapTimer = setTimeout(() => { hookMapTimer = null; hookMapLast = Date.now(); writeHookMapNow(); }, Math.max(0, 2000 - (Date.now() - hookMapLast)));
     if (hookMapTimer.unref) hookMapTimer.unref();
   }
@@ -182,13 +188,19 @@ function createProjectRecords({
   // (src/projects/records-migration.js). It never stops the server and does not hold restarts: every write is additive and idempotent, and
   // 'records-v1' is marked only at the end, so a restart that cuts it short just runs it again at the next start.
   // The synchronous part (seed, conversation assignments) runs here, before the first request is served; only the rest (git logs) runs later.
+  function needsRecordSeed() {
+    if (!registry) return false;
+    const db = versions ? versions.db : registry.db;
+    try { return !db.prepare("SELECT 1 FROM migrations WHERE id='records-v1'").get(); }
+    catch { return true; }
+  }
   async function startProjectRecords() {
     if (!registry) return;
     scheduleHookMap();
     let mig = null; try { mig = require('../projects/records-migration'); } catch (e) { console.warn('기록 정정 모듈을 읽지 못했습니다:', e.message); return; }
     if (!mig || typeof mig.runRecordsMigration !== 'function') return;
     const db = versions ? versions.db : registry.db;
-    let done = false; try { done = !!db.prepare("SELECT 1 FROM migrations WHERE id='records-v1'").get(); } catch (e) { done = false; } // already corrected: skip collecting the conversations
+    const done = !needsRecordSeed();
     try {
       const conversations = done ? [] : conversationList(true, 1e9).map(c => ({ root: c.root, name: c.name, cwd: c.cwd, sessions: c.members.slice() }));
       const repos = versions ? versions.listRegisteredProjects().filter(r => r.auto_push && r.folder).map(r => ({ projectId: r.project_id, folder: r.folder })) : [];
@@ -198,7 +210,7 @@ function createProjectRecords({
     finally { scheduleHookMap(); }
   }
 
-  return { projEnv, resolveProject, markBranchSession, linkSession, convProjectOf, scheduleHookMap, writeHookMapNow, startProjectRecords };
+  return { projEnv, resolveProject, markBranchSession, linkSession, convProjectOf, scheduleHookMap, writeHookMapNow, startProjectRecords, needsRecordSeed };
 }
 
 module.exports = { openProjectRegistry, createProjectRecords };

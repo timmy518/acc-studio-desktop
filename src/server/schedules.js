@@ -20,19 +20,31 @@ function createSchedules({
     return Number(v.slice(0, -1)) * 3600 * 1000;
   }
   const DIGEST_DIR = path.join(path.dirname(LOG), 'digests');
+  let formatter;
   function kstParts(d) {
-    const f = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short' });
-    const p = {}; for (const x of f.formatToParts(d)) p[x.type] = x.value;
+    formatter ??= new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short' });
+    const p = {}; for (const x of formatter.formatToParts(d)) p[x.type] = x.value;
     return { y: +p.year, m: +p.month, d: +p.day, hh: +p.hour % 24, mm: +p.minute, wd: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday) };
+  }
+  // A tick or schedule listing shares one timestamp. Keep only its parts
+  // internally so a caller mutating the public kstParts result cannot affect it.
+  let lastTime, lastParts;
+  function dueParts(now) {
+    const time = now.getTime();
+    if (time !== lastTime) {
+      lastParts = kstParts(now);
+      lastTime = time;
+    }
+    return lastParts;
   }
   const allowedDay = (sch, t) => !sch.days || !sch.days.length || sch.days.includes(kstParts(new Date(t)).wd);
   function lastDue(sch, now) { // the most recent scheduled moment at or before now (KST = UTC+9, no DST)
-    const [hh, mm] = String(sch.time || '09:00').split(':').map(Number); const k = kstParts(now);
+    const [hh, mm] = String(sch.time || '09:00').split(':').map(Number); const k = dueParts(now);
     for (let back = 0; back < 8; back++) { const t = Date.UTC(k.y, k.m - 1, k.d - back, hh - 9, mm); if (t <= now.getTime() && allowedDay(sch, t)) return t; }
     return null;
   }
   function nextDue(sch, now) {
-    const [hh, mm] = String(sch.time || '09:00').split(':').map(Number); const k = kstParts(now);
+    const [hh, mm] = String(sch.time || '09:00').split(':').map(Number); const k = dueParts(now);
     for (let ahead = 0; ahead < 8; ahead++) { const t = Date.UTC(k.y, k.m - 1, k.d + ahead, hh - 9, mm); if (t > now.getTime() && allowedDay(sch, t)) return t; }
     return null;
   }
@@ -58,12 +70,27 @@ function createSchedules({
     const list = getCache().entries.filter(e => String(e.ts) > since);
     sch.lastRun = now.toISOString(); saveSessions();
     if (!list.length) { sch.lastResult = { ok: false, error: T('지난 24시간 기록이 없습니다'), at: now.toISOString() }; saveSessions(); broadcast('digest.ready', { date, empty: true }); return { error: T('지난 24시간 기록이 없습니다') }; }
-    const convs = conversationList(true); const nameOf = sid => { const c = convs.find(x => x.members.includes(sid)); return c ? c.name : String(sid).slice(0, 8); };
-    const groups = new Map(); for (const e of list) { const k = nameOf(e.session_id); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(e); }
+    // Preserve the first match (including duplicate memberships) and the
+    // original entry order, even when different sessions share a display name.
+    const names = new Map();
+    for (const c of conversationList(true)) {
+      for (const sid of c.members) if (!names.has(sid)) names.set(sid, c.name);
+    }
+    const groups = new Map();
+    for (const e of list) {
+      const sid = e.session_id;
+      const name = names.has(sid) ? names.get(sid) : String(sid).slice(0, 8);
+      let group = groups.get(name);
+      if (!group) groups.set(name, group = []);
+      group.push(e);
+    }
     let text = '', used = 0, shown = 0;
     for (const [name, es] of groups) {
       let block = `## ${name} (${es[0].project || ''})\n`;
-      for (const e of es) block += `- ${e.role === 'user' ? require('./prompts').sourceLabel(e, byLang) : NAME[e.agent] || e.agent} ${String(e.ts).slice(11, 16)}Z: ${String(e.summary || '').replace(/\s+/g, ' ').slice(0, 500)}\n`;
+      for (const e of es) {
+        block += `- ${e.role === 'user' ? require('./prompts').sourceLabel(e, byLang) : NAME[e.agent] || e.agent} ${String(e.ts).slice(11, 16)}Z: ${String(e.summary || '').replace(/\s+/g, ' ').slice(0, 500)}\n`;
+        if (used + block.length > 40000) break;
+      }
       if (used + block.length > 40000) { text += '\n' + byLang(`(기록이 많아 ${groups.size - shown}개 대화는 생략)`, `(${groups.size - shown} more conversations left out: too many records)`) + '\n'; break; }
       text += block + '\n'; used += block.length; shown++;
     }

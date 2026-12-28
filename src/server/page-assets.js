@@ -3,6 +3,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
+const { promisify } = require('node:util');
 const { loadChatPage } = require('./chat-page');
 
 const ASSETS = [
@@ -72,4 +74,138 @@ function createPageAssets({ WEB_DIR, i18n, snapshot }) {
   return { PAGE, pageAssets, themeVars, i18nScript, pageBuild, invalidatePageBuild };
 }
 
-module.exports = { createPageAssets, PAGE_FILES };
+// Identity is the fallback unless it has an explicit weight or *;q=0 excludes it.
+function negotiateEncoding(header, identityOnly) {
+  if (!header) return 'identity';
+  const weights = new Map();
+  for (const item of header.toLowerCase().split(',')) {
+    const [name, ...params] = item.split(';').map(part => part.trim());
+    if (!['br', 'gzip', 'identity', '*'].includes(name)) continue;
+    const q = params.length === 1 && /^q\s*=\s*(0(?:\.\d{0,3})?|1(?:\.0{0,3})?|\.\d{1,3})$/.exec(params[0]);
+    const value = !params.length ? 1 : q ? Number(q[1]) : 0;
+    weights.set(name, Math.min(weights.get(name) ?? 1, value));
+  }
+  const wildcard = weights.get('*');
+  const br = weights.get('br') ?? wildcard ?? 0;
+  const gzip = weights.get('gzip') ?? wildcard ?? 0;
+  const identity = weights.get('identity') ?? (wildcard === 0 ? 0 : -1);
+  if (identityOnly) return identity === 0 ? null : 'identity';
+  if (identity > Math.max(br, gzip)) return 'identity';
+  if (br || gzip) return br >= gzip ? 'br' : 'gzip';
+  return identity === 0 ? null : 'identity';
+}
+
+function matchesTag(header, etag) {
+  if (!header) return false;
+  if (header.trim() === '*') return true;
+  const target = etag.replace(/^W\//, '');
+  return header.split(',').some(tag => tag.trim().replace(/^W\//, '') === target);
+}
+
+const compress = {
+  br: promisify(zlib.brotliCompress),
+  gzip: promisify(zlib.gzip),
+};
+const options = {
+  br: { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 } },
+  gzip: { level: 6 },
+};
+
+// One cache per handler generation. Script and HTML objects are replaced on
+// language/build changes. A pending compression is shared with the warm-up.
+function createStaticResponses({ PAGE, pageAssets, i18nScript, live }) {
+  const variants = new WeakMap();
+  let html;
+  function page() {
+    const build = live?.pageBuild?.();
+    if (!html || html.build !== build) {
+      html = { build, body: build == null ? PAGE : PAGE.replace('{{ACC_BUILD}}', build) };
+    }
+    return html;
+  }
+
+  function cacheFor(asset) {
+    let cache = variants.get(asset);
+    if (!cache) {
+      cache = {};
+      variants.set(asset, cache);
+    }
+    return cache;
+  }
+
+  function variant(asset, coding) {
+    const cache = cacheFor(asset);
+    if (!cache[coding]) {
+      cache[coding] = compress[coding](asset.body, options[coding]).catch(error => {
+        delete cache[coding];
+        throw error;
+      });
+    }
+    return cache[coding];
+  }
+
+  // Wait for live-reload to publish the generation before computing its ID.
+  // Limit background work to two streams and leave optional panes on demand.
+  async function warm(coding) {
+    if (live.current?.assets?.pageAssets !== pageAssets) return;
+    await variant(page(), coding);
+    await variant(i18nScript(), coding);
+    for (const [url, asset] of pageAssets) {
+      if (live.current?.assets?.pageAssets !== pageAssets) return;
+      if (PAGE.includes('"' + url + '"')) await variant(asset, coding);
+    }
+  }
+  if (live && 'current' in live) setImmediate(() => {
+    for (const coding of ['br', 'gzip']) warm(coding).catch(() => {}); // optional, retry on request
+  });
+
+  async function send(req, res, asset, type, noStore = false, identityOnly = false) {
+    const coding = negotiateEncoding(req.headers['accept-encoding'], identityOnly);
+    const vary = String(res.getHeader?.('Vary') || '');
+    const varies = /(?:^|,)\s*(?:\*|accept-encoding)\s*(?:,|$)/i.test(vary);
+    const headers = { Vary: varies ? vary : vary ? vary + ', Accept-Encoding' : 'Accept-Encoding' };
+    if (!coding) {
+      res.writeHead(406, { ...headers, 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+    noStore ||= /\bno-store\b/i.test(res.getHeader?.('Cache-Control') || '') ||
+      /\bno-store\b/i.test(req.headers['cache-control'] || '');
+    const privateResponse = req.headers.cookie || req.headers.authorization || res.getHeader?.('Set-Cookie');
+    headers['Cache-Control'] = noStore ? 'no-store' : privateResponse ? 'private, no-cache' : 'no-cache';
+    if (!noStore) {
+      // Preserve the original i18n validator. Encoded variants are weak
+      // because different zlib versions can produce different bytes.
+      const cache = cacheFor(asset);
+      cache.etag ??= asset.etag || '"' + crypto.createHash('sha256').update(asset.body).digest('hex').slice(0, 32) + '"';
+      const tag = cache.etag;
+      headers.ETag = coding === 'identity' ? tag : 'W/' + tag.slice(0, -1) + '-' + coding + '"';
+      if (matchesTag(req.headers['if-none-match'], headers.ETag)) {
+        res.writeHead(304, headers);
+        return res.end();
+      }
+    }
+    let body = asset.body;
+    if (coding !== 'identity') {
+      try { body = await variant(asset, coding); }
+      catch { return send(req, res, asset, type, noStore, true); }
+      headers['Content-Encoding'] = coding;
+    }
+    if (res.destroyed) return;
+    headers['Content-Type'] = type;
+    headers['Content-Length'] = Buffer.byteLength(body);
+    res.writeHead(200, headers);
+    return res.end(req.method === 'HEAD' ? undefined : body);
+  }
+
+  return {
+    sendAsset(req, res, asset, noStore = false) {
+      return send(req, res, asset, asset.type, noStore);
+    },
+    sendLanguage(req, res) {
+      return send(req, res, i18nScript(), 'text/javascript; charset=utf-8');
+    },
+    sendPage(req, res) { return send(req, res, page(), 'text/html; charset=utf-8', true); },
+  };
+}
+
+module.exports = { createPageAssets, createStaticResponses, PAGE_FILES };

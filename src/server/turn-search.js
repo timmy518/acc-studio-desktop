@@ -3,6 +3,7 @@
 const path = require('node:path');
 const { fork } = require('node:child_process');
 const { T } = require('./i18n');
+const { recentTimings } = require('./service-timing');
 
 const owner = Symbol.for('acc.turnSearch.v1');
 const readerPath = path.join(__dirname, '../studio/ops/turn-search.js');
@@ -28,7 +29,7 @@ function watchDelay(stats, warn = console.warn, period = 500, threshold = 250) {
     last = now;
     if (lag >= threshold && now - lastLog >= 10000) {
       lastLog = now;
-      warn('[ACC] event-loop delay', { at: new Date().toISOString(), lagMs: lag, ...stats() });
+      warn('[ACC] event-loop delay', { at: new Date().toISOString(), lagMs: lag, ...stats(), recent: recentTimings() });
     }
   }, period);
   timer.unref();

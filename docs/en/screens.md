@@ -359,7 +359,9 @@ When a turn ends, the browser notification's title also says **Claude Done**, **
   <img src="../images/en/dark/chat-notes.png" alt="Two AI notes alongside the original request and replies" width="100%">
 </p>
 
-Look at the bottom of the receiving turn for small **Send** rows. They show questions and answers between models, relayed requests, lead guidance and AI notes. Each row identifies the sender, message type, number and recipient. The message still appears once when you reopen the conversation or the turn ends. Choose **Show full text** to expand a long message.
+Look at the bottom of the receiving turn for small **Send** rows. They show questions and answers between models, relayed requests, lead guidance and AI notes. Each row identifies the sender, message type, number and recipient. Choose **Show full text** to expand a long message.
+
+During a turn, each question or instruction appears directly above the reply with the same number. Compare both cards in the [lead mode example](lead-mode.md#following-and-stopping-work). **Delivered** and previews of outgoing replies appear only while the work is running. When you reopen the conversation, each received message appears once in full. Delivery failures still appear in the activity log.
 
 <p align="center">
   <img src="../images/en/dark/chat-note-received.png" alt="An AI note left by Claude in another conversation" width="100%">

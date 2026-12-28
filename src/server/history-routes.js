@@ -84,19 +84,36 @@ function createHistoryRoutes({
     return null;
   }
 
+  function sessionEntries(members, since = '', limit = Infinity) {
+    if (cache.select) return cache.select(members, since, limit);
+    // An older live host can still supply a plain log cache after a route reload.
+    return cache.entries.filter(e => members.has(e.session_id) && (!since || String(e.ts) > since)).slice(-limit);
+  }
+
   function entries(req, res, url) {
     refresh();
     const since = url.searchParams.get('since') || '';
     const session = url.searchParams.get('session') || '';
     const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 400, 1), 5000);
+    const cursor = !session && url.searchParams.get('cursor');
+    const feed = cursor && cache.feed?.(cursor);
     let list;
-    if (session) {
+    if (feed?.added) list = feed.added;
+    else if (session) {
       const m = membersOf(rootOf(session));
-      list = cache.entries.filter(e => m.has(e.session_id) && (!since || String(e.ts) > since));
-      if (url.searchParams.get('history') !== '1') list = list.slice(-limit);
+      list = sessionEntries(m, since, url.searchParams.get('history') === '1' ? Infinity : limit);
+    } else if (since) {
+      list = cache.select ? cache.select(null, since) : cache.entries.filter(e => String(e.ts) > since);
+    } else list = cache.entries.slice(-limit);
+    // On a stale cursor include the recent tail as well. Page deduplication
+    // makes this safe across log rotation, restarts and long disconnections.
+    if (feed && !feed.added && cursor !== '1' && since && list.length < limit) {
+      const tail = cache.entries.slice(-limit);
+      const covered = new Set(tail);
+      list = list.filter(e => !covered.has(e)).concat(tail);
     }
-    else list = since ? cache.entries.filter(e => String(e.ts) > since) : cache.entries.slice(-limit);
-    return json(res, 200, {
+    return sendList(req, res, list.length, {
+      ...(feed ? { cursor: feed.cursor } : {}),
       now: new Date().toISOString(),
       total: cache.entries.length,
       logSize: cache.cur.size,
@@ -112,12 +129,89 @@ function createHistoryRoutes({
     return json(res, 200, { session: id, deleted: removed || null });
   }
 
+  // Only the ordinary sidebar poll may reuse discovery. Sending, permissions,
+  // history, imports and explicit refreshes always use the live conversation list.
+  let sidebar;
+  function sidebarState() {
+    let live;
+    if (conversationList.sidebarState) {
+      live = conversationList.sidebarState();
+      if (!live) return null;
+    } else {
+      // During an update the host can still own an older discovery factory.
+      if (Object.keys(sessions.cliOwners || {}).length) return null;
+      live = [];
+      for (const j of jobs.values()) if (j.status === 'running' && j.sessionId) {
+        live.push([j.id, j.sessionId, j.root, j.agent, j.startedAt, j.kind, j.cwd, j.forkName, j.text,
+          !!(j.worker || j.branchOf || j.studio || j.resumeId || j.fork || j.freshFrom || j.crossFrom)]);
+      }
+    }
+    const { links, created, names, pins, hidden, review, forks, roles, deleted,
+      quiet, branchSessions, cliOwners, byFolder } = sessions;
+    return JSON.stringify([links, created, names, pins, hidden, review, forks, roles,
+      deleted, quiet, branchSessions, cliOwners, byFolder, live, getUsageLog().length]);
+  }
+
   function listSessions(req, res, url) {
-    const p = url.searchParams;
-    return json(res, 200, {
-      now: new Date().toISOString(),
-      sessions: conversationList(p.get('imports') === '1', p.get('history') === '1' ? Infinity : 200),
+    const pending = conversationList.warming?.();
+    if (pending) return pending.then(() => {
+      if (!res.destroyed && !res.writableEnded) return listSessions(req, res, url);
     });
+    const p = url.searchParams;
+    const imports = p.get('imports') === '1', history = p.get('history') === '1';
+    const ordinary = req.method === 'GET' && !imports && !history && !p.has('fresh');
+    const start = Date.now();
+    if (ordinary && sidebar && start >= sidebar.at && start < sidebar.until) {
+      refresh();
+      if (!cache.error && sidebar.entries === cache.entries && sidebar.size === cache.cur.size &&
+          sidebar.count === cache.entries.length && sidebar.children === codexChildren.children &&
+          sidebar.guardians === codexChildren.guardians && sidebar.state === sidebarState()) {
+        return sendSessions(req, res, sidebar.rows);
+      }
+    }
+    sidebar = null;
+    const rows = conversationList(imports, history ? Infinity : 200);
+    const end = Date.now(), cost = end - start;
+    if (ordinary && !cache.error && rows.length) {
+      const state = sidebarState();
+      // Coalesce bursts on fast hosts. Bound external-only discovery lag on
+      // slow filesystems, measuring from completion like the desktop reader.
+      const ttl = cost < 80 ? 1000 : Math.min(60000, Math.max(16000, cost * 15));
+      if (state) sidebar = { rows, entries: cache.entries, size: cache.cur.size, count: cache.entries.length,
+        children: codexChildren.children, guardians: codexChildren.guardians, state, at: end, until: end + ttl };
+    }
+    return sendSessions(req, res, rows);
+  }
+
+  function sendSessions(req, res, rows) {
+    return sendList(req, res, rows.length, { now: new Date().toISOString(), sessions: rows });
+  }
+
+  // Avoid the zlib queue and even parsing Accept-Encoding for the common
+  // empty/one-row poll. Neither a timestamp nor a body is cached here.
+  function sendList(req, res, count, data) {
+    if (req.method !== 'GET' || count < 10) return json(res, 200, data);
+    const encodings = String(req.headers?.['accept-encoding'] || '').split(',');
+    const accepts = encodings.some(value => {
+      const match = /^\s*gzip\s*(?:;\s*q=(0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?\s*$/i.exec(value);
+      return match && (match[1] === undefined || Number(match[1]) > 0);
+    });
+    if (!accepts) return json(res, 200, data);
+    return sendCompressed(res, data);
+  }
+
+  async function sendCompressed(res, data) {
+    const body = JSON.stringify(data);
+    // Keep compression off the event loop. No store or validator shared
+    // across requests, and no changes to the JSON schema or current time.
+    const compressed = await new Promise(resolve => {
+      require('node:zlib').gzip(body, { level: 1 }, (err, bytes) => resolve(err ? null : bytes));
+    });
+    if (res.destroyed || res.writableEnded) return;
+    if (!compressed) return json(res, 200, data);
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
+      'Content-Encoding': 'gzip', 'Vary': 'Accept-Encoding' });
+    return res.end(compressed);
   }
 
   async function childLog(req, res, url) {
@@ -489,7 +583,7 @@ function createHistoryRoutes({
     if (!root) { res.writeHead(400); return res.end('session required'); }
     const conv = findConversation(root); const members = membersOf(root);
     if (conv) for (const m of conv.members) members.add(m);
-    const list = cache.entries.filter(e => members.has(e.session_id));
+    const list = sessionEntries(members);
     const name = (conv && conv.name) || root;
     const lines = [`# ${name}`, '', `- 폴더: ${(conv && conv.cwd) || ''}`, `- 세션: ${[...members].join(', ')}`, `- 내보낸 시각: ${new Date().toISOString()}`, '', '---', ''];
     for (const e of list) {

@@ -61,7 +61,7 @@ A direct request shows **User → Claude**. A lead’s task shows **AI assignmen
 Work history separates requests from different senders even if the same model received identical text at the same time. Assignments with different leads or worker numbers also stay separate. For old records without sender data, the window checks the original header. If the sending model is unknown, the label reads **AI assignment → Codex**.
 
 <p align="center">
-  <img src="../images/en/dark/chat-lead-running.png" alt="The lead and two workers showing models, reasoning efforts, roles and reasons for selection" width="100%">
+  <img src="../images/en/dark/chat-lead-running.png" alt="The lead, two assignments and two Send rows showing guidance and the first worker’s reply" width="100%">
 </p>
 
 - Below the lead card, follow each numbered task’s model, role, progress and result. Automatic mode also shows difficulty and the reason for the choice. Reopen the conversation to find assignment details on the answer cards.
@@ -69,7 +69,7 @@ Work history separates requests from different senders even if the same model re
 
 Tell another model “Tell the lead to keep the project public” to [relay your original request](agent-tools.md#send_to_conversation). The lead’s guidance and the worker’s reply share a message number. In the example below, **#14** identifies the message and **Codex #1** identifies the worker.
 
-The relayed request, guidance and reply appear in small **Send** rows under each receiving turn. Answer [questions addressed to you](screens.md#notices-and-questions-for-you) above the composer.
+On the running worker’s card, a small **Send** row previews its reply directly below the guidance. The lead’s card shows **Delivered** followed by the reply it received. Worker numbers and arrows show who sent each message, even when both sides use the same model. Answer [questions addressed to you](screens.md#notices-and-questions-for-you) above the composer.
 
 <p align="center">
   <img src="../images/en/dark/chat-relay.png" alt="A relayed user request, guidance from the lead and the worker’s answer" width="100%">

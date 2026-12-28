@@ -5,12 +5,12 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { check, newer, fileName, compatible, limit } = require('./web-release');
+const { check, newer, fileName, compatible, limit, forEachLimit } = require('./web-release');
 
 function readJson(file) {
   try {
-    const info = fs.lstatSync(file);
-    if (info.isFile() && info.nlink === 1 && info.size < 32768) return JSON.parse(fs.readFileSync(file));
+    const info = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (info?.isFile() && info.nlink === 1 && info.size < 32768) return JSON.parse(fs.readFileSync(file));
   } catch {}
   return null;
 }
@@ -18,7 +18,8 @@ function readJson(file) {
 function writeJson(file, value) {
   const tmp = file + '.' + crypto.randomUUID();
   fs.writeFileSync(tmp, JSON.stringify(value), { flag: 'wx', mode: 0o600, flush: true });
-  try { fs.renameSync(tmp, file); } finally { try { fs.unlinkSync(tmp); } catch {} }
+  try { fs.renameSync(tmp, file); }
+  catch (err) { try { fs.unlinkSync(tmp); } catch {} throw err; }
 }
 
 function digest(files) {
@@ -115,12 +116,16 @@ function engineCache(root, bundled) {
     fs.mkdirSync(dir);
     let published = false;
     try {
-      for (const [name, bytes] of files) {
+      const parents = new Map();
+      await forEachLimit([...files], 4, async ([name, bytes]) => {
         fileName(name);
-        const file = path.join(dir, name);
-        await fs.promises.mkdir(path.dirname(file), { recursive: true });
+        const file = path.join(dir, name), parent = path.dirname(file);
+        if (parent !== dir) {
+          if (!parents.has(parent)) parents.set(parent, fs.promises.mkdir(parent, { recursive: true }));
+          await parents.get(parent);
+        }
         await fs.promises.writeFile(file, bytes, { flag: 'wx' });
-      }
+      });
       verified(ref);
     } catch (err) {
       // The path is random, exclusively created above, and never supplied by a caller.

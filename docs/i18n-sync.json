@@ -13,8 +13,8 @@
     },
     "README.md": {
       "ko": "README.ko.md",
-      "enSha256": "e2f0252c05c7be93247d378f878626464126e349690b24971625c13b7bb70d34",
-      "koSha256": "173ac290eb194bb56d19cc224dd317dc571bf34c841c56b5abc650d020976b10"
+      "enSha256": "249dfbfd6702f72a74a23e87df7a590fe452eb5b3f1cbd7b9d61b8ea2a413498",
+      "koSha256": "a4ee89e5cd788db2ba38646aac461a9660bbd31878a5bea3e4698d3469910b82"
     },
     "deploy/NAS-install-guide.md": {
       "ko": "deploy/NAS-install-guide.ko.md",
@@ -93,8 +93,8 @@
     },
     "docs/en/lead-mode.md": {
       "ko": "docs/ko/lead-mode.md",
-      "enSha256": "c7848706ca8bc33128b77fac115e0b460445f3f95d9515684c47395af6465a1c",
-      "koSha256": "76725bd2628c3c30467bef84dec1f679135f52bea362ea12f6bb15445bffabb6"
+      "enSha256": "8a0f427216d241b34c547ffaf42643e341a4324aa0642d683794ba7f8b0f8ed5",
+      "koSha256": "429c8cfd1ea8c83b452aa33ee0295c939f551e4ddfb943efa054106bf79924de"
     },
     "docs/en/mcp.md": {
       "ko": "docs/ko/mcp.md",
@@ -103,8 +103,8 @@
     },
     "docs/en/operations.md": {
       "ko": "docs/ko/operations.md",
-      "enSha256": "b2fbdb04b65f4a426a46b51491737ab23ff334047159370498832a0c6f43acff",
-      "koSha256": "184ab711e678668f1b2a826c09cff92a40159554f7e445c6158ed26f8ce2d4ca"
+      "enSha256": "18b7448ba87cb8b1d12955dadf47f192ed149e6eb129b2b6eeb0b6a9d61a2e66",
+      "koSha256": "2fdbf82778d6f80c952148b7a181a7ae4fde981d62755ba68b5d6866276455bb"
     },
     "docs/en/permissions.md": {
       "ko": "docs/ko/permissions.md",
@@ -123,8 +123,8 @@
     },
     "docs/en/screens.md": {
       "ko": "docs/ko/screens.md",
-      "enSha256": "db3807837efe66fb95f2e5f7a74d91964455f1fb6b6774572fdcc4b823ee1a07",
-      "koSha256": "f375bcf49a15c482acc3da5895d4c8e7ad350ec26083adb3f94481c521e01454"
+      "enSha256": "df70c0d95ebd744a8e4f37b531b0c44308a9f2835c76e4deab4336271d7eaab1",
+      "koSha256": "3677183c1378058e77a41ea5117acdbaa1a7c0221eb56b6c16a50ca222930ad8"
     },
     "docs/en/security.md": {
       "ko": "docs/ko/security.md",

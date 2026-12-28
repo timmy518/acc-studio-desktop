@@ -1,6 +1,5 @@
 'use strict';
 
-const fs = require('node:fs');
 const path = require('node:path');
 const { blockedFolder, canonicalPath, insideFolder, isUnc } = require('./request-trust');
 const { secretName } = require('./file-view');
@@ -19,6 +18,11 @@ function createVersionRoutes({
   workRemoteOk, isLoopback, fileView, authed, isHttps, json, readBody, holdWork,
   membersOf, rootOf, jobs, nextJobId, enqueue,
 }) {
+  const sendVersionAsset = require('./version-assets').createVersionAssets(WEB_DIR, PORT);
+  function query(method, ...args) {
+    if (versions.historyReader) return versions.historyReader.query(method, args);
+    return versions[method](...args);
+  }
   function match(req, url) {
     if (url.pathname === '/backup' && req.method === 'GET') return backupPage;
     if (url.pathname === '/versions' || url.pathname === '/versions/studio' ||
@@ -28,8 +32,7 @@ function createVersionRoutes({
 
   // The page itself can open on a remote device. The backup APIs check access separately.
   function backupPage(req, res) {
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-    return res.end(fs.readFileSync(path.join(WEB_DIR, 'backup.html'), 'utf8').replace('</head>', `<meta name="acc-port" content="${PORT}">\n</head>`)); // the page names this server's own port
+    return sendVersionAsset(req, res, 'backup.html');
   }
 
   function handle(req, res, url) {
@@ -41,13 +44,11 @@ function createVersionRoutes({
     }
     const diffAsset = versionAssets.get(url.pathname);
     if (req.method === 'GET' && diffAsset) {
-      res.writeHead(200, { 'Content-Type': diffAsset, 'Cache-Control': 'no-cache' });
       const fname = url.pathname === '/versions/studio.js' ? 'studio-ui.js' : url.pathname === '/versions/cluster.js' ? 'cluster-ui.js' : path.basename(url.pathname);
-      return res.end(fs.readFileSync(path.join(WEB_DIR, fname)));
+      return sendVersionAsset(req, res, fname, diffAsset);
     }
     if (req.method === 'GET' && ['/versions', '/versions/studio'].includes(url.pathname)) {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-      return res.end(fs.readFileSync(path.join(WEB_DIR, url.pathname === '/versions/studio' ? 'studio.html' : 'versions.html')));
+      return sendVersionAsset(req, res, url.pathname === '/versions/studio' ? 'studio.html' : 'versions.html');
     }
     return api(req, res, url);
   }
@@ -87,8 +88,14 @@ function createVersionRoutes({
           'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(saved.name).replace(/'/g, '%27'), 'Content-Length': saved.body.length });
         return res.end(saved.body);
       }
-      if (req.method === 'GET' && url.pathname === '/api/work-versions') return json(res, 200, versions.list(url.searchParams.get('q') || '', url.searchParams.get('offset') || 0, url.searchParams.get('agent') || '', url.searchParams.get('changedOnly') === '1', url.searchParams.get('project') || ''));
-      if (req.method === 'GET' && url.pathname === '/api/work-versions/summary') return json(res, 200, versions.historySummary());
+      if (req.method === 'GET' && url.pathname === '/api/work-versions') {
+        const p = url.searchParams, after = req.headers?.['x-acc-after'];
+        const args = [p.get('q') || '', p.get('offset') || 0, p.get('agent') || '',
+          p.get('changedOnly') === '1', p.get('project') || ''];
+        if (Number(args[1]) > 0 && typeof after === 'string' && /^[a-z0-9_-]{1,96}$/i.test(after)) args.push(after);
+        return json(res, 200, await query('list', ...args));
+      }
+      if (req.method === 'GET' && url.pathname === '/api/work-versions/summary') return json(res, 200, await query('historySummary'));
       if (req.method === 'GET' && url.pathname === '/api/work-versions/capabilities') return json(res, 200, require('../studio/ops/studio-bins').capabilities());
       if (req.method === 'GET' && url.pathname === '/api/work-versions/projects') return json(res, 200, { projects: versions.listRegisteredProjects(), catalog: versions.studio.catalog.listProjects() });
       if (req.method === 'POST' && url.pathname === '/api/work-versions/projects') {
@@ -307,15 +314,15 @@ function createVersionRoutes({
     if (!m) return unknown(res);
     if (req.method === 'POST' && req.headers['x-agent-chat'] !== '1') return json(res, 403, { error: T('요청 헤더가 필요합니다') });
     if (m[2] === 'studio' && ['GET', 'POST'].includes(req.method)) return studio(req, res, url, m[1]);
-    if (req.method === 'GET' && m[2] === 'definitions') return json(res, 200, versions.definition(m[1]));
+    if (req.method === 'GET' && m[2] === 'definitions') return json(res, 200, await query('definition', m[1]));
     if (req.method === 'POST' && m[2] === 'definitions') return json(res, 201, versions.saveDefinition(m[1], JSON.parse(await readBody(req))));
-    if (req.method === 'GET' && !m[2]) return json(res, 200, versions.record(m[1]));
-    if (req.method === 'GET' && m[2] === 'material') return json(res, 200, versions.material(m[1], url.searchParams.get('id')));
-    if (req.method === 'GET' && m[2] === 'diff') return json(res, 200, await versions.compareFiles(m[1], url.searchParams));
+    if (req.method === 'GET' && !m[2]) return json(res, 200, await query('record', m[1]));
+    if (req.method === 'GET' && m[2] === 'material') return json(res, 200, await query('material', m[1], url.searchParams.get('id')));
+    if (req.method === 'GET' && m[2] === 'diff') return json(res, 200, await query('compareFiles', m[1], url.searchParams));
     if (req.method === 'GET' && m[2] === 'file') {
       const reqPath = url.searchParams.get('path');
       if (!isLoopback(req) && reqPath && secretName(reqPath)) return denied(res);
-      return json(res, 200, versions.file(m[1], reqPath));
+      return json(res, 200, await query('file', m[1], reqPath));
     }
     if (req.method === 'POST' && m[2] === 'fork') {
       const body = JSON.parse(await readBody(req)); return json(res, 201, versions.fork(m[1], body.point, body.definition));

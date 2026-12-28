@@ -642,12 +642,20 @@ class TurnContext {
     for (const x of list || []) { if (!x || !x.id) continue; const id = String(x.id); for (const r of q.all(id, id, id, String(x.until || ''))) turns.add(r.id); }
     if (!turns.size) return 0;
     this.tx(() => {
+      // turn_id is UNINDEXED in FTS5. Delete the whole set in one pass
+      // instead of scanning all conversations once per deleted turn.
+      const ids = [...turns];
+      if (ids.length === 1) this.db.prepare('DELETE FROM tc_fts WHERE turn_id=?').run(ids[0]);
+      else this.db.prepare('DELETE FROM tc_fts WHERE turn_id IN (SELECT value FROM json_each(?))').run(JSON.stringify(ids));
+      const entries = this.db.prepare('DELETE FROM tc_entries WHERE turn_id=?');
+      const refs = this.db.prepare('DELETE FROM tc_file_refs WHERE turn_id=?');
+      const links = this.db.prepare('DELETE FROM tc_links WHERE from_turn=? OR to_turn=?');
+      const turn = this.db.prepare('DELETE FROM tc_turns WHERE id=?');
       for (const t of turns) {
-        this.db.prepare('DELETE FROM tc_entries WHERE turn_id=?').run(t);
-        this.db.prepare('DELETE FROM tc_file_refs WHERE turn_id=?').run(t);
-        this.db.prepare('DELETE FROM tc_fts WHERE turn_id=?').run(t);
-        this.db.prepare('DELETE FROM tc_links WHERE from_turn=? OR to_turn=?').run(t, t);
-        this.db.prepare('DELETE FROM tc_turns WHERE id=?').run(t);
+        entries.run(t);
+        refs.run(t);
+        links.run(t, t);
+        turn.run(t);
       }
     });
     return turns.size;

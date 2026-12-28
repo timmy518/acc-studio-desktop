@@ -37,7 +37,7 @@ function pageWith() {
   const ui = fs.readFileSync(path.join(require('./read-page').webDirFor(file), 'chat-ui.js'), 'utf8');
   vm.runInContext(ui.slice(ui.indexOf('function legacySource('), ui.indexOf('// End of shared prompt labels.')), c);
   for (const name of ['pageRoot', 'entryKey', 'mergeEntries', 'putCard', 'append', 'render', 'poll']) vm.runInContext(getFn(name), c);
-  for (const name of ['receiptKey', 'sendRow', 'putLiveSend', 'oldReceipt', 'drawActivity']) vm.runInContext(getFn(name), c);
+  for (const name of ['receiptKey', 'sendLabel', 'sendRow', 'appendLiveSend', 'putLiveSend', 'oldReceipt', 'drawActivity']) vm.runInContext(getFn(name), c);
   c.render();
   const cards = ts => list.children.filter(x => x.key === ts).length;
   const answer = (w, entries) => w.res({ status: 200, json: async () => ({ entries, total: 2, logSize: 2048, now: new Date().toISOString() }) });
@@ -132,7 +132,7 @@ const NEW = { ts: '2026-12-08T12:00:05.000Z', agent: 'claude', session_id: 's', 
     const entries = c.mergeEntries([stored,other,{...stored,ts:'2026-12-08T12:00:06.000Z'}]);
     ok(entries.length===2,'a repeated job receipt is one message, different numbers remain distinct');
 
-    const feed = {rows:[],querySelectorAll(){return this.rows.filter(r=>r.dataset.inboxReceipt)},
+    const feed = {rows:[],querySelector(){return null},querySelectorAll(){return this.rows.filter(r=>r.dataset.inboxReceipt)},
       appendChild(row){this.rows.push(row);row.remove=()=>this.rows.splice(this.rows.indexOf(row),1)}};
     const live = {querySelector:()=>feed};
     c.document.createElement=()=>({dataset:{},append(...children){this.children=children}});

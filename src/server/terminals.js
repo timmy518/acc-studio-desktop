@@ -32,13 +32,15 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
+const { StringDecoder } = require('node:string_decoder');
+const { records, TerminalHistory } = require('./pane-streams');
 const { killTree } = require('./kill-tree');
 const { T } = require('./i18n');
 const { cliCommand } = require('./cli-command');
 const { BILLING_ENV } = require('./launch-guard');
 
 const WIN = process.platform === 'win32';
-const BUF = Number(process.env.AGENT_CHAT_TERM_BUFFER) || 256 * 1024;   // characters kept per terminal
+const BUF = Math.max(1, Math.floor(Number(process.env.AGENT_CHAT_TERM_BUFFER) || 256 * 1024));   // characters kept per terminal
 const MAX_LIVE = Number(process.env.AGENT_CHAT_TERM_MAX) || 8;          // shells and model commands running at once
 const MAX_KEPT = 30;                                                    // finished terminals and Codex outputs kept for reading
 const TOOL_OUT = 12000;                                                 // characters of output one tool answer carries at most
@@ -95,23 +97,18 @@ function codexProvider(bin) {
     if (conn) return conn;
     const env = shellEnv(process.env);
     const child = spawn(...cliCommand(bin, ['app-server']), { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env });
-    const c = conn = { child, nextId: 1, pending: new Map(), parts: '', ready: null, dead: false };
+    const c = conn = { child, nextId: 1, pending: new Map(), ready: null, dead: false };
     const send = obj => { try { if (child.stdin.writable) child.stdin.write(JSON.stringify(obj) + '\n'); } catch (e) { /* gone */ } };
     c.request = (method, params) => new Promise((resolve, reject) => { if (c.dead) return reject(new Error('app-server ended')); const id = c.nextId++; c.pending.set(id, { resolve, reject }); send({ method, id, params }); });
     child.stdin.on('error', () => {});
     child.stderr.on('data', () => {}); // its log is not shown
     child.stdout.setEncoding('utf8');
-    child.stdout.on('data', d => {
-      c.parts += d; let i;
-      while ((i = c.parts.indexOf('\n')) >= 0) {
-        const line = c.parts.slice(0, i).trim(); c.parts = c.parts.slice(i + 1);
-        if (!line) continue;
-        let m; try { m = JSON.parse(line); } catch (e) { continue; }
-        if (m.id !== undefined && !m.method) { const p = c.pending.get(m.id); if (p) { c.pending.delete(m.id); if (m.error) p.reject(new Error((m.error && m.error.message) || 'error')); else p.resolve(m.result); } continue; }
-        if (m.id !== undefined && m.method) { send({ id: m.id, error: { code: -32601, message: 'not supported' } }); continue; } // it asks nothing of a client that starts no turn
-        if (m.method === 'command/exec/outputDelta' && m.params) { const h = live.get(m.params.processId); if (h) h.data(Buffer.from(String(m.params.deltaBase64 || ''), 'base64')); }
-      }
-    });
+    child.stdout.on('data', records('\n', line => {
+      let m; try { m = JSON.parse(line); } catch (e) { return; }
+      if (m.id !== undefined && !m.method) { const p = c.pending.get(m.id); if (p) { c.pending.delete(m.id); if (m.error) p.reject(new Error((m.error && m.error.message) || 'error')); else p.resolve(m.result); } return; }
+      if (m.id !== undefined && m.method) { send({ id: m.id, error: { code: -32601, message: 'not supported' } }); return; } // it asks nothing of a client that starts no turn
+      if (m.method === 'command/exec/outputDelta' && m.params) { const h = live.get(m.params.processId); if (h) h.data(Buffer.from(String(m.params.deltaBase64 || ''), 'base64')); }
+    }));
     const gone = why => {
       if (c.dead) return; c.dead = true; if (conn === c) conn = null;
       for (const p of c.pending.values()) p.reject(new Error(why)); c.pending.clear();
@@ -134,7 +131,7 @@ function codexProvider(bin) {
       let onData = () => {}, onExit = () => {}, ended = false;
       const h = { conn: c,
         data(buf) { const s = dec.decode(buf, { stream: true }); if (s) onData(s); },
-        exit(code, error) { if (ended) return; ended = true; live.delete(pid); settle(); onExit({ exitCode: code, error }); } };
+        exit(code, error) { if (ended) return; ended = true; live.delete(pid); settle(); const rest = dec.decode(); if (rest) onData(rest); onExit({ exitCode: code, error }); } };
       live.set(pid, h);
       // the variables the server keeps for itself are unset in the command's environment too (Codex adds its own to what it inherits)
       const unset = {}; for (const k of Object.keys(process.env)) if (serverOnly(k)) unset[k] = null;
@@ -181,7 +178,11 @@ function plainText(s) {
   // a carriage return without a new line writes over the line: keep what came last
   return s.split('\n').map(l => { const parts = l.replace(/\r+$/, '').split('\r'); return parts[parts.length - 1]; }).join('\n').replace(/\n{3,}/g, '\n\n');
 }
-const tail = (s, n) => (s.length > n ? { text: s.slice(-n), cut: s.length - n } : { text: s, cut: 0 });
+function tail(s, n) {
+  let cut = Math.max(0, s.length - n);
+  if (cut && /[\udc00-\udfff]/.test(s[cut])) cut++;
+  return { text: s.slice(cut), cut };
+}
 
 /* o.provider (pickProvider().provider or null), o.broadcast(type, data), o.isLocal(req), o.remoteInput() -> bool (the setting),
    o.holdWork(why) -> release, o.defaultCwd() -> folder, o.approve(job, card) -> Promise<{behavior}>, o.jobRoot(job), o.note(job, text) */
@@ -197,16 +198,21 @@ function createTerminals(o) {
 
   // ---- output: kept, and sent in batches (one event per terminal at most every 30 ms) ----
   function put(t, s) {
-    if (!s) return;
-    t.buf += s; t.seq += s.length;
-    if (t.buf.length > BUF + 16384) t.buf = t.buf.slice(-BUF);
+    if (!s || t.removed) return;
+    t.seq += s.length;
     t.lastOut = Date.now();
     t.pend += s;
     if (t.pend.length > 65536) flush(t); else if (!t.flushT) t.flushT = setTimeout(() => flush(t), 30);
     for (const w of t.waiters) w.onData && w.onData();
   }
-  function flush(t) { clearTimeout(t.flushT); t.flushT = null; if (!t.pend) return; const data = t.pend; t.pend = ''; o.broadcast('term.out', { id: t.id, seq: t.seq, data }); }
-  function kept(t) { return t.buf.length > BUF ? t.buf.slice(-BUF) : t.buf; }
+  function flush(t) {
+    clearTimeout(t.flushT); t.flushT = null;
+    if (!t.pend) return;
+    const data = t.pend;
+    t.history.append(data); t.pend = '';
+    o.broadcast('term.out', { id: t.id, seq: t.seq, data });
+  }
+  function kept(t) { return t.history.read(t.pend); }
 
   function prune() {
     const done = [...terms.values()].filter(t => t.status !== 'running').sort((a, b) => String(a.endedAt || a.startedAt).localeCompare(String(b.endedAt || b.startedAt)));
@@ -214,11 +220,12 @@ function createTerminals(o) {
   }
   function ended(t, code, error) {
     if (t.status !== 'running') return;
+    clearTimeout(t.killT);
     flush(t);
     t.status = 'exited'; t.exitCode = code == null ? null : code; t.error = error || ''; t.endedAt = now(); t.handle = null;
     if (t.release) { t.release(); t.release = null; }
     t.ask = null;
-    flush(t); changed(t);
+    if (!t.removed) changed(t);
     for (const w of [...t.waiters]) w.onExit && w.onExit();
     prune();
   }
@@ -235,7 +242,7 @@ function createTerminals(o) {
     const id = 't' + (++seq) + '-' + Date.now().toString(36);
     const t = { id, kind, by, conv: conv || '', cwd: dir, cols, rows, command: command || '', agent: agent || '', jobId: jobId || '', client: client || '',
       title: title || (command ? String(command).replace(/\s+/g, ' ').slice(0, 60) : sh.shell), status: 'running', exitCode: null, startedAt: now(),
-      buf: '', seq: 0, pend: '', flushT: null, waiters: new Set(), modelSeq: 0, provider: provider.name, ask: null, lastOut: 0, lastInput: 0, entered: 0 };
+      history: new TerminalHistory(BUF), get buf() { return kept(this); }, seq: 0, pend: '', flushT: null, waiters: new Set(), modelSeq: 0, provider: provider.name, ask: null, lastOut: 0, lastInput: 0, entered: 0 };
     let h;
     try { h = provider.spawn({ file: sh.file, args: sh.args, cwd: dir, env: shellEnv(process.env), cols, rows, command: command || '' }); }
     catch (e) { return { error: T('셸을 띄우지 못했습니다: {0}', e.message) }; }
@@ -248,8 +255,19 @@ function createTerminals(o) {
     return { term: t };
   }
   function write(t, data) { if (t.status !== 'running' || !t.handle) return false; t.handle.write(String(data)); return true; }
-  function kill(t) { if (t.status === 'running' && t.handle) { t.handle.kill(); const h = t.handle; setTimeout(() => { if (t.status === 'running' && t.handle === h) ended(t, null, T('끝냈습니다')); }, 3000); } }
-  function remove(t) { kill(t); terms.delete(t.id); o.broadcast('term.close', { id: t.id }); }
+  function kill(t) {
+    if (t.status !== 'running' || !t.handle) return;
+    const h = t.handle;
+    h.kill();
+    if (t.status === 'running' && !t.killT) {
+      t.killT = setTimeout(() => { if (t.handle === h) ended(t, null, T('끝냈습니다')); }, 3000);
+    }
+  }
+  function remove(t) {
+    flush(t); t.removed = true; terms.delete(t.id);
+    kill(t);
+    o.broadcast('term.close', { id: t.id });
+  }
 
   // ---- Codex's own commands (read only): started, output, finished ----
   const execId = (jobId, itemId) => 'x-' + String(jobId).replace(/[^\w-]/g, '').slice(0, 40) + '-' + String(itemId).replace(/[^\w-]/g, '').slice(0, 60);
@@ -258,13 +276,23 @@ function createTerminals(o) {
     const id = execId(job.id, itemId);
     if (terms.has(id)) return;
     const t = { id, item: String(itemId), kind: 'exec', by: 'codex', conv: o.jobRoot(job) || '', cwd: job.cwd || '', cols: 0, rows: 0, command: String(command || ''), agent: job.agent, jobId: job.id,
-      title: String(command || 'command').replace(/\s+/g, ' ').slice(0, 60), status: 'running', exitCode: null, startedAt: now(), buf: '', seq: 0, pend: '', flushT: null,
+      title: String(command || 'command').replace(/\s+/g, ' ').slice(0, 60), status: 'running', exitCode: null, startedAt: now(), history: new TerminalHistory(BUF), get buf() { return kept(this); }, seq: 0, pend: '', flushT: null,
       waiters: new Set(), modelSeq: 0, provider: 'codex', ask: null, lastOut: 0 };
     terms.set(id, t);
     o.broadcast('term.open', meta(t));
     prune();
   }
-  function execOutput(job, itemId, delta) { const t = terms.get(execId(job.id, itemId)); if (t && t.status === 'running') put(t, String(delta || '').replace(/\r?\n/g, '\r\n')); }
+  function execOutput(job, itemId, delta) {
+    const t = terms.get(execId(job.id, itemId));
+    if (!t || t.status !== 'running' || !delta) return;
+    let text = String(delta);
+    if (text.includes('\n')) {
+      // When CR and LF arrive separately the previous delta already supplied the CR.
+      text = t.lastCR && text.startsWith('\n') ? '\n' + text.slice(1).replace(/\r?\n/g, '\r\n') : text.replace(/\r?\n/g, '\r\n');
+    }
+    t.lastCR = text.endsWith('\r');
+    put(t, text);
+  }
   function execEnd(job, itemId, exitCode, output) {
     const id = execId(job.id, itemId); let t = terms.get(id);
     if (!t) { execStart(job, itemId, ''); t = terms.get(id); if (!t) return; }
@@ -276,7 +304,13 @@ function createTerminals(o) {
 
   // ---- a conversation was deleted: its terminals end and leave the list ----
   function dropConversation(ids) { const set = new Set([...(ids || [])].map(String)); for (const t of [...terms.values()]) if (t.conv && set.has(t.conv)) remove(t); }
-  function shutdown() { for (const t of terms.values()) if (t.handle) { try { t.handle.kill(); } catch (e) { /* gone */ } } if (provider && provider.shutdown) provider.shutdown(); }
+  function shutdown() {
+    for (const t of terms.values()) {
+      if (t.handle) { try { t.handle.kill(); } catch (e) { /* gone */ } }
+      flush(t);
+    }
+    if (provider && provider.shutdown) provider.shutdown();
+  }
   process.once('exit', shutdown);
 
   // ---- waiting (tool calls) ----
@@ -297,11 +331,10 @@ function createTerminals(o) {
     });
   }
   function report(t, extra) {
-    const all = plainText(kept(t));
-    // what the model has not read yet: the plain text of the characters after modelSeq (when that is still kept)
-    const from = Math.max(0, t.modelSeq - (t.seq - kept(t).length));
-    const fresh = t.modelSeq >= t.seq - kept(t).length ? plainText(kept(t).slice(from)) : all;
-    t.modelSeq = t.seq;
+    const unread = t.history.read(t.pend, t.seq - t.modelSeq);
+    const split = t.status === 'running' && /[\ud800-\udbff]$/.test(unread);
+    const fresh = plainText(split ? unread.slice(0, -1) : unread);
+    t.modelSeq = split ? t.seq - 1 : t.seq;
     const out = tail(fresh.replace(/^\n+/, '').replace(/\s+$/, ''), TOOL_OUT);
     return { id: t.id, status: t.status === 'running' ? 'running' : 'exited', ...(t.status !== 'running' ? { exit_code: t.exitCode, ...(t.error ? { error: t.error } : {}) } : {}),
       output: out.text, ...(out.cut ? { output_cut: `앞 ${out.cut}자 생략` } : {}), title: t.title, cwd: t.cwd, ...(extra || {}) };
@@ -376,8 +409,26 @@ function createTerminals(o) {
 
   // ---- HTTP ----
   const send = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(JSON.stringify(obj)); };
-  const readJson = req => new Promise(resolve => { let s = '', over = false; req.on('data', d => { if (over) return; s += d; if (s.length > 1024 * 1024) { over = true; resolve(null); } }); req.on('end', () => { if (over) return; try { resolve(JSON.parse(s || '{}')); } catch (e) { resolve(null); } }); req.on('error', () => resolve(null)); });
+  const readJson = req => new Promise(resolve => {
+    const decoder = new StringDecoder('utf8');
+    let s = '', over = false;
+    req.on('data', d => {
+      if (over) return;
+      s += decoder.write(d);
+      if (s.length > 1024 * 1024) { over = true; resolve(null); }
+    });
+    req.on('end', () => {
+      if (over) return;
+      s += decoder.end();
+      try { resolve(s.length > 1024 * 1024 ? null : JSON.parse(s || '{}')); } catch { resolve(null); }
+    });
+    req.on('error', () => resolve(null));
+  });
   const canInput = req => !!(o.isLocal(req) || o.remoteInput());
+  function denyInput(res) {
+    send(res, 403, { ok: false, code: 'local-only', error: T('터미널 조작은 이 PC에서 연 창에서만 할 수 있습니다(⚙ 설정 → 옆 패널에서 다른 기기에도 허용할 수 있습니다).') });
+    return true;
+  }
   function info(req) { return { on: !!provider, provider: provider ? provider.name : '', canInput: !!provider && canInput(req), remoteInput: !!o.remoteInput(), max: MAX_LIVE }; }
   async function handle(req, res, url) {
     const p = url.pathname;
@@ -398,8 +449,10 @@ function createTerminals(o) {
     if (req.method !== 'POST') { send(res, 405, { ok: false, error: T('지원하지 않는 요청') }); return true; }
     if (req.headers['x-agent-chat'] !== '1') { send(res, 403, { ok: false, error: T('요청 헤더가 필요합니다') }); return true; }
     if (!provider) { send(res, 409, { ok: false, error: T('이 PC에는 터미널을 띄울 방법이 없습니다(node-pty나 Codex CLI가 필요합니다).') }); return true; }
-    if (!canInput(req)) { send(res, 403, { ok: false, code: 'local-only', error: T('터미널 조작은 이 PC에서 연 창에서만 할 수 있습니다(⚙ 설정 → 옆 패널에서 다른 기기에도 허용할 수 있습니다).') }); return true; }
+    if (!canInput(req)) return denyInput(res);
     const b = await readJson(req);
+    // Remote control may have been revoked while the request body arrived.
+    if (!canInput(req)) return denyInput(res);
     if (!b) { send(res, 400, { ok: false, error: 'bad json' }); return true; }
     if (p === '/api/term/open') {
       const r = start({ kind: 'shell', by: 'user', conv: String(b.conv || ''), cwd: b.cwd, cols: b.cols, rows: b.rows, client: String(b.client || '').slice(0, 40) });

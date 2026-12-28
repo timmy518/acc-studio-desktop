@@ -1,6 +1,10 @@
 'use strict';
 
+const timing = require('./service-timing');
+
 const { T } = require('./i18n');
+
+const { createStaticResponses } = require('./page-assets');
 
 // These POSTs only save state and cannot start a turn while the server is shutting down.
 const STATE_ONLY = /^\/api\/(logout|setting|flag|name|reset)$/;
@@ -61,29 +65,27 @@ function createWindowHttp() {
       if (!isLoopback(req)) return json(res, 403, { error: T('이 PC의 창에서만 할 수 있습니다') });
       let rb = {};
       try { rb = JSON.parse(await readBody(req) || '{}'); } catch (e) { /* no body */ }
-      // From here to the answer nothing is awaited, so no turn can start between the check and the exit being set up.
+      // Check before starting I/O, then once more without yielding before committing to exit.
       const busy = busyReason();
       if (busy) return json(res, 409, { error: busy });
-      const blocker = restartBlocker(); // {"force":true} overrides only the missing loop, never a file that does not parse and never work under way
+      const blocker = await restartBlocker();
+      if (restarting) return req.refuseLate();
+      const busyAfterCheck = busyReason();
+      if (busyAfterCheck) return json(res, 409, { error: busyAfterCheck });
       if (blocker && !(rb.force === true && blocker.forceable)) return json(res, 409, { error: blocker.error });
       restarting = true;
       json(res, 200, { ok: true, note: blocker ? T('서버를 끕니다. 자동 실행 루프가 없으므로 직접 다시 켜야 합니다.') : T('서버를 끕니다. 자동 실행 루프가 몇 초 안에 새 코드로 다시 띄웁니다.') });
       scheduleExit();
     }
 
-    function languageScript(req, res) {
-      const s = i18nScript();
-      if (req.headers['if-none-match'] === s.etag) {
-        res.writeHead(304, { ETag: s.etag, 'Cache-Control': 'no-cache' });
-        return res.end();
-      }
-      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', ETag: s.etag });
-      return res.end(s.body);
-    }
+    const { sendAsset, sendLanguage, sendPage } = createStaticResponses({ PAGE, pageAssets, i18nScript, live });
 
     return async function handle(req, res) {
+      let operation, started;
       try {
         const url = new URL(req.url, 'http://x');
+        operation = timing.routeLabel(url.pathname);
+        if (operation) started = performance.now();
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('X-Frame-Options', 'DENY');
         res.setHeader('Referrer-Policy', 'no-referrer');
@@ -134,11 +136,10 @@ function createWindowHttp() {
           if (result.body.ok && live.pageBuild) result.body.pageBuild = live.pageBuild();
           return json(res, result.status, result.body);
         }
-        if (req.method === 'GET' && url.pathname === '/i18n.js') return languageScript(req, res);
-        if (req.method === 'GET' && pageAssets.has(url.pathname)) {
+        if (req.method === 'GET' || req.method === 'HEAD') {
+          if (url.pathname === '/i18n.js') return await sendLanguage(req, res);
           const asset = pageAssets.get(url.pathname);
-          res.writeHead(200, { 'Content-Type': asset.type, 'Cache-Control': 'no-cache' });
-          return res.end(asset.body);
+          if (asset) return await sendAsset(req, res, asset);
         }
 
         const clusterRoute = clusterRoutes.matchWindow(req, url);
@@ -181,6 +182,7 @@ function createWindowHttp() {
         if (conversationRoute) return await conversationRoute(req, res, url);
 
         if (url.pathname === '/' || url.pathname === '/index.html') {
+          if (req.method === 'GET' || req.method === 'HEAD') return await sendPage(req, res);
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
           return res.end(live?.pageBuild ? PAGE.replace('{{ACC_BUILD}}', live.pageBuild()) : PAGE);
         }
@@ -191,6 +193,8 @@ function createWindowHttp() {
           return json(res, 500, { error: T('서버 내부 오류: {0}', err && err.message || String(err)) });
         }
         try { res.end(); } catch {}
+      } finally {
+        if (operation) timing.record(operation, performance.now() - started);
       }
     };
   }

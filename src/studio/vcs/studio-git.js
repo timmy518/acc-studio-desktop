@@ -4,6 +4,7 @@ const {spawn,execFileSync}=require('node:child_process');
 const {once}=require('node:events');
 const {pathToFileURL}=require('node:url');
 const O=require('../core/studio-objects'),T=require('../core/studio-tree');
+const { inboxFiles } = require('./catalog-inbox');
 const zero='0'.repeat(40);
 const clean=()=>({...Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^GIT_|^SSH_/i.test(k))),GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_TERMINAL_PROMPT:'0',LC_ALL:'C'});
 const opts={windowsHide:true,maxBuffer:64*1024*1024,timeout:30000};
@@ -73,7 +74,10 @@ class GitBridge{
           }
         });
         if(oids.length!==fresh.length || oids.some(x=>!/^[a-f0-9]{40}$/.test(x)))throw Error('Git 커밋 대응 확인 실패');
-        s.v.tx(()=>fresh.forEach((id,i)=>{s.db.prepare('INSERT OR REPLACE INTO studio_git VALUES(?,?,?)').run(p,id,oids[i]);known.set(id,oids[i]);}));
+        s.v.tx(() => {
+          const insert = s.db.prepare('INSERT OR REPLACE INTO studio_git VALUES(?,?,?)');
+          fresh.forEach((id, i) => { insert.run(p, id, oids[i]); known.set(id, oids[i]); });
+        });
       }
       // Metadata has a separate ref so a normal main checkout contains only the project.
       const auditRef='refs/heads/agent-checkpoints-v1',auditPrev=s.db.prepare('SELECT oid FROM studio_published WHERE p=? AND ref=?').get(p,auditRef)?.oid;
@@ -81,8 +85,9 @@ class GitBridge{
         await send('commit '+tmp+'-meta\nmark :1\ncommitter Work Versions <studio@localhost> '+stamp(s.rev(p,main).at)+'\n');
         await send(data(Buffer.from('작업 체크포인트 · '+known.get(main))));if(auditPrev)await send('from '+auditPrev+'\n');
         await send('deleteall\n');
+        const frame = s.db.prepare('SELECT run,seq,trace FROM studio_frames WHERE rev=?');
         for(const id of order){
-          const r=s.rev(p,id),trace=s.db.prepare('SELECT run,seq,trace FROM studio_frames WHERE rev=?').get(id);
+          const r=s.rev(p,id),trace=frame.get(id);
           let info={version:id,commit:known.get(id),run:r.run,parent:r.parent,mergeParent:r.other,actor:r.meta.actor||null,frame:trace?.trace||null};
           if(r.run){
             const stored=s.v.record(r.run);
@@ -105,7 +110,11 @@ class GitBridge{
           [...previous.keys()].some(ref=>!targets.has(ref) && cmd(repo,['for-each-ref','--format=%(objectname)',ref]).trim()))
           throw Error('Git 브랜치가 외부에서 변경됐습니다. inbox 브랜치로 가져와 비교하세요.');
       }
-      s.v.tx(()=>{s.db.prepare('DELETE FROM studio_published WHERE p=?').run(p);for(const [ref,oid] of targets)s.db.prepare('INSERT INTO studio_published VALUES(?,?,?)').run(p,ref,oid);});
+      s.v.tx(() => {
+        s.db.prepare('DELETE FROM studio_published WHERE p=?').run(p);
+        const insert = s.db.prepare('INSERT INTO studio_published VALUES(?,?,?)');
+        for (const [ref, oid] of targets) insert.run(p, ref, oid);
+      });
       return {repository:pathToFileURL(repo).href,main:known.get(main),branches:refs.size,checkpointRef:auditRef,revisions:order.length};
     }finally{
       if(repo)for(const ref of [tmp,tmp+'-meta'])try{cmd(repo,['update-ref','-d',ref]);}catch{}
@@ -120,15 +129,11 @@ class GitBridge{
     const exported=s.db.prepare('SELECT oid FROM studio_git WHERE p=? AND rev=?').get(t.p,t.tip);
     if(!exported)throw Error('현재 작업 버전을 먼저 Git에 내보내세요.');
     try{cmd(repo,['merge-base','--is-ancestor',exported.oid,oid]);}catch{throw Error('현재 작업 커밋을 기준으로 만든 inbox 브랜치가 아닙니다.');}
-    const files=Object.create(null);
-    let total=0;
-    for(const line of cmd(repo,['ls-tree','-rz','--long',oid]).split('\0').filter(Boolean)){
-      const m=/^100644 blob ([a-f0-9]{40}) +(\d+)\t([\s\S]+)$/.exec(line);
-      if(!m)throw Error('현재 Windows 저장 형식에서 실행 비트·링크·서브모듈을 보존할 수 없습니다. 가져오기를 중단합니다.');
-      const file=T.rel(m[3]),bytes=Number(m[2]);total+=bytes;
-      if(bytes>48*1024*1024||total>512*1024*1024)throw Error('Git 가져오기 한도를 넘었습니다.');
-      files[file]=s.v.put(cmd(repo,['cat-file','blob',m[1]],undefined,true));
-    }
+    const files = inboxFiles(
+      cmd(repo, ['ls-tree', '-rz', '--long', oid]),
+      input => cmd(repo, ['cat-file', '--batch'], input, true),
+      body => s.v.put(body)
+    );
     const old=s.rev(t.p,t.tip).tree,tree={files,context:old.context};s.assertClaims(t,old,tree);
     const revId=s.move(t,tree,'Git inbox · '+name,null,{gitSource:oid});
     try{

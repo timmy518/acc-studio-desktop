@@ -38,7 +38,8 @@ function cleanChildOverrides(extra = {}) {
   const out = { ...extra };
   for (const k of SERVER_ONLY_ENV) out[k] = undefined;
   if (process.platform === 'win32') {
-    for (const k of [...Object.keys(process.env), ...Object.keys(extra)]) if (serverOnly(k)) out[k] = undefined;
+    for (const k of Object.keys(process.env)) if (serverOnly(k)) out[k] = undefined;
+    for (const k of Object.keys(extra)) if (serverOnly(k)) out[k] = undefined;
   }
   return out;
 }
@@ -82,6 +83,9 @@ function createCliRuntime({ HOME, LOG, APP_ROOT }) {
   const HELPER_FALLBACK = path.join(os.tmpdir(), 'agent-chat-helper');
   function helperDir() {
     for (const dir of [HELPER_DIR, HELPER_FALLBACK]) {
+      // Recheck on every call: the folder may have been removed or replaced.
+      try { if (fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) return dir; }
+      catch { /* Fall through to the original creation and fallback path. */ }
       try {
         fs.mkdirSync(dir, { recursive: true });
         if (fs.existsSync(dir)) return dir;

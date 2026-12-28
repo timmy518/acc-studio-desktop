@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {execFile} = require('node:child_process');
 const {promisify} = require('node:util');
-const {utf8} = require('./version-inputs');
+const {isUtf8} = require('node:buffer');
 const objects = require('../studio/core/studio-objects');
 const run = promisify(execFile);
 // Files up to this size show their change history (line diff and both sides); larger ones are listed as 'large'.
@@ -12,14 +12,25 @@ const run = promisify(execFile);
 const previewLimit = Number(process.env.WORK_DIFF_MAX_BYTES) || 16 * 1024 * 1024;
 const pageSize = 24;
 
-function changedFiles(beforeFiles, afterFiles) {
+function changeFor(beforeFiles, afterFiles, file) {
+  const before = Object.hasOwn(beforeFiles,file) ? beforeFiles[file] : null;
+  const after = Object.hasOwn(afterFiles,file) ? afterFiles[file] : null;
+  if (before !== after) return {file,change:!before?'added':!after?'deleted':'modified',before,after};
+}
+
+function changedFiles(beforeFiles, afterFiles, owned=null) {
   const changes = [];
-  for (const file of [...new Set([...Object.keys(beforeFiles), ...Object.keys(afterFiles)])].sort()) {
-    const before = Object.hasOwn(beforeFiles,file) ? beforeFiles[file] : null;
-    const after = Object.hasOwn(afterFiles,file) ? afterFiles[file] : null;
-    if (before !== after) changes.push({file,change:!before?'added':!after?'deleted':'modified',before,after});
+  function visit(file) {
+    const change=changeFor(beforeFiles,afterFiles,file);
+    if (change) changes.push(change);
   }
-  return changes;
+  if (owned) {
+    for (const file of owned) if (typeof file==='string') visit(file);
+  } else {
+    for (const file of Object.keys(beforeFiles)) visit(file);
+    for (const file of Object.keys(afterFiles)) if (!Object.hasOwn(beforeFiles,file)) visit(file);
+  }
+  return changes.sort((a,b)=>a.file<b.file?-1:a.file>b.file?1:0);
 }
 
 function checkpoints(db, version, base, review) {
@@ -49,19 +60,24 @@ function wasSkipped(paths, file) {
   return false;
 }
 
-function readSide(query, key, skipped) {
+function readSide(query, key, skipped, metadata) {
   if (skipped) return {format:'skipped'};
   if (!key) return {format:'absent'};
   const row=query.get(previewLimit,key);
   if (!row) throw Error('체크포인트 파일 데이터를 찾지 못했습니다.');
   const meta={bytes:row.bytes,sha256:key};
   if (row.bytes>previewLimit) return {...meta,format:'large'};
-  const data=row.body!=null?Buffer.from(row.body):query.read(key); // objects over 256 KB are stored in parts: read them whole
-  if (utf8(data)===null) return {...meta,format:'binary'};
-  const text=data.toString('utf8');
-  const lf=text.split('\n').length-1, crlf=text.split('\r\n').length-1;
-  const eol=lf?(crlf===lf?'CRLF':crlf?'혼합':'LF'):text.includes('\r')?'CR':null;
-  return {...meta,format:'text',data,eol,bom:text.startsWith('\uFEFF')};
+  const data=row.body!=null?Buffer.from(row.body.buffer,row.body.byteOffset,row.body.byteLength):query.read(key);
+  if (data.includes(0) || !isUtf8(data)) return {...meta,format:'binary'};
+  if (!metadata) return {...meta,format:'text',data};
+  let lf=false,crlf=false;
+  for(let i=0;i<data.length;i++) {
+    if(data[i]!==10) continue;
+    if(data[i-1]===13) crlf=true;else lf=true;
+    if(lf && crlf) break;
+  }
+  const eol=lf?(crlf?'혼합':'LF'):crlf?'CRLF':data.includes(13)?'CR':null;
+  return {...meta,format:'text',data,eol,bom:data[0]===239 && data[1]===187 && data[2]===191};
 }
 
 function publicSide(side, source) {
@@ -70,113 +86,120 @@ function publicSide(side, source) {
   return meta;
 }
 
-function splitLines(side) {
-  if (side.format !== 'text' || !side.data || side.data.length === 0) return [];
-  const text = side.data.toString('utf8');
-  const hasEndNl = text.endsWith('\n');
-  const parts = text.split('\n');
-  if (hasEndNl) parts.pop();
-  return parts.map((raw, i) => ({ raw, nl: i < parts.length - 1 ? true : hasEndNl }));
+// Line offsets include the terminator. Comparing whole lines keeps CRLF,
+// the BOM and an unterminated last line distinct without allocating one object per line.
+function lines(side) {
+  const text=side.format==='text' && side.data ? side.data.toString('utf8') : '';
+  let length=0;
+  for(let i=0;i<text.length;i++) if(text.charCodeAt(i)===10) length++;
+  if(text && !text.endsWith('\n')) length++;
+  const offsets=new Uint32Array(length+1);
+  for(let i=1;i<length;i++) offsets[i]=text.indexOf('\n',offsets[i-1])+1;
+  offsets[length]=text.length;
+  return {text,length,offsets};
 }
 
-function myersOps(a, b) {
-  const n = a.length, m = b.length;
-  if (!n && !m) return [];
-  if (!n) return b.map(item => ({ op: '+', item }));
-  if (!m) return a.map(item => ({ op: '-', item }));
-  const eq = (i, j) => a[i].raw === b[j].raw && a[i].nl === b[j].nl;
-  const maxD = Math.min(n + m, 4096);
-  const offset = maxD;
-  let v = new Int32Array(2 * maxD + 1);
-  const trace = [];
-  for (let d = 0; d <= maxD; d++) {
-    trace.push(v.slice());
-    for (let k = -d; k <= d; k += 2) {
-      let x = (k === -d || (k !== d && v[k - 1 + offset] < v[k + 1 + offset]))
-        ? v[k + 1 + offset]
-        : v[k - 1 + offset] + 1;
-      let y = x - k;
-      while (x < n && y < m && eq(x, y)) { x++; y++; }
-      v[k + offset] = x;
-      if (x >= n && y >= m) {
-        const ops = [];
-        let cx = n, cy = m;
-        for (let step = d; step > 0; step--) {
-          const prev = trace[step];
-          const ck = cx - cy;
-          const prevK = (ck === -step || (ck !== step && prev[ck - 1 + offset] < prev[ck + 1 + offset])) ? ck + 1 : ck - 1;
-          const prevX = prev[prevK + offset], prevY = prevX - prevK;
-          while (cx > prevX && cy > prevY) { cx--; cy--; ops.push({ op: ' ', item: a[cx] }); }
-          if (cx === prevX) { cy--; ops.push({ op: '+', item: b[cy] }); }
-          else { cx--; ops.push({ op: '-', item: a[cx] }); }
-        }
-        while (cx > 0 && cy > 0) { cx--; cy--; ops.push({ op: ' ', item: a[cx] }); }
-        ops.reverse();
-        return ops;
+function sameLine(a,i,b,j) {
+  const x=a.offsets[i], y=b.offsets[j], size=a.offsets[i+1]-x;
+  if(size!==b.offsets[j+1]-y) return false;
+  for(let k=0;k<size;k++) if(a.text.charCodeAt(x+k)!==b.text.charCodeAt(y+k)) return false;
+  return true;
+}
+
+// Keep the original Myers tie-break. Only patch requests need a trace,
+// and only the diagonals reached at the previous distance are read back.
+function myers(a,b,stats) {
+  const n=a.length,m=b.length,maxD=Math.min(n+m,4096);
+  if(!n || !m || Math.abs(n-m)>maxD) return {added:m,removed:n};
+  const offset=maxD+1, v=new Int32Array(2*maxD+3), trace=[];
+  for(let d=0;d<=maxD;d++) {
+    if(!stats && d) trace[d]=v.slice(offset-d+1,offset+d);
+    for(let k=-d;k<=d;k+=2) {
+      const p=offset+k;
+      let x=k===-d || (k!==d && v[p-1]<v[p+1]) ? v[p+1] : v[p-1]+1;
+      let y=x-k;
+      while(x<n && y<m && sameLine(a,x,b,y)) { x++;y++; }
+      v[p]=x;
+      if(x<n || y<m) continue;
+      const result={added:(d+m-n)/2,removed:(d+n-m)/2};
+      if(stats || !d) return result;
+      // Store just the edit coordinates. Long unchanged runs need no entries.
+      const edits=result.edits=new Array(d);
+      for(let step=d;step>0;step--) {
+        const prev=trace[step], diag=x-y, index=diag+step-1;
+        const insert=diag===-step || (diag!==step && prev[index-1]<prev[index+1]);
+        const prevK=insert?diag+1:diag-1;
+        x=prev[prevK+step-1];y=x-prevK;
+        edits[step-1]={x,y,insert};
       }
+      return result;
     }
   }
-  return [...a.map(item => ({ op: '-', item })), ...b.map(item => ({ op: '+', item }))];
+  return {added:m,removed:n};
 }
 
 function formatRange(start, count) {
-  if (count === 0) return `${start},0`;
-  if (count === 1) return `${start}`;
-  return `${start},${count}`;
+  return count===1 ? String(start) : start+','+count;
 }
 
 function jsDiffFile(file) {
-  const ops = myersOps(splitLines(file.before), splitLines(file.after));
-  let added = 0, removed = 0;
-  for (const o of ops) { if (o.op === '+') added++; else if (o.op === '-') removed++; }
-  const ctx = 3;
-  const hunks = [];
-  let i = 0;
-  while (i < ops.length) {
-    if (ops[i].op === ' ') { i++; continue; }
-    let start = Math.max(0, i - ctx);
-    let end = i;
-    let tail = 0;
-    while (end < ops.length) {
-      if (ops[end].op !== ' ') { tail = 0; end++; }
-      else {
-        tail++;
-        end++;
-        if (tail > ctx * 2) { end -= tail - ctx; break; }
+  const a=lines(file.before), b=lines(file.after);
+  const {added,removed,edits}=myers(a,b,false);
+  if(!added && !removed) return {added,removed,patch:''};
+  const chunks=[];
+  function header(x,y,n,m) {
+    chunks.push('@@ -'+formatRange(n?x+1:x,n)+' +'+formatRange(m?y+1:y,m)+' @@\n');
+  }
+  function emit(sign,side,start,end) {
+    if(start===end) return;
+    const text=side.text.slice(side.offsets[start],side.offsets[end]);
+    const nl=text.endsWith('\n');
+    chunks.push(sign,(nl?text.slice(0,-1):text).replace(/\n/g,'\n'+sign),'\n');
+    if(!nl) chunks.push('\\ No newline at end of file\n');
+  }
+  if(!edits) {
+    // Addition, deletion or the legacy edit-distance cutoff.
+    header(0,0,a.length,b.length);
+    emit('-',a,0,a.length);emit('+',b,0,b.length);
+  } else {
+    const ctx=3;
+    for(let i=0;i<edits.length;) {
+      const first=edits[i], lead=Math.min(ctx,first.x,first.y);
+      let x=first.x-lead, y=first.y-lead, end=i, ax,by;
+      do {
+        const e=edits[end++];
+        ax=e.x+Number(!e.insert);by=e.y+Number(e.insert);
+      } while(end<edits.length && edits[end].x-ax<=ctx*2);
+      const tail=Math.min(ctx,a.length-ax);
+      header(x,y,ax+tail-x,by+tail-y);
+      for(;i<end;i++) {
+        const e=edits[i];
+        emit(' ',a,x,e.x);
+        if(e.insert) emit('+',b,e.y,e.y+1);
+        else emit('-',a,e.x,e.x+1);
+        x=e.x+Number(!e.insert);
       }
-    }
-    if (end === ops.length && tail > ctx) end -= tail - ctx;
-    hunks.push([start, end]);
-    i = end;
-  }
-  if (!hunks.length) return { added, removed, patch: '' };
-  // Compute 1-based line offsets for each op index
-  const aPos = new Int32Array(ops.length + 1);
-  const bPos = new Int32Array(ops.length + 1);
-  for (let idx = 0; idx < ops.length; idx++) {
-    aPos[idx + 1] = aPos[idx] + (ops[idx].op !== '+' ? 1 : 0);
-    bPos[idx + 1] = bPos[idx] + (ops[idx].op !== '-' ? 1 : 0);
-  }
-  let out = '';
-  for (const [s, e] of hunks) {
-    const aCount = aPos[e] - aPos[s], bCount = bPos[e] - bPos[s];
-    const aStart = aCount === 0 ? aPos[s] : aPos[s] + 1;
-    const bStart = bCount === 0 ? bPos[s] : bPos[s] + 1;
-    out += `@@ -${formatRange(aStart, aCount)} +${formatRange(bStart, bCount)} @@\n`;
-    for (let k = s; k < e; k++) {
-      const { op, item } = ops[k];
-      out += op + item.raw + '\n';
-      if (!item.nl) out += '\\ No newline at end of file\n';
+      emit(' ',a,ax,ax+tail);
     }
   }
-  return { added, removed, patch: out };
+  return {added,removed,patch:chunks.join('')};
+}
+
+function lineCount(data) {
+  if(!data?.length) return 0;
+  let count=data[data.length-1]===10?0:1;
+  for(let i=0;i<data.length;i++) if(data[i]===10) count++;
+  return count;
 }
 
 function jsDiffStats(files) {
-  for (const f of files) {
-    const r = jsDiffFile(f);
-    f.added = r.added;
-    f.removed = r.removed;
+  for(const f of files) {
+    if(!f.before.data?.length || !f.after.data?.length) {
+      f.added=lineCount(f.after.data);f.removed=lineCount(f.before.data);
+    } else {
+      const counts=myers(lines(f.before),lines(f.after),true);
+      f.added=counts.added;f.removed=counts.removed;
+    }
   }
 }
 
@@ -246,13 +269,12 @@ async function workDiff(db, version, params, pair=null, options=null) {
   if (!['list','patch','source'].includes(view)) throw Error('비교 형식을 확인하세요.');
   const [left,right,owned]=pair||checkpoints(db,version,params.get('base')||'start',options?.review);
   const skippedBefore=new Set(left.skipped||[]), skippedAfter=new Set(right.skipped||[]);
-  const changes=changedFiles(left.files,right.files).filter(c => !owned || owned.has(c.file));
   const legacy=db.prepare('SELECT length(body) bytes, CASE WHEN length(body)<=? THEN body END body FROM objects WHERE hash=?');
   const parts=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='object_parts'").get()?db.prepare('SELECT size bytes,NULL body FROM object_parts WHERE hash=?'):null;
   const query={get:(limit,key)=>legacy.get(limit,key)||parts?.get(key),read:key=>objects.read(db,key)};
   function load(change) {
-    const before=readSide(query,change.before,!change.before && wasSkipped(skippedBefore,change.file));
-    const after=readSide(query,change.after,!change.after && wasSkipped(skippedAfter,change.file));
+    const before=readSide(query,change.before,!change.before && wasSkipped(skippedBefore,change.file),view!=='list');
+    const after=readSide(query,change.after,!change.after && wasSkipped(skippedAfter,change.file),view!=='list');
     const reason=['skipped','large','binary'].find(k=>before.format===k || after.format===k) || null;
     return {file:change.file,change:reason==='skipped'?'unknown':change.change,before,after,reason};
   }
@@ -260,6 +282,7 @@ async function workDiff(db, version, params, pair=null, options=null) {
     const offset=Number(params.get('offset')||0);
     if (!Number.isSafeInteger(offset) || offset<0) throw Error('파일 목록 위치를 확인하세요.');
     const editor=params.get('editor')||'';
+    const changes=changedFiles(left.files,right.files,owned);
     const byFile=version && !pair && (params.get('base')||'start')==='start' ? reportedEditors(db,version,changes) : null;
     if(editor && !byFile)throw Error('편집 모델은 이 작업의 시작·종료 비교에서 선택하세요.');
     const editorCounts=Object.create(null);
@@ -289,7 +312,8 @@ async function workDiff(db, version, params, pair=null, options=null) {
       files:files.map(({file,change,reason,added,removed})=>({file,change,reason,added:added??null,removed:removed??null,
         ...(byFile?{editors:byFile.get(file)}:{})}))};
   }
-  const selected=changes.find(c=>c.file===params.get('path'));
+  const name=params.get('path');
+  const selected=typeof name==='string' && (!owned || owned.has(name)) && changeFor(left.files,right.files,name);
   if (!selected) throw Error('두 시점 사이 변경 목록에 없는 파일입니다.');
   const file=load(selected);
   const source=view==='source';

@@ -13,15 +13,17 @@ namespace AccStudio
 {
     internal static class Program
     {
+        internal static Stream ResourceStream(string name) => Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
         internal static string Resource(string name)
         {
-            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
+            using (var stream = ResourceStream(name))
             using (var reader = new StreamReader(stream, Encoding.UTF8)) return reader.ReadToEnd();
         }
 
-        static readonly Dictionary<string, string> Strings = Runtime.Parse<Dictionary<string, string>>(Resource("strings.json"));
+        static readonly Lazy<Dictionary<string, string>> Strings = new Lazy<Dictionary<string, string>>(
+            () => Runtime.Parse<Dictionary<string, string>>(Resource("strings.json")));
         internal static string Language = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ko" ? "ko" : "en";
-        internal static string T(string key) => Language == "en" && Strings.TryGetValue(key, out var value) ? value : key;
+        internal static string T(string key) => Language == "en" && Strings.Value.TryGetValue(key, out var value) ? value : key;
         internal const string Name = "ACC Studio Desktop";
 
         [STAThread]

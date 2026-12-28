@@ -52,9 +52,7 @@ const MARK = '#acc-tab-';
 const SHOT_DIR = path.join(os.tmpdir(), 'acc-studio-browser');
 const SHOT_KEEP_MS = 60 * 60 * 1000;
 const READ_MAX = 20000;
-const BOUNDARY = 'acc-studio-frame-5b1e9c';
-const PART = `\r\n--${BOUNDARY}\r\nContent-Type: image/jpeg\r\n\r\n`;
-const SLOW_BYTES = 512 * 1024; // a viewer with this much still unsent gets the newest frame later instead of every frame
+const { records, decodeFrame, pushFrame, openStream } = require('./pane-streams');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---- which browser ----
@@ -224,16 +222,11 @@ function createBrowserPane(o) {
       stderrTail = '';
       p.stderr.on('data', d => { stderrTail = (stderrTail + d).slice(-2000); });
       const dec = new StringDecoder('utf8');
-      let buf = '';
-      p.stdio[4].on('data', d => {
-        buf += dec.write(d);
-        let i;
-        while ((i = buf.indexOf('\0')) >= 0) {
-          const line = buf.slice(0, i); buf = buf.slice(i + 1);
-          let m; try { m = JSON.parse(line); } catch { continue; }
-          try { onMessage(m); } catch (e) { log('브라우저 메시지 처리 오류: ' + e.message); }
-        }
+      const receive = records('\0', line => {
+        let m; try { m = JSON.parse(line); } catch { return; }
+        try { onMessage(m); } catch (e) { log('브라우저 메시지 처리 오류: ' + e.message); }
       });
+      p.stdio[4].on('data', d => { if (proc === p) receive(dec.write(d)); });
       p.stdio[3].on('error', () => {}); p.stdio[4].on('error', () => {});
       p.on('error', e => { log('브라우저를 띄우지 못했습니다: ' + e.message); });
       p.on('exit', (code, sig) => { if (proc === p) { log(`옆 패널 브라우저가 끝났습니다 (${code ?? sig})` + (stderrTail ? ': ' + stderrTail.trim().split('\n').slice(-2).join(' | ') : '')); gone(); } });
@@ -259,7 +252,7 @@ function createBrowserPane(o) {
     proc = null; out = null;
     for (const [, w] of waiting) w({ error: { message: 'the browser ended' } });
     waiting.clear(); bySession.clear();
-    for (const t of tabs.values()) { t.session = null; t.targetId = null; t.casting = false; t.loading = false; clearInterval(t.titleTimer); if (t.onReady) { t.onReady(); t.onReady = null; } }
+    for (const t of tabs.values()) { t.session = null; t.targetId = null; t.casting = false; t.loading = false; resetFrames(t); if (t.onReady) { t.onReady(); t.onReady = null; } }
     try { fs.unlinkSync(pidFile); } catch { /* gone */ }
     if (tabs.size) emitTabs();
     for (const t of tabs.values()) if (t.viewers.size) { setTimeout(() => { if (t.viewers.size && tabs.has(t.id)) wake(t).catch(() => {}); }, 1000); break; }
@@ -308,7 +301,7 @@ function createBrowserPane(o) {
     const p = m.params || {};
     switch (m.method) {
       case 'Target.attachedToTarget': return onAttached(p, m.sessionId);
-      case 'Target.detachedFromTarget': { const s = bySession.get(p.sessionId); bySession.delete(p.sessionId); if (s && s.tab && s.tab.session === p.sessionId) { s.tab.session = null; s.tab.casting = false; } return; }
+      case 'Target.detachedFromTarget': { const s = bySession.get(p.sessionId); bySession.delete(p.sessionId); if (s && s.tab && s.tab.session === p.sessionId) { s.tab.session = null; s.tab.casting = false; resetFrames(s.tab); } return; }
       // its title comes late and as the address in a browser without a window: the title is read from the page (title())
       case 'Target.targetInfoChanged': { const t = byTarget(p.targetInfo.targetId); if (t && p.targetInfo.url && p.targetInfo.url !== t.url) { t.url = p.targetInfo.url; emitState(t); } return; }
       case 'Target.targetDestroyed': { const t = byTarget(p.targetId); if (t) drop(t); return; }
@@ -477,7 +470,7 @@ function createBrowserPane(o) {
   function drop(tab) {
     if (!tabs.has(tab.id)) return;
     tabs.delete(tab.id);
-    clearInterval(tab.titleTimer);
+    disposeTabTimers(tab);
     for (const v of tab.viewers) { try { v.close(); v.res.end(); } catch { /* gone */ } }
     tab.viewers.clear();
     if (tab.waitDone) tab.waitDone('closed');
@@ -511,73 +504,61 @@ function createBrowserPane(o) {
   // A page that does not change sends no frame after a (re)start. When no frame of the page's present size has gone out by then,
   // one is taken as a screenshot, so a tab is never left without a picture or with one of another size.
   function kick(tab, ms) {
-    const seen = tab.frames;
+    const seen = tab.frames, session = tab.session;
     clearTimeout(tab.kickTimer);
-    tab.kickTimer = setTimeout(async () => {
+    const timer = tab.kickTimer = setTimeout(async () => {
       const done = () => tab.frames > seen && tab.frame && fits(tab.frame, tab);
       if (!tab.session || !tab.viewers.size || done()) return;
       const r = await send('Page.captureScreenshot', { format: 'jpeg', quality: QUALITY }, tab.session, 10000);
-      if (r.result && r.result.data && tab.viewers.size && !done() && !tab.next) { tab.next = Buffer.from(r.result.data, 'base64'); emitFrame(tab); }
+      if (tab.session === session && tab.kickTimer === timer && r.result?.data && tab.viewers.size && !done() && !tab.next) { tab.next = r.result.data; emitFrame(tab); }
     }, ms);
+  }
+  function resetFrames(tab) {
+    clearInterval(tab.titleTimer);
+    clearTimeout(tab.kickTimer); clearTimeout(tab.frameTimer); clearTimeout(tab.stopTimer);
+    tab.kickTimer = tab.frameTimer = tab.stopTimer = tab.next = null;
+  }
+  function disposeTabTimers(tab) {
+    resetFrames(tab);
+    clearTimeout(tab.emitTimer); clearTimeout(tab.dialogTimer);
+    clearTimeout(tab.titleSoon); clearTimeout(tab.titleLater);
   }
   function stopCast(tab) {
     if (!tab.casting) return;
     tab.casting = false;
-    clearInterval(tab.titleTimer);
+    resetFrames(tab);
     if (tab.session) send('Page.stopScreencast', {}, tab.session);
   }
   // A moving page gives a frame per screen refresh. At most one frame per FRAME_MS goes out, always the newest: one that comes
   // sooner waits, and is replaced by any newer one, so the last picture of an animation is never lost.
   function onFrame(tab, p, s) {
     send('Page.screencastFrameAck', { sessionId: p.sessionId }, s);
-    tab.next = Buffer.from(p.data, 'base64');
+    if (tab.session !== s || !tab.casting || !p.data) return;
+    tab.next = p.data; // defer decoding until the frame wins its time slot
     const wait = (tab.sentAt || 0) + FRAME_MS - Date.now();
     if (wait <= 0) emitFrame(tab);
     else if (!tab.frameTimer) tab.frameTimer = setTimeout(() => { tab.frameTimer = null; emitFrame(tab); }, wait);
   }
   function emitFrame(tab) {
-    const buf = tab.next;
-    if (!buf) return;
+    if (!tab.next) return;
+    clearTimeout(tab.frameTimer); tab.frameTimer = null;
+    const { jpeg, packet } = decodeFrame(tab.next);
     tab.next = null; tab.sentAt = Date.now();
-    tab.frame = buf; tab.frames++; tab.bytes += buf.length;
-    for (const v of tab.viewers) push(v, buf);
-  }
-  function push(v, buf) {
-    if (!v.authorized()) return;
-    if (v.res.writableLength > SLOW_BYTES) { v.pending = buf; v.skipped++; return; }
-    // A browser draws a part of the stream only once the next part has begun, so the boundary and the next part's header follow
-    // each picture at once (there is no Content-Length: the next part's size is not known yet).
-    v.res.write(buf);
-    v.res.write(PART);
-    v.sent++;
+    tab.frame = jpeg; tab.packet = packet; tab.frames++; tab.bytes += jpeg.length;
+    for (const v of tab.viewers) pushFrame(v, packet);
   }
   function stream(req, res, tab) {
-    res.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=' + BOUNDARY, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Accel-Buffering': 'no', Connection: 'keep-alive' });
-    res.write(PART.slice(2));
-    const v = { res, pending: null, skipped: 0, sent: 0, close: bye, authorized };
-    function authorized() {
-      if (res.writableEnded || res.destroyed || !tab.viewers.has(v)) { bye(); return false; }
-      try { if (!o.authed || o.authed(req)) return true; } catch { /* revoked */ }
-      bye();
-      res.end();
-      return false;
-    }
-    function bye() {
-      clearInterval(v.ping);
-      v.pending = null;
-      if (!tab.viewers.delete(v)) return;
+    clearTimeout(tab.stopTimer);
+    const v = openStream(req, res, tab, o, () => {
       touch();
-      if (!tab.viewers.size) setTimeout(() => { if (!tab.viewers.size) stopCast(tab); }, 1500);
-    }
-    tab.viewers.add(v);
+      if (!tab.viewers.size && tabs.has(tab.id)) {
+        tab.stopTimer = setTimeout(() => { if (!tab.viewers.size) stopCast(tab); }, 1500);
+      }
+    });
+    if (!v) return;
     touch();
-    res.on('drain', () => { if (v.pending) { const b = v.pending; v.pending = null; push(v, b); } });
-    req.on('close', bye); res.on('close', bye);
-    if (!authorized()) return;
-    // A still page may go indefinitely without another frame.
-    if (o.authed) v.ping = setInterval(authorized, 15000).unref();
     const fit = tab.frame && fits(tab.frame, tab);
-    if (fit) push(v, tab.frame); // a picture of another size would fix the <img> at that size
+    if (fit) pushFrame(v, tab.packet); // a picture of another size would fix the <img> at that size
     if (tab.session) { if (tab.casting && !fit) kick(tab, 60); startCast(tab); } else wake(tab).then(() => { if (tab.viewers.size) startCast(tab); }).catch(e => { notice(tab, e.message); });
   }
 
@@ -621,7 +602,13 @@ function createBrowserPane(o) {
     soon(tab);
   }
   // after input or a dialog's answer the page may have changed its title; nobody may be watching to read it every second
-  function soon(tab) { for (const ms of [300, 1200]) setTimeout(() => title(tab), ms); }
+  function soon(tab) {
+    if (!tabs.has(tab.id)) return;
+    // One early poll per input burst and one after the last event.
+    if (!tab.titleSoon) tab.titleSoon = setTimeout(() => { tab.titleSoon = null; title(tab); }, 300);
+    clearTimeout(tab.titleLater);
+    tab.titleLater = setTimeout(() => title(tab), 1200);
+  }
 
   // ---- the routes ----
   function json(res, code, obj) { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(JSON.stringify(obj)); }
@@ -629,7 +616,7 @@ function createBrowserPane(o) {
     return new Promise(resolve => {
       let size = 0; const parts = [];
       req.on('data', c => { size += c.length; if (size > 256 * 1024) { req.destroy(); resolve(null); } else parts.push(c); });
-      req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(parts).toString('utf8') || '{}')); } catch { resolve(null); } });
+      req.on('end', () => { if (size > 256 * 1024) return; try { resolve(JSON.parse((parts.length === 1 ? parts[0] : Buffer.concat(parts, size)).toString('utf8') || '{}')); } catch { resolve(null); } });
       req.on('error', () => resolve(null));
     });
   }
@@ -874,6 +861,10 @@ function createBrowserPane(o) {
     running: () => !!proc,
     close() { // the server is ending: the pipe would end the browser anyway; this makes it at once
       chrome.close();
+      for (const tab of tabs.values()) {
+        for (const v of tab.viewers) { try { v.close(); v.res.end(); } catch { /* gone */ } }
+        disposeTabTimers(tab);
+      }
       const p = proc;
       if (!p) return;
       try { out.write(JSON.stringify({ id: ++seq, method: 'Browser.close', params: {} }) + '\0'); } catch { /* gone */ }

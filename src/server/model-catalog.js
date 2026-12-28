@@ -71,8 +71,8 @@ function createModelCatalog({ STATE_DIR, CLAUDE_BIN, CODEX_BIN, AGY_BIN, cluster
     }
   }
   function effectiveCodexModels() {
-    const fromCluster = cluster.mergedModels().codex;
     if (process.env.CLUSTER_ROLE === 'nas-coordinator') {
+      const fromCluster = cluster.mergedModels().codex;
       if (fromCluster.length) return fromCluster;
       if (workerModelsCache.codex.length) return workerModelsCache.codex;
       const local = localCodex.current();
@@ -80,13 +80,17 @@ function createModelCatalog({ STATE_DIR, CLAUDE_BIN, CODEX_BIN, AGY_BIN, cluster
       return NAS_FALLBACK_CODEX_MODELS;
     }
     const local = localCodex.current();
-    if (local.length || (localCodex.known() && fs.existsSync(CODEX_BIN))) return local;
+    if (local.length || (localCodex.known() && fs.existsSync(CODEX_BIN))) {
+      cluster.pruneStale?.(); // Keep mergedModels' worker timeout handling on a local hit.
+      return local;
+    }
+    const fromCluster = cluster.mergedModels().codex;
     if (fromCluster.length) return fromCluster;
     return workerModelsCache.codex;
   }
   function effectiveAgyModels() {
-    const fromCluster = cluster.mergedModels().antigravity;
     if (process.env.CLUSTER_ROLE === 'nas-coordinator') {
+      const fromCluster = cluster.mergedModels().antigravity;
       if (fromCluster.length) return fromCluster;
       if (workerModelsCache.antigravity.length) return workerModelsCache.antigravity;
       const local = fs.existsSync(AGY_BIN) ? agyModels() : [];
@@ -94,7 +98,11 @@ function createModelCatalog({ STATE_DIR, CLAUDE_BIN, CODEX_BIN, AGY_BIN, cluster
       return NAS_FALLBACK_AGY_MODELS;
     }
     const local = fs.existsSync(AGY_BIN) ? agyModels() : [];
-    if (local.length) return local;
+    if (local.length) {
+      cluster.pruneStale?.(); // Keep mergedModels' worker timeout handling on a local hit.
+      return local;
+    }
+    const fromCluster = cluster.mergedModels().antigravity;
     if (fromCluster.length) return fromCluster;
     return workerModelsCache.antigravity;
   }

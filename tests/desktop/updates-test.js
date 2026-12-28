@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
 const crypto = require('node:crypto');
-const { execFileSync } = require('node:child_process');
+const { runtimeFiles } = require('../../desktop/runtime-files');
 const { newer, github, manifest, fileName, download } = require('../../desktop/web-release');
 const { engineCache, writeJson, readJson } = require('../../desktop/engine-cache');
 const { updates } = require('../../desktop/engine-updates');
@@ -11,9 +11,15 @@ const { createLiveReload } = require('../../src/server/live-reload');
 const bundled = path.resolve(__dirname, '../..');
 const sha = '2'.repeat(40), other = '1'.repeat(40);
 const offer = { id: 42, version: '2.0.0', sha };
-const files = execFileSync('git', ['ls-files','-z','--','src','web','hooks','bin','chrome-extension'], { cwd: bundled, encoding: 'utf8' })
-  .split('\0').filter(Boolean).concat(['package.json','package-lock.json']);
+const files = runtimeFiles(bundled);
 const originals = new Map(files.map(key => [key, fs.readFileSync(path.join(bundled, key))]));
+test('local release and installer share a single list of runtime modules', () => {
+  assert.equal(new Set(files).size,files.length);
+  for (const name of require('../../scripts/shared-engine.json').filter(key => key.startsWith('src/')))
+    assert.ok(originals.has(name), name);
+  assert.ok(originals.has('src/versions/version-git.js'));
+  assert.ok(!files.some(name => name.startsWith('desktop/') || name.startsWith('tests/')));
+});
 function target(v = offer.version) {
   const result = new Map(originals);
   for (const name of ['package.json', 'package-lock.json']) {
@@ -227,4 +233,87 @@ test('the updater will not download a dependency change beyond its two manifests
   f.source.file = async (id, name) => { names.push(name); return f.data.get(name); };
   await assert.rejects(download(f.source,offer,bundled,f.cache.base), {code:'dependencies'});
   assert.deepEqual(names.sort(),['package-lock.json','package.json']);
+});
+
+test('the previous status stays intact during a sharing violation, without a second activation', async t => {
+  const f = fixture(t);
+  f.data.set('hooks/agentchat-mcp.js', Buffer.from('// restart'));
+  const status = path.join(f.root, 'engine-update.json');
+  const rename = fs.promises.rename;
+  const attempts = [], errors = ['EPERM','EACCES','EBUSY'];
+  let checks = 0, turns = 0;
+  f.source.latest = async () => { checks++; return offer; };
+  t.mock.method(fs.promises, 'rename', async (from, to) => {
+    if (to === status && readJson(from)?.state === 'restart') {
+      attempts.push(from);
+      assert.equal(readJson(to).state, 'downloading');
+      if (errors.length) {
+        setImmediate(() => { turns++; });
+        throw Object.assign(Error('temporary sharing violation'), { code: errors.shift() });
+      }
+    }
+    return rename(from, to);
+  });
+  const [a, b] = await Promise.all([f.controller.tick(), f.controller.tick()]);
+  assert.equal(a.state, 'restart');
+  assert.deepEqual(a, b);
+  assert.deepEqual(readJson(status), a);
+  assert.equal(attempts.length, 4);
+  assert.equal(new Set(attempts).size, 1);
+  assert.equal(turns, 3);
+  assert.equal(checks, 2);
+  assert.equal(f.cache.select().version, offer.version);
+  assert.equal(fs.existsSync(attempts[0]), false);
+});
+test('a long status lock defers only publication and preserves an already activated version', async t => {
+  const f = fixture(t);
+  const status = path.join(f.root, 'engine-update.json');
+  let clock = 100000, attempts = 0, checks = 0, locked = true;
+  const controller = updates({ ...f, now: () => clock });
+  const rename = fs.promises.rename;
+  const previous = f.live.status().generation;
+  f.source.latest = async () => { checks++; return offer; };
+  t.mock.method(fs.promises, 'rename', async (from, to) => {
+    if (to === status && readJson(from)?.state === 'applied') {
+      attempts++;
+      if (locked) throw Object.assign(Error('locked'), { code: 'EPERM' });
+    }
+    return rename(from, to);
+  });
+  const applied = await controller.tick();
+  assert.equal(applied.state, 'applied');
+  assert.equal(attempts, 7);
+  assert.equal(readJson(status).state, 'downloading');
+  assert.deepEqual(fs.readdirSync(f.root).filter(n => n.startsWith('engine-update.json.')), []);
+  const id = f.cache.state().selected.id;
+  await controller.tick();
+  assert.equal(attempts, 7);
+  locked = false;
+  clock += 2000;
+  await Promise.all([controller.tick(),controller.tick()]);
+  assert.equal(attempts, 8);
+  assert.deepEqual(readJson(status), applied);
+  assert.equal(f.live.status().generation, previous + 1);
+  assert.equal(f.cache.state().selected.id, id);
+  assert.equal(checks, 2);
+});
+test('a storage error before a download stops the check and leaves the engine alone', async t => {
+  const f = fixture(t);
+  const status = path.join(f.root, 'engine-update.json');
+  const rename = fs.promises.rename;
+  let attempts = 0, downloads = 0;
+  f.source.tree = async () => { downloads++; return tree(f.data); };
+  t.mock.method(fs.promises, 'rename', async (from,to) => {
+    if (to === status && readJson(from)?.state === 'downloading') {
+      attempts++;
+      throw Object.assign(Error('disk full'), { code: 'ENOSPC' });
+    }
+    return rename(from,to);
+  });
+  assert.equal((await f.controller.tick()).state, 'error');
+  assert.equal(readJson(status).state,'error');
+  assert.equal(attempts, 1);
+  assert.equal(downloads, 0);
+  assert.equal(f.cache.state().selected, undefined);
+  assert.deepEqual(fs.readdirSync(f.root).filter(n => n.startsWith('engine-update.json.')), []);
 });

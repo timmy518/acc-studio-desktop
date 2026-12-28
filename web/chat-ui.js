@@ -41,6 +41,30 @@ function peerActor(label) {
   return { agent: actor[1] === 'Gemini Web' ? 'gemini' : actor[1].toLowerCase(),
     ...(worker && { senderWorker: Number(worker[1]) }) };
 }
+// Outgoing confirmations are live UI only. Match the complete server
+// envelope, never a quote in a user prompt, tool output or failure notice.
+function sentReceipt(note, job) {
+  const reply = /^↩ ([^#\r\n]{1,40} #\d{1,16})에 답함: (.+)$/.exec(note) ||
+    /^↩ Answered ([^#\r\n]{1,40} #\d{1,16}): (.+)$/.exec(note);
+  const parts = reply || /^(?:전달 완료|Delivered) · ([^#\r\n]{1,40} #\d{1,16}) → (.+)$/.exec(note) ||
+    /^([^#\r\n]{1,40} #\d{1,16})을 (.+)의 실행 중인 턴에 전달했다$/.exec(note) ||
+    /^Delivered ([^#\r\n]{1,40} #\d{1,16}) to (.+)'s running turn$/.exec(note);
+  if (!parts) return;
+  const tag = /^(질문|Question|지휘 모델의 추가 지시|Lead guidance|사용자 지시(?: 전달)?|User instruction(?: relayed)?|User request relayed) #([1-9]\d*)$/.exec(parts[1]);
+  if (!tag || !Number.isSafeInteger(Number(tag[2]))) return;
+  const target = reply ? null : peerActor(parts[2]);
+  if (!reply && !target) return;
+  const channel = /^(질문|Question)/.test(tag[1]) ? 'question' :
+    /^(지휘|Lead)/.test(tag[1]) ? 'guidance' : 'instruction';
+  return {
+    ts: new Date().toISOString(),
+    agent: target?.agent || (channel === 'guidance' ? job.delegateFrom : undefined),
+    _inboxLabel: reply ? '' : parts[2],
+    summary: reply ? parts[2] : T('전달 완료'),
+    promptSource: { kind: 'peer', agent: job.agent, number: Number(tag[2]),
+      channel: reply ? 'answer' : channel, senderWorker: job.worker?.number, recipientWorker: target?.senderWorker },
+  };
+}
 function isSendInput(e) {
   return (e.role === 'user' || e.role === 'note') && !e.geminiWeb &&
     e.promptSource?.kind === 'peer' && !!(e.role === 'user' || e.inboxJob || e.promptSource.channel);
@@ -141,7 +165,186 @@ function sender(e) {
   if(src.kind==='schedule')return T('예약 실행');
   return src.kind==='user'?T('사용자'):T('시스템');
 }
+
+// The global feed and session history overlap. Index the normalized objects
+// once, preserving stable order even when an older page arrives out of order.
+function chatOrder(a, b) { return String(a.ts).localeCompare(String(b.ts)); }
+function chatTimeOrder(a,b) { return a < b ? -1 : a > b ? 1 : 0; }
+function insertChatBatch(list, batch, compare = chatOrder) {
+  if (!batch.length) return;
+  if (!list.length || compare(list[list.length - 1], batch[0]) <= 0) {
+    for (const e of batch) list.push(e);
+    return;
+  }
+  let lo = 0, hi = list.length;
+  while (lo < hi) {
+    const m = (lo + hi) >>> 1;
+    if (compare(list[m], batch[0]) <= 0) lo = m + 1;
+    else hi = m;
+  }
+  if (batch.length === 1) { list.splice(lo, 0, batch[0]); return; }
+  let i = list.length - 1, j = batch.length - 1, k = i + j + 1;
+  while (j >= 0) {
+    list[k--] = i >= lo && compare(list[i], batch[j]) > 0 ? list[i--] : batch[j--];
+  }
+}
+
+function indexChatBatch(index, added) {
+  const buckets = new Map(), deliveries = [];
+  for (const e of added) {
+    const id = e.session_id, ts = String(e.ts);
+    let session = index.sessions.get(id);
+    if (!session) {
+      session = { records: [], answers: [], latest: '' };
+      index.sessions.set(id, session);
+    }
+    if (!buckets.has(id)) buckets.set(id, []);
+    buckets.get(id).push(e);
+    if (ts > session.latest) session.latest = ts;
+    if (isSendInput(e)) {
+      deliveries.push(e);
+      if (e._inboxLabel) index.labels.add(String(e.summary).trim());
+    }
+  }
+  for (const [id, batch] of buckets) {
+    const session = index.sessions.get(id);
+    insertChatBatch(session.records, batch);
+    // Seen markers use lexical comparison, including on legacy timestamps.
+    const answers = batch.filter(e => e.role !== 'user').map(e => String(e.ts));
+    if (answers.length > 1) answers.sort();
+    insertChatBatch(session.answers, answers, chatTimeOrder);
+  }
+  insertChatBatch(index.deliveries, deliveries);
+  index.size = index.source.length;
+}
+function chatIndex(state, key) {
+  let index = state.entryIndex;
+  if (!index || index.source !== state.entries || index.size !== state.entries.length) {
+    index = state.entryIndex = { source: state.entries, keys: new Set(state.entries.map(key)),
+      sessions: new Map(), deliveries: [], labels: new Set() };
+    indexChatBatch(index, state.entries);
+  }
+  return index;
+}
+function chatUpperBound(times, seen) {
+  let lo = 0, hi = times.length;
+  while (lo < hi) {
+    const m = (lo + hi) >>> 1;
+    if (times[m] <= seen) lo = m + 1;
+    else hi = m;
+  }
+  return lo;
+}
+function chatSummary(index, ids, seen) {
+  let latest = '', count = 0;
+  for (const id of ids.length > 1 ? new Set(ids) : ids) {
+    const session = index.sessions.get(id);
+    if (!session) continue;
+    if (latest < session.latest) latest = session.latest;
+    if (seen !== undefined && session.latest > seen) {
+      count += session.answers.length - chatUpperBound(session.answers, seen);
+    }
+  }
+  return { latest, count };
+}
+function chatMembership(state) {
+  if (state.memberIndex?.source !== state.convs) {
+    const byId = new Map(), byRoot = new Map();
+    for (const c of state.convs) {
+      byRoot.set(c.root, c);
+      for (const id of c.members || []) if (!byId.has(id)) byId.set(id, c);
+    }
+    state.memberIndex = { source: state.convs, byId, byRoot };
+  }
+  return state.memberIndex;
+}
+function addChatMember(state, c, id) {
+  if (!c.members.includes(id)) {
+    c.members.push(id);
+    state.memberIndex = null;
+  }
+}
+function chatRecords(state, index, passes, pageRoot) {
+  const ids = state.sel?.members;
+  let source = state.entries;
+  if (ids?.length === 1) source = index.sessions.get(ids[0])?.records || [];
+  else if (ids?.length) {
+    const groups = [...new Set(ids)].map(id => index.sessions.get(id)?.records || []);
+    if (groups.reduce((n,g) => n + g.length,0) < source.length / 3) {
+      const selected = groups.flat().sort(chatOrder);
+      // Equal times in two members retain the global arrival order.
+      if (!selected.some((e,i) => i && e.session_id !== selected[i-1].session_id &&
+          chatOrder(e,selected[i-1]) === 0)) source = selected;
+    }
+  }
+  // A copy can belong to another member, even outside the displayed slice.
+  const copies = index.labels.size && inboxCopies(index.deliveries, pageRoot);
+  return source.filter(e => (!copies || !copies.has(e)) && passes(e));
+}
 // End of shared prompt labels.
+
+
+
+// Step summaries are shared by all cards of one history read. Parse times
+// once. Keep response order for ties and fall back to scanning unordered logs.
+const chatStepTimes = new WeakMap();
+function chatStepMatch(records, entry) {
+  let groups = chatStepTimes.get(records);
+  if (!groups) {
+    groups = new Map();
+    for (const record of records) {
+      const id = record.session_id;
+      let group = groups.get(id);
+      if (!group) groups.set(id,group = { rows: [], ordered: true });
+      const time = new Date(record.ts).getTime();
+      if (!Number.isFinite(time) || time < group.rows.at(-1)?.time) group.ordered = false;
+      group.rows.push({ record, time });
+    }
+    chatStepTimes.set(records,groups);
+  }
+  const group = groups.get(entry.session_id);
+  if (!group) return;
+  const norm = x => String(x || '').replace(/\s+/g,' ').trim();
+  const t = new Date(entry.ts).getTime(), end = norm(entry.summary).slice(-40);
+  const { rows, ordered } = group;
+  let start = 0, hi = rows.length;
+  if (ordered) {
+    while (start < hi) {
+      const mid = (start + hi) >>> 1;
+      if (rows[mid].time < t-180000) start = mid+1;
+      else hi = mid;
+    }
+  }
+  let best, distance = Infinity, exact = false;
+  for (let i=start; i<rows.length; i++) {
+    const { record: r, time } = rows[i];
+    if (ordered && time > t+180000) break;
+    const delta = Math.abs(time-t);
+    if (delta > 180000 || !(r.stepCount || r.steps?.length || r.versions?.length || r.command || r.worker)) continue;
+    const same = !!end && !!r.tail && norm(r.tail).endsWith(end);
+    if (r.ok === false && !same) continue; // unmatched stopped turns have their own cards
+    if ((same && !exact) || (same === exact && delta < distance)) {
+      best = r;
+      distance = delta;
+      exact = same;
+    }
+  }
+  if (exact || distance <= 20000) return best;
+}
+
+function reconcileChatRows(box, rows) {
+  const keep = new Set(rows);
+  for (const old of Array.from(box.children)) if (!keep.has(old)) old.remove();
+  let next = box.firstElementChild;
+  for (const row of rows) {
+    if (row === next) next = next.nextElementSibling;
+    else box.insertBefore(row, next);
+  }
+}
+function chatRowSignature(c, unread, running, wait) {
+  return JSON.stringify([c.name, c.title, c.agent, c.agents, c.pinned, c.hidden, c.forkOf?.fromName,
+    c.forkOf?.from, c.role?.name, c.project, c.last_ts, c.count, c.source, c.webchat, unread, running, wait]);
+}
 
 // ---- helper sessions: what the models started by themselves inside a conversation ----
 // Codex's own threads (codex-child-sessions.js) and, since 1.6.0, Claude's subagents (claude-subagents.js, newest first).

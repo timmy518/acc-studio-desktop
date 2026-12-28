@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { spawn, execFileSync } = require('node:child_process');
+const { spawn } = require('node:child_process');
 const { setTimeout: delay } = require('node:timers/promises');
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const { profile } = require('./fixtures');
@@ -20,8 +20,8 @@ async function until(fn) {
 test('isolated worker installs official-format web releases while the desktop binary stays put', { timeout: 220000 }, async t => {
   const f = await profile();
   const feed = path.join(f.profile, 'release-files');
-  const files = execFileSync('git', ['ls-files', '-z', '--', 'src','web','hooks','bin','chrome-extension'],
-    { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean).concat(['package.json','package-lock.json']);
+  const { runtimeFiles } = require('../../desktop/runtime-files');
+  const files = runtimeFiles(root);
   for (const name of files) {
     const to = path.join(feed, name);
     fs.mkdirSync(path.dirname(to),{recursive:true});
@@ -63,12 +63,20 @@ test('isolated worker installs official-format web releases while the desktop bi
     f.clean();
   });
   const initial = await f.ready();
-  const waitFor = (worker, expected) => until(() => {
-    const r = f.read('engine-update');
-    if (r.pid !== worker.pid) return false;
-    if (r.state === expected) return r;
-    return false;
-  });
+  const waitFor = async (worker, expected) => {
+    let observed = 'no status';
+    try {
+      return await until(() => {
+        const r = f.read('engine-update');
+        if (r.pid !== worker.pid) { observed = 'previous worker'; return false; }
+        observed = r.state;
+        return r.state === expected && r;
+      });
+    } catch (error) {
+      error.message += ' (expected ' + expected + ', observed ' + observed + ')';
+      throw error;
+    }
+  };
   const checkNow = worker => writeJson(path.join(f.root,'engine-request.json'),{
     action:'check', at:Date.now(), nonce:crypto.randomUUID(), pid:worker.pid,
   });

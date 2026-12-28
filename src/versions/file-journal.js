@@ -17,7 +17,8 @@ const skip = /^(?:\.git|\.jj|\.dolt|node_modules|__pycache__|\.venv|\.config|app
 // Source and documentation often describe credentials or implement the vault.
 const privateFile = /^(?!.*\.(?:[cm]?[jt]sx?|mdx?)$).*(?:password|비밀번호|credentials|secrets?|master\.key|login-auth|webchat-logins|option-a\.local|worker-models-cache|\.sqlite(?:3)?(?:-wal|-shm)?$)/i;
 const unknown = Symbol('unobserved');
-const inside = (dir, p) => {const r=path.relative(dir,p);return !path.isAbsolute(r) && r!=='..' && !r.startsWith('..'+path.sep);};
+const contained = r => !path.isAbsolute(r) && r!=='..' && !r.startsWith('..'+path.sep);
+const inside = (dir,p) => contained(path.relative(dir,p));
 const missing = error => error.code==='ENOENT' || error.code==='ENOTDIR';
 const secretDir = /^(?:\.azure|cli-accounts|\.ssh|\.aws|\.gnupg|\.codex|\.claude|\.gemini|\.kube|\.docker|agentchat-secrets|handoff|접속용 비밀번호)$/i;
 const excludedName = name => skip.test(name) || secretDir.test(name) || privateFile.test(name) || sensitive(name);
@@ -28,6 +29,7 @@ class FileJournal {
     this.v=v;
     this.db=v.db;
     this.active=new Set();
+    this.watchers=new Map();
     this.shared=new Map();
     this.excluded=[v.state,...excluded].filter(Boolean).map(p=>path.resolve(p));
     this.db.exec(`CREATE TABLE IF NOT EXISTS file_journal_turns(id TEXT PRIMARY KEY,session TEXT,agent TEXT NOT NULL,run TEXT);
@@ -50,35 +52,86 @@ class FileJournal {
     return this.encryptionKey=key;
   }
   start(job,session,watch=true) {
-    const dir=fs.realpathSync(job.cwd), id=crypto.randomUUID(), db=this.db;
+    const dir=fs.realpathSync(job.cwd), id=crypto.randomUUID();
     const state={id,dir,job,known:new Map(),hints:new Set(),warnings:new Set()};
     this.db.prepare('INSERT INTO file_journal_turns VALUES(?,?,?,?)').run(id,session||null,job.agent,job.version||null);
     if(job.version)state.base=this.v.record(job.version).initial.base.files;
     if(watch && dir!==path.parse(dir).root && !inside(dir,os.homedir()) && !this.excluded.some(p=>inside(p,dir)||inside(dir,p))){
-      try{
-        state.watcher=fs.watch(dir,{recursive:true,persistent:false},(_event,name)=>{
-          if(!name){this.gap(state,'','파일 경로 없는 변경 알림');return;}
-          const target=path.resolve(dir,name);
-          if(!this.inScope(state,target))return;
-          const owners=[...this.active].filter(other=>inside(other.dir,target)&&this.inScope(other,target));
-          if(owners.length>1){
-            if(owners[0]===state){
-              let shared=this.shared.get(dir);
-              if(!shared){
-                shared={id:crypto.randomUUID(),dir,known:new Map(),hints:new Set(),warnings:new Set()};
-                db.prepare('INSERT INTO file_journal_turns VALUES(?,NULL,?,NULL)').run(shared.id,'');
-                this.shared.set(dir,shared);
-              }
-              this.capture(shared,name,'shared');
-            }
-            this.gap(state,'','공유 폴더 변경은 전체 파일 버전에서 확인');return;
-          }
-          this.capture(state,name,'watch');
-        });
-        state.watcher.on('error',()=>this.gap(state,'','폴더 감시 중단'));
-      }catch{this.gap(state,'','폴더 감시를 시작할 수 없음');}
+      try{state.watcher=this.subscribe(state);}
+      catch{this.gap(state,'','폴더 감시를 시작할 수 없음');}
     }else if(watch)this.gap(state,'','이 폴더는 명시된 도구 편집 경로만 추적');
     this.active.add(state);return state;
+  }
+  subscribe(state){
+    const {dir}=state;
+    // The same path may now name a replacement directory. Only share a known identity.
+    let identity;
+    try{
+      const st=fs.lstatSync(dir,{bigint:true});
+      if(st.isDirectory() && st.ino)identity=st.dev+':'+st.ino+':'+st.birthtimeNs;
+    }catch{ /* keep a private watch if identity is unavailable */ }
+    let group=this.watchers.get(dir);
+    if(!group || !identity || group.identity!==identity)group=this.openWatcher(dir,identity);
+    group.members.add(state);
+    return {close:()=>{
+      if(!group.members.delete(state) || group.members.size)return;
+      if(this.watchers.get(dir)===group)this.watchers.delete(dir);
+      group.watcher.close();
+    }};
+  }
+  // Keep the native callbacks independent of the first job and its baseline.
+  openWatcher(dir,identity){
+    const members=new Set();
+    const watcher=fs.watch(dir,{recursive:true,persistent:false},(_event,name)=>this.changed(dir,members,name));
+    const group={identity,members,watcher};
+    const retire=()=>{
+      if(this.watchers.get(dir)===group)this.watchers.delete(dir);
+      for(const s of members){delete s.watcher;this.gap(s,'','폴더 감시 중단');}
+      members.clear();
+    };
+    watcher.on('error',()=>{retire();watcher.close();});
+    watcher.on('close',retire);
+    if(identity)this.watchers.set(dir,group);
+    return group;
+  }
+  changed(dir,members,name){
+    if(!members.size)return;
+    if(!name){
+      for(const s of members)this.gap(s,'','파일 경로 없는 변경 알림');
+      return;
+    }
+    // Include nested roots and tool-only jobs in ownership, but only dispatch to
+    // this watch's subscribers. Capture synchronously to retain intermediate edits.
+    const target=path.resolve(dir,name);
+    if(this.active.size===1){
+      const only=members.values().next().value;
+      if(this.inScope(only,target))this.capture(only,name,'watch');
+      return;
+    }
+    const covered=[];
+    let first, count=0;
+    for(const s of this.active){
+      if(inside(s.dir,target) && this.inScope(s,target)){
+        if(!first)first=s;
+        count++;
+        if(members.has(s))covered.push(s);
+      }
+    }
+    if(!count)return;
+    if(count===1){
+      if(members.has(first))this.capture(first,name,'watch');
+      return;
+    }
+    if(members.has(first)){
+      let shared=this.shared.get(dir);
+      if(!shared){
+        shared={id:crypto.randomUUID(),dir,known:new Map(),hints:new Set(),warnings:new Set()};
+        this.db.prepare('INSERT INTO file_journal_turns VALUES(?,NULL,?,NULL)').run(shared.id,'');
+        this.shared.set(dir,shared);
+      }
+      this.capture(shared,name,'shared');
+    }
+    for(const s of covered)this.gap(s,'','공유 폴더 변경은 전체 파일 버전에서 확인');
   }
   bind(state,session) {
     if(state && session)this.db.prepare('UPDATE file_journal_turns SET session=? WHERE id=? AND session IS NOT ?').run(session,state.id,session);
@@ -93,7 +146,7 @@ class FileJournal {
     }
   }
   insert(s,file,source,before,after,status){
-    return this.db.prepare('INSERT INTO file_journal_entries(turn,ts,file,source,before_hash,after_hash,status) VALUES(?,?,?,?,?,?,?)')
+    return (this.addEntry ??= this.db.prepare('INSERT INTO file_journal_entries(turn,ts,file,source,before_hash,after_hash,status) VALUES(?,?,?,?,?,?,?)'))
       .run(s.id,new Date().toISOString(),file,source,before,after,status).lastInsertRowid;
   }
   managed(turn, task, actor, file, before, after){
@@ -110,21 +163,22 @@ class FileJournal {
   file(s,input){
     if(typeof input!=='string'||!input||input.includes('\0'))return null;
     const full=path.resolve(s.dir,input), rel=path.relative(s.dir,full);
-    if(!rel || !inside(s.dir,full)||!this.inScope(s,full)||this.excluded.some(p=>inside(p,full)))return null;
+    if(!rel || !contained(rel)||!this.inScope(s,full)||this.excluded.some(p=>inside(p,full)))return null;
     const parts=rel.split(path.sep);
     if(s.dir.split(path.sep).some(p=>secretDir.test(p)) || parts.some(p=>p.includes(':') || excludedName(p)))return null;
     if(path.relative(s.dir,fs.realpathSync(s.dir))!=='')return null;
-    let p=s.dir;
+    let p=s.dir,pre;
     for(const part of parts){
       p=path.join(p,part);
-      try{if(fs.lstatSync(p).isSymbolicLink())return null;}catch(error){if(missing(error))break;throw error;}
+      try{pre=fs.lstatSync(p);if(pre.isSymbolicLink())return null;}catch(error){if(missing(error)){pre=undefined;break;}throw error;}
     }
-    return {full,rel:parts.join('/')};
+    // Reuse only this path walk's leaf stat. The opened descriptor is still checked.
+    return {full,rel:parts.join('/'),pre:p===full ? pre : undefined};
   }
-  read(full){
+  read(full,pre){
     let fd;
     try{
-      const pre=fs.lstatSync(full);
+      pre ??= fs.lstatSync(full);
       if(!pre.isFile()||pre.nlink!==1)return undefined;
       if(pre.size>maxBytes)throw Error('파일 크기 한도 초과');
       fd=fs.openSync(full,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW||0));
@@ -138,17 +192,20 @@ class FileJournal {
       return data;
     }catch(error){if(missing(error))return null;throw error;}finally{if(fd!==undefined)fs.closeSync(fd);}
   }
+  hasContent(hash){
+    return (this.lookupContent ??= this.db.prepare('SELECT 1 FROM journal_content WHERE hash=?')).get(hash);
+  }
   save(data,hash){
     const key=this.key();
-    if(this.db.prepare('SELECT 1 FROM journal_content WHERE hash=?').get(hash))return;
-    const stmt=this.db.prepare('INSERT INTO journal_blocks VALUES(?,?,?)');
+    if(this.hasContent(hash))return;
+    const stmt=(this.addBlock ??= this.db.prepare('INSERT INTO journal_blocks VALUES(?,?,?)'));
     for(let offset=0,n=0;offset<data.length;offset+=chunkBytes,n++){
       const iv=crypto.randomBytes(12),enc=crypto.createCipheriv('aes-256-gcm',key,iv);
       enc.setAAD(Buffer.from(hash+'/'+n));
-      const ciphertext=Buffer.concat([enc.update(data.subarray(offset,offset+chunkBytes)),enc.final()]);
-      stmt.run(hash,n,Buffer.concat([iv,enc.getAuthTag(),ciphertext]));
+      const ciphertext=enc.update(data.subarray(offset,offset+chunkBytes)),tail=enc.final();
+      stmt.run(hash,n,Buffer.concat([iv,enc.getAuthTag(),ciphertext,tail]));
     }
-    this.db.prepare('INSERT INTO journal_content VALUES(?,?)').run(hash,data.length);
+    (this.addContent ??= this.db.prepare('INSERT INTO journal_content VALUES(?,?)')).run(hash,data.length);
   }
   capture(s,input,source){
     if(!s||s.closed)return;
@@ -156,7 +213,7 @@ class FileJournal {
     try{
       file=this.file(s,input);if(!file)return;
       const {full,rel}=file, name=process.platform==='win32'?rel.toLowerCase():rel;
-      const data=this.read(full);if(data===undefined)return;
+      const data=this.read(full,file.pre);if(data===undefined)return;
       const hash=data===null?null:digest(data);
       const old=s.known.get(name);
       let prev=old?old.hash:unknown;
@@ -181,7 +238,7 @@ class FileJournal {
       let entry;
       this.v.tx(()=>{
         if(hash!==null)this.save(data,hash);
-        if(typeof prev==='string' && !this.db.prepare('SELECT 1 FROM journal_content WHERE hash=?').get(prev)){
+        if(typeof prev==='string' && !this.hasContent(prev)){
           const base=this.v.object(prev);this.save(base,prev);
         }
         if((source!=='before' || prev!==unknown) && prev!==hash){
@@ -195,9 +252,12 @@ class FileJournal {
   stop(s,session){
     if(!s)return;
     s.watcher?.close();
+    delete s.watcher;
     try{
       this.bind(s,session);
-      for(const file of new Set([...s.hints,...Array.from(s.known.values(),x=>x.rel)]))this.capture(s,file,'finish');
+      const pending=new Set(s.hints);
+      for(const {rel} of s.known.values())pending.add(rel);
+      for(const file of pending)this.capture(s,file,'finish');
       if(s.persistenceFailure)throw Error(T('파일 기록 일부를 저장하지 못했습니다'));
     }finally{
       s.closed=true;this.active.delete(s);
@@ -229,9 +289,11 @@ class FileJournal {
     if(!meta)throw Error(T('저장 본문 누락'));
     const output=Buffer.allocUnsafe(meta.size),key=this.key();let offset=0;
     for(const r of this.db.prepare('SELECT part,body FROM journal_blocks WHERE hash=? ORDER BY part').iterate(hash)){
-      const b=Buffer.from(r.body),dec=crypto.createDecipheriv('aes-256-gcm',key,b.subarray(0,12));
+      const b=r.body,dec=crypto.createDecipheriv('aes-256-gcm',key,b.subarray(0,12));
       dec.setAAD(Buffer.from(hash+'/'+r.part));dec.setAuthTag(b.subarray(12,28));
-      const chunk=Buffer.concat([dec.update(b.subarray(28)),dec.final()]);chunk.copy(output,offset);offset+=chunk.length;
+      const chunk=dec.update(b.subarray(28)),tail=dec.final();
+      chunk.copy(output,offset);offset+=chunk.length;
+      if(tail.length){tail.copy(output,offset);offset+=tail.length;}
     }
     if(offset!==output.length||digest(output)!==hash)throw Error(T('파일 이력 무결성 오류'));
     return {body:output,name:path.basename(entry.file)};

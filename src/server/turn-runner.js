@@ -1,5 +1,7 @@
 'use strict';
 
+const { turns: turnTimes } = require('./service-timing');
+
 const crypto = require('node:crypto');
 const { needsCatalog, effortNames } = require('./model-choices');
 const { T } = require('./i18n');
@@ -42,7 +44,7 @@ function createTurnRunner({
   command,
   running, broadcast, finishJob, flushPreNotes, sessions,
   setup: { refreshCodexModels, applyDefaults, resolveProject, effortModel, maybeStartFresh, prepareCross },
-  records: { versions, shouldVersion, beginTurnRecords, snapshotsOn, takeSnapshot },
+  records: { versions, shouldVersion, beginTurnRecords, prepareRecording, snapshotsOn, takeSnapshot },
   buildCommand, composePrompt, shouldUseWorker, runRemoteTurn, codexRunner, startCliProcess,
   antigravity: { agyCreditsOn, AGY_CREDITS_MSG, startAgyAcp, AGY_PRINT },
 }) {
@@ -75,6 +77,7 @@ function createTurnRunner({
   }
 
   async function startJob(job) {
+    turnTimes.start(job);
     // Reserve the queue slot before the first await, including on a cold catalog.
     job.promptSource = promptSource(job);
     running[job.agent].add(job);
@@ -123,7 +126,16 @@ function createTurnRunner({
         command.prepare(job);
       } catch (e) { return finishJob(job, { ok: false, error: e.message }); }
     }
-    const { prompt, error } = beginTurnRecords(job, bin, composePrompt(job));
+    const bodyPrompt = composePrompt(job);
+    const probe = prepareRecording?.(bin);
+    if (probe) await probe;
+    if (job.status === 'done') return;
+    if (job.stopped) return finishJob(job, { ok: false, error: T('사용자가 중단') });
+    const scans = versions?.prepareTurnSnapshots?.(job, 'start', shouldVersion);
+    const prepared = scans && await scans;
+    if (job.status === 'done') return;
+    if (job.stopped) return finishJob(job, { ok: false, error: job.preempted ? T('새 요청으로 전환되어 중단') : T('사용자가 중단') });
+    const { prompt, error } = beginTurnRecords(job, bin, bodyPrompt, prepared);
     if (error) return finishJob(job, { ok: false, error });
     broadcast('job.start', startEvent(job));
     flushPreNotes(job);
@@ -148,6 +160,7 @@ function createTurnRunner({
         return finishJob(job, { ok: false, error: job.preempted ? T('새 요청으로 전환되어 중단') : T('사용자가 중단') });
       }
     }
+    turnTimes.dispatch(job);
     return launch(job, bin, args, prompt);
   }
 

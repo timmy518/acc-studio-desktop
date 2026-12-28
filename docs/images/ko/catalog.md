@@ -56,7 +56,7 @@
 | **chat-lead-unavailable**<br>[그림](dark/chat-lead-unavailable.png) | **지휘 모드 · 저장한 모델이나 강도가 사라진 경우** · 1366px<br>저장한 모델 또는 강도가 사라지면 해당 항목을 표시하고 다시 선택할 때까지 적용을 막습니다. | 실제 |
 | **chat-lead-mobile**<br>[그림](dark/chat-lead-mobile.png) | **휴대폰 · 지휘 모드** · 390px<br>휴대폰에서 같은 모델에 서로 다른 역할과 강도를 지정합니다. | 실제 |
 | **chat-lead-composer**<br>[그림](dark/chat-lead-composer.png) | **지휘 모드 · 전송 전 확인** · 1366px<br>전송 전 지휘 모델과 하위 인원을 확인하고 변경하거나 지휘를 끌 수 있습니다. | 실제 |
-| **chat-lead-running**<br>[그림](dark/chat-lead-running.png) | **지휘 모드 · 자동 배정** · 1366px<br>주문 금액을 검토하는 두 작업에 지휘 모델이 선택한 모델과 강도, 난이도, 이유가 표시됩니다. | 실제 |
+| **chat-lead-running**<br>[그림](dark/chat-lead-running.png) | **지휘 모드 · 자동 배정** · 1366px<br>두 작업의 모델, 강도, 난이도와 선택 이유가 보입니다. 첫 작업에 보낸 추가 지시와 답변은 같은 번호의 Send 두 줄로 표시됩니다. | 실제 |
 | **chat-composer-multi**<br>[그림](dark/chat-composer-multi.png) | **입력줄 · 여러 모델** · 1366px<br>「여러 모델」을 누른 모습. 첫 줄의 모델 탭을 눌러 받는 모델을 넣고 빼고(고른 탭에 √), 둘째 줄에는 고른 모델마다 「■ 모델 · 강도 ▾」 단추(■는 그 모델의 색)와 Claude 단추 뒤의 「↯ 울트라코드」가 나옵니다. 보낼 대화 안내도 여러 모델로 바뀝니다. | 실제 |
 | **chat-composer-multi-menu**<br>[그림](dark/chat-composer-multi-menu.png) | **입력줄 · 여러 모델의 모델 단추 메뉴** · 1366px<br>「여러 모델」에 Claude·Codex·Antigravity 셋을 넣고, Codex의 「■ 모델 · 강도 ▾」 단추(GPT-6.3-Astra · persistent)를 눌러 연 메뉴. 메뉴 머리의 회사 이름(Codex)과 그 모델의 「모델」·「강도」 선택. 고른 값이 단추 글자가 됩니다. | 실제 |
 | **chat-context-usage**<br>[그림](dark/chat-context-usage.png) | **입력줄 · 컨텍스트 사용률** · 1366px<br>입력칸 아래의 컨텍스트 사용률 단추(지금 고른 모델 세션의 %)를 눌러 펼친 모습. 대화 「반올림 정책 의견 모으기」의 회사별 줄(Claude, Codex, Antigravity): 이름, 모델, 막대와 새 세션 기준 눈금, 「N% 사용 (쓴 토큰 / 창 크기 토큰)」, 잰 시각, 추정치에는 「추정」. | 재현: 턴마다 쓴 컨텍스트 크기는 가짜 CLI가 보고한 시연 값. Claude 창 크기는 가짜 CLI의 `claude -p /context` 답(1M), Codex는 시연이 exec 방식이라 알림이 없어 표의 값(추정), Antigravity는 늘 추정 |

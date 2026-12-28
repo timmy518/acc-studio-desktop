@@ -1,5 +1,7 @@
 'use strict';
 
+const { selectorFor } = require('./shared-log');
+
 // Run a short Claude call, name a conversation, or summarize its recorded turns.
 function createConversationHelpers({
   accounts, helperDir, spawnModel, CLAUDE_BIN, cleanChildEnv, noteLimits, normalizeClaudeLimits, recordUsage, claudeUsage,
@@ -71,8 +73,14 @@ function createConversationHelpers({
     }
     if (!conv || conv.count < 2) return;
     const members = new Set(conv.members);
-    const firstUser = getEntries().find(e => members.has(e.session_id) && e.role === 'user');
-    const firstAnswer = getEntries().find(e => members.has(e.session_id) && e.role !== 'user' && e.role !== 'note');
+    const entries = getEntries(), select = selectorFor?.(entries);
+    let firstUser, firstAnswer;
+    for (const e of select ? select(members) : entries) {
+      if (!members.has(e.session_id) || e.role === 'note') continue;
+      if (e.role === 'user') firstUser ||= e;
+      else firstAnswer ||= e;
+      if (firstUser && firstAnswer) break;
+    }
     if (!firstUser || !firstAnswer) return;
     naming.add(root);
     try {

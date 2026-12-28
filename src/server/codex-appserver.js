@@ -127,19 +127,22 @@ function createCodexAppServer(deps) {
     let child;
     try {
       const env = { ...process.env, ...(deps.spawnEnv ? deps.spawnEnv(job) : {}) };
-      for (const [k, v] of Object.entries(env)) if (v === undefined) delete env[k];
+      for (const k of Object.keys(env)) if (env[k] === undefined) delete env[k];
       child = treeKillOn(spawn(...cliCommand(deps.bin, ['app-server', ...(deps.spawnArgs ? deps.spawnArgs(job) : [])]), { cwd: job.cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env })); // a stop ends the commands Codex started too
     } catch (e) { return deps.finish(job, { ok: false, error: T`실행 실패: ${e.message}` }); }
 
     const send = obj => { try { if (child.stdin.writable) child.stdin.write(JSON.stringify(obj) + '\n'); } catch (e) { /* the process is gone */ } };
-    const request = (method, params) => new Promise((resolve, reject) => { const id = st.nextId++; st.pending.set(id, { resolve, reject }); send({ method, id, params }); });
+    const request = (method, params, id = st.nextId++) => new Promise((resolve, reject) => {
+      st.pending.set(id, { resolve, reject });
+      send({ method, id, params });
+    });
     const respond = (id, result) => send({ id, result });
     const respondError = (id, message) => send({ id, error: { code: -32601, message } });
     const hardKill = () => { try { child.kill(); } catch (e) { /* ignore */ } };
 
     function finish(ok, error) {
       if (st.done) return; st.done = true;
-      clearTimeout(timer); clearTimeout(st.deadTimer);
+      clearTimeout(timer); clearTimeout(st.deadTimer); clearTimeout(st.interruptTimer);
       const usage = st.calls ? { ...st.usage, cost: 0, api_ms: 0, turns: st.calls, ctx: st.lastCtx || 0, model: job.model || st.model || '' } : null;
       const result = { ok, error: ok ? null : (error || T('오류')), finalText: job.text_out || '', usage };
       // The job is reported finished once the process is gone, so the next turn of the same conversation never resumes the thread
@@ -156,8 +159,19 @@ function createCodexAppServer(deps) {
     const killer = {
       kill() {
         if (st.done) return hardKill();
-        if (st.threadId && st.turnId) { request('turn/interrupt', { threadId: st.threadId, turnId: st.turnId }).catch(() => {}); setTimeout(() => { if (!st.done) { hardKill(); } }, 4000); }
-        else hardKill();
+        if (!st.threadId || !st.turnId) return hardKill();
+        // Stop, preemption and the deadline can coincide. Share only an
+        // outstanding interrupt for this turn, never extend the first grace period.
+        const turnId = st.turnId;
+        if (st.interrupting === turnId) return;
+        st.interrupting = turnId;
+        const settled = () => { if (st.interrupting === turnId) st.interrupting = null; };
+        st.interruptTimer ??= setTimeout(() => {
+          st.interruptTimer = null;
+          st.interrupting = null;
+          if (!st.done) hardKill();
+        }, 4000);
+        request('turn/interrupt', { threadId: st.threadId, turnId }).then(settled, settled);
       },
       // A message from another model into the running turn (agent-messages.js): turn/steer adds it as input to the active turn, which
       // Codex reads at its next step. expectedTurnId makes Codex refuse it once that turn is over instead of starting another.
@@ -165,9 +179,13 @@ function createCodexAppServer(deps) {
         if (st.done || !st.threadId || !st.turnId) return Promise.resolve({ ok: false, error: '진행 중인 Codex 턴이 없다' });
         let timeout;
         const t = new Promise(r => { timeout = setTimeout(() => r({ ok: false, error: 'Codex가 메시지를 받았는지 확인하지 못했다(10초)' }), 10000); });
-        const p = request('turn/steer', { threadId: st.threadId, input: [{ type: 'text', text: String(text), text_elements: [] }], expectedTurnId: st.turnId })
+        const id = st.nextId++;
+        const p = request('turn/steer', { threadId: st.threadId, input: [{ type: 'text', text: String(text), text_elements: [] }], expectedTurnId: st.turnId }, id)
           .then(() => ({ ok: true, via: 'steer' }), e => ({ ok: false, error: 'Codex가 메시지를 받지 않았다: ' + String((e && e.message) || e).slice(0, 200) }));
-        return Promise.race([p, t]).finally(() => clearTimeout(timeout));
+        return Promise.race([p, t]).finally(() => {
+          clearTimeout(timeout);
+          st.pending.delete(id); // A late steer response can't change the timeout result.
+        });
       },
     };
     job.child = killer;
@@ -180,7 +198,17 @@ function createCodexAppServer(deps) {
     // split into lines without re-scanning what is already buffered: one item can be megabytes long (a screenshot in a tool result)
     child.stdout.on('data', d => {
       let from = 0, i;
-      while ((i = d.indexOf('\n', from)) >= 0) { st.parts.push(d.slice(from, i)); const line = st.parts.join('').trim(); st.parts = []; from = i + 1; if (line) onLine(line); }
+      while ((i = d.indexOf('\n', from)) >= 0) {
+        let line = d.slice(from, i);
+        if (st.parts.length) {
+          st.parts.push(line);
+          line = st.parts.join('');
+          st.parts.length = 0;
+        }
+        from = i + 1;
+        line = line.trim();
+        if (line) onLine(line);
+      }
       if (from < d.length) st.parts.push(d.slice(from));
     });
     child.on('error', e => finish(false, T`실행 실패: ${e.message}`));

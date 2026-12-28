@@ -37,7 +37,7 @@ function fixture(t, fields = {}) {
     rootOf: track('root', 'base'), membersOf: track('members', ['s']),
     transcriptOf: track('history', { text: 'earlier' }), byLang: (_, en) => en, CONTEXT_END: '[end]',
     refresh: track('refresh'), broadcast: (name, data) => track(name)(data),
-    finishJob: (j, r) => { events.push(['finish', j.id, r, remoteTaskJobs.size]); return r; },
+    finishJob: (j, r, publishMessages) => { publishMessages?.(); events.push(['finish', j.id, r, remoteTaskJobs.size]); return r; },
     findBin: track('bin', null), gitDir: () => 'project-git/test.git', materialize: track('materialize'),
   };
   const run = () => createRemoteTurn(deps).runRemoteTurn(job, 'prompt');

@@ -87,13 +87,15 @@ function createRemoteTurn({
     job.text_out = answer;
     if (!job.modelSeen) job.modelSeen = workerTag;
     if (!streamedText && answer) broadcast('job.text', { jobId: job.id, text: answer });
-    if (ok) appendMessages(job, done, answer, workerTag);
+    // Publish the transcript and its steps in the same event-loop turn.
+    // A final snapshot may still be running on the coordinator.
+    const publishMessages = ok ? () => appendMessages(job, done, answer, workerTag) : null;
     return finishJob(job, {
       ok,
       finalText: answer,
       error: err,
       usage: term ? term.usage : null
-    });
+    }, publishMessages);
   }
 
   async function runRemoteTurn(job, prompt) {

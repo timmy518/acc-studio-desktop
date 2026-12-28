@@ -62,11 +62,16 @@ function appender(file) {
 
 function* liveChildUsage({ getUsageLog, codexChildren, codexChildTotals }, checked) {
   if (!codexChildren.children.size) return;
-  const owners = new Map();
-  for (const r of getUsageLog()) if (r.agent === 'codex' && r.session_id) owners.set(r.session_id, r.account);
+  let owners;
   for (const child of codexChildren.children.values()) {
     // ChildSessions replaces the object on size or modification changes.
     if (checked?.has(child)) continue;
+    // Skip the ledger scan when all children are unchanged. Rebuild on
+    // demand so a replacement ledger or changed account stays visible.
+    if (!owners) {
+      owners = new Map();
+      for (const r of getUsageLog()) if (r.agent === 'codex' && r.session_id) owners.set(r.session_id, r.account);
+    }
     const line = codexChildren.lineage(child.id);
     if (!line || !owners.has(line.ancestor)) continue;
     const t = codexChildTotals(child);
@@ -87,10 +92,12 @@ function createChildUsageLog({ STATE_DIR, getUsageLog, codexChildren, codexChild
   const { createHash } = require('node:crypto');
   function accept(r) {
     if (typeof r.thread !== 'string' || !/^[a-f0-9]{64}$/.test(r.thread) ||
-        typeof r.ts !== 'string' || !Number.isFinite(Date.parse(r.ts)) || typeof r.model !== 'string' ||
+        typeof r.ts !== 'string' || typeof r.model !== 'string' ||
         fields.some(k => !Number.isSafeInteger(r[k]) || r[k] < 0)) return false;
+    const at = Date.parse(r.ts);
+    if (!Number.isFinite(at)) return false;
     const prev = latest.get(r.thread);
-    if (prev && (Date.parse(r.ts) < Date.parse(prev.ts) || fields.some(k => r[k] < prev[k]))) return false;
+    if (prev && (at < Date.parse(prev.ts) || fields.some(k => r[k] < prev[k]))) return false;
     if (!fields.some(k => r[k] > (prev?.[k] || 0))) return false;
     // The CLI reports cumulative counters. Replay each increase once on the
     // day and model observed, without moving older usage to the latest day.

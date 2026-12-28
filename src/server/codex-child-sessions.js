@@ -60,12 +60,79 @@ function guardianThreadsFromState(dir, cache) {
   return cache.ids;
 }
 
+// A first scan can touch thousands of rollouts. Prime the same small
+// metadata entries with bounded asynchronous reads. The real refresh still
+// enumerates folders, verifies each stamp and decides visibility and order.
+const fileStamp = st => [st.dev, st.ino, st.birthtimeMs, st.mtimeMs, st.ctimeMs, st.size].join('|');
+
+function header(meta, id, mtime, size) {
+  const verified = meta?.id === id;
+  return {
+    mtime, size, child: verified ? childMetadata(meta) : null,
+    guardian: verified && meta.source != null ? meta.source?.subagent?.other === 'guardian' : undefined,
+  };
+}
+
+async function loadHeader(file, id) {
+  const handle = await fs.promises.open(file, 'r');
+  try {
+    const st = await handle.stat();
+    if (!st.isFile()) return;
+    const parts = [];
+    for (let bytes = 0; bytes < 2 * 1024 * 1024;) {
+      const buf = Buffer.allocUnsafe(16384);
+      const { bytesRead: n } = await handle.read(buf, 0, buf.length, null);
+      if (!n) break;
+      const end = buf.subarray(0, n).indexOf(10);
+      parts.push(buf.subarray(0, end < 0 ? n : end));
+      bytes += n;
+      if (end >= 0 || n < buf.length) break;
+    }
+    const row = JSON.parse(Buffer.concat(parts).toString('utf8'));
+    const entry = header(row.type === 'session_meta' ? row.payload : null, id, st.mtimeMs, st.size);
+    entry.stamp = fileStamp(st);
+    return entry;
+  } finally { await handle.close(); }
+}
+
 class ChildSessions {
   constructor() {
     this.headers = new Map();
     this.children = new Map();
     this.guardians = new Set();
     this.guardianState = { stamp: null, ids: new Set() };
+  }
+
+  async preload(dirs, budget = 3500) {
+    const current = this.headers;
+    if (current.size) return;
+    const end = performance.now() + budget;
+    const active = () => this.headers === current && performance.now() < end;
+    const files = [];
+    async function walk(dir, depth) {
+      if (!active()) return;
+      let entries;
+      try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return; }
+      for (const e of entries) {
+        if (e.isDirectory() && depth < 4) await walk(path.join(dir, e.name), depth + 1);
+        else if (e.isFile() && e.name.startsWith('rollout-') && e.name.endsWith('.jsonl')) {
+          const id = rolloutId(e.name);
+          if (id) files.push([path.join(dir, e.name), id]);
+        }
+      }
+    }
+    for (const dir of dirs) await walk(dir, 0);
+    let index = 0;
+    async function load() {
+      while (active() && index < files.length) {
+        const [file, id] = files[index++];
+        try {
+          const entry = await loadHeader(file, id);
+          if (entry && active()) current.set(file, entry);
+        } catch { /* A live refresh will retry missing or incomplete rows. */ }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(files.length, 8) }, load));
   }
 
   refresh(files, stateDir) {
@@ -77,12 +144,7 @@ class ChildSessions {
       let entry = this.headers.get(f);
       if (!entry || entry.mtime !== mtime || entry.size !== size) {
         try {
-          const meta = readMetadata(f);
-          const verified = meta?.id === id;
-          entry = {
-            mtime, size, child: verified ? childMetadata(meta) : null,
-            guardian: verified && meta.source != null ? meta.source?.subagent?.other === 'guardian' : undefined,
-          };
+          entry = header(readMetadata(f), id, mtime, size);
         } catch { continue; } // A new rollout may still be writing its header.
       }
       headers.set(f, entry);
@@ -276,4 +338,4 @@ async function readWorkPage(child, cursor = 0) {
   } finally { await file.close(); }
 }
 
-module.exports = { ChildSessions, readWorkPage, rolloutId, rolloutLines, tokenTotals };
+module.exports = { ChildSessions, fileStamp, readWorkPage, rolloutId, rolloutLines, tokenTotals };

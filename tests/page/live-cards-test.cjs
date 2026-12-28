@@ -399,6 +399,63 @@ try{
  check('saved inbox request stays between original and answer',middle().length===1&&
    precedesCard(saved.find(c=>c._raw==='initial request'),middle()[0])&&precedesCard(middle()[0],saved.find(c=>c._raw==='final answer')),
    saved.slice(-4).map(c=>c._raw));
+ // A reply is a transient confirmation on the responding job. The inbox
+ // record can arrive after it and is rebuilt on a history redraw.
+ const workerId='reply-worker', leadId='reply-lead';
+ const workerRoot={root:'sess-q',sessionId:'sess-q',startedAt:iso(40*60000),agent:'codex'};
+ onEvent('job.start',{...workerRoot,jobId:workerId,worker:{number:3},delegateFrom:'codex',
+   promptSource:{kind:'delegate',agent:'codex',number:3},text:'Check without editing'});
+ onEvent('job.start',{...workerRoot,jobId:leadId,promptSource:{kind:'user'},text:'Lead the checks'});
+ const cardOf=id=>document.getElementById('live-'+id).querySelector('.tools');
+ const receipt=(id,note)=>onEvent('job.note',{jobId:id,note});
+ const ack='↩ 지휘 모델의 추가 지시 #1324에 답함: 수신했습니다. <b>읽기 전용</b>으로 검증합니다.';
+ const delivery="전달 완료 · 지휘 모델의 추가 지시 #1324 → '검토'의 Codex(GPT)(위임받은 턴)";
+ receipt(workerId,ack);receipt(workerId,ack);
+ receipt(leadId,delivery);receipt(leadId,delivery);
+ receipt(workerId,'전달 실패 #1324');
+ receipt(workerId,'기록에 인용함 '+ack);
+ add(240010,'기존 읽기 전용은 유지하세요.',{kind:'peer',agent:'codex',channel:'guidance',number:1324,recipientWorker:3},{inboxJob:workerId});
+ add(240020,'수신했습니다. <b>읽기 전용</b>으로 검증합니다.',{kind:'peer',agent:'codex',channel:'answer',number:1324,senderWorker:3},{inboxJob:leadId});
+ await poll();await tick();
+ function checkExchange(where) {
+   const worker=cardOf(workerId),lead=cardOf(leadId);
+   const tags=['Codex · 추가 지시 #1324 → Codex #3','Codex #3 · 답변 #1324 → Codex'];
+   for(const [name,box] of [['worker',worker],['lead',lead]]){
+     const rows=[...box.querySelectorAll('.send-row')].filter(r=>r.textContent.includes('#1324'));
+     check(where+' '+name+': instruction before answer, sender and recipient on two Send rows',
+       rows.length===2&&rows.every((r,i)=>tagOf(r)===tags[i]&&r.querySelector('.send-tag')?.textContent==='Send'&&
+       !r.closest('.live-activity')&&!r.textContent.includes('↩')&&/\\d\\d:\\d\\d:\\d\\d/.test(r.textContent)),
+       rows.map(r=>r.textContent));
+     check(where+' '+name+': one literal reply and no copy in activity',rows[1]?.querySelector('.send-text')?.textContent===
+       '수신했습니다. <b>읽기 전용</b>으로 검증합니다.'&&!rows[1].querySelector('b')&&
+       box.textContent.split('수신했습니다.').length===(name==='worker'?3:2),box.textContent);
+   }
+   check(where+': failure and quoted notice remain plain activity',worker.querySelectorAll('.live-activity>div').length===2&&
+     worker.querySelector('.live-activity').textContent.includes('전달 실패 #1324')&&worker.querySelector('.live-activity').textContent.includes('기록에 인용함 '+ack),worker.textContent);
+ }
+ checkExchange('arrival');
+ render();liveFilter();receipt(workerId,ack);checkExchange('redraw and replay');
+ receipt(workerId,'User request relayed #1325 received · Claude: keep the setting');
+ receipt(workerId,'↩ Answered User request relayed #1325: Settings kept.');
+ receipt(workerId,'↩ Answered Question #1326: All done.');
+ receipt(workerId,'Question #1326 received · Antigravity: Finished?');
+ const extraRows=[...cardOf(workerId).querySelectorAll('.send-row')].filter(c=>/#132[56]/.test(c.textContent));
+ check('English receipts pair by job and number in either order',extraRows.length===4&&
+   tagOf(extraRows[1])==='Codex #3 · 답변 #1325 → Claude'&&tagOf(extraRows[3])==='Codex #3 · 답변 #1326 → Antigravity',
+   extraRows.map(tagOf));
+ check('outbox confirmations never become additional chat inputs',state.entries.filter(e=>e.promptSource?.number===1324).length===2);
+ // Returning to a busy conversation must not drop Send rows along
+ // with the tool activity that rolls off after 30 lines.
+ const currentSel=state.sel;
+ state.sel={root:'away',members:['away']};liveFilter();
+ receipt(workerId,'Question #1327 received · Claude: Can you read the file?');
+ receipt(workerId,'↩ Answered Question #1327: Yes.');
+ for(let n=0;n<48;n++)onEvent('job.tool',{jobId:workerId,name:'Read',detail:'file '+n});
+ state.sel=currentSel;liveFilter();
+ const busy=cardOf(workerId);
+ check('offscreen Send rows survive a tool burst while activity stays capped',
+   busy.querySelectorAll('.live-activity >div').length===30&&
+   busy.querySelector('[data-inbox-pair="reply:1327"]')?.nextElementSibling?.dataset.outboxReceipt==='reply:1327',busy.textContent);
  check('No browser runtime errors',testErrors.length===0,testErrors);
 }catch(e){results.push({name:'test exception',ok:false,info:e.stack})}
 const out=document.createElement('pre');out.id='cards-result';out.textContent=JSON.stringify(results);document.body.appendChild(out);

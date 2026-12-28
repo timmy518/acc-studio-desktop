@@ -41,15 +41,32 @@ function writeAll(fd, buffer) {
   }
 }
 
-function readAt(fd, size, position) {
-  const buffer = Buffer.allocUnsafe(size);
+function readAt(fd, size, position, buffer = Buffer.allocUnsafe(size)) {
   let n = 0;
   while (n < size) {
     const got = fs.readSync(fd,buffer,n,size-n,position+n);
     if (!got) throw Error(T('백업 파일이 예상보다 짧습니다.'));
     n += got;
   }
-  return buffer;
+  return buffer.length === size ? buffer : buffer.subarray(0,size);
+}
+
+// Group small length fields, compressed blocks and digests before hashing/encryption and I/O.
+// Large blocks go directly to the sink. The sink consumes its input synchronously.
+const IO_BATCH = 256 * 1024;
+function batchedWriter(sink) {
+  const pending = Buffer.allocUnsafe(IO_BATCH);
+  let used = 0;
+  function flush() {
+    if (used) sink(pending.subarray(0,used));
+    used = 0;
+  }
+  function emit(bytes) {
+    if (used + bytes.length > IO_BATCH) flush();
+    if (bytes.length >= IO_BATCH) return sink(bytes);
+    used += bytes.copy(pending,used);
+  }
+  return {emit,flush};
 }
 
 function writeArchive(outputFile, passphrase, entries, doltRepos, scope, validateSources, { encrypt = true } = {}) {
@@ -69,13 +86,14 @@ function writeArchive(outputFile, passphrase, entries, doltRepos, scope, validat
   try {
     const fd = fs.openSync(tmp,'wx',0o600);
     try {
-      const emit = encrypt
+      const {emit,flush} = batchedWriter(encrypt
         ? (buffer => writeAll(fd,cipher.update(buffer)))
-        : (buffer => { archiveSha.update(buffer); writeAll(fd,buffer); });
+        : (buffer => { archiveSha.update(buffer); writeAll(fd,buffer); }));
       if (encrypt) writeAll(fd,Buffer.concat([MAGIC_V2,salt,iv]));
       else writeAll(fd,MAGIC_V3);
       emit(u32(meta.length));
       emit(meta);
+      let sourceBlock;
       for (const [i,entry] of entries.entries()) {
         const sha = crypto.createHash('sha256');
         const put = chunk => {
@@ -94,7 +112,9 @@ function writeArchive(outputFile, passphrase, entries, doltRepos, scope, validat
         } else {
           const src = fs.openSync(entry.fullPath,'r');
           try {
-            for (let pos = 0; pos < entry.size; pos += BLOCK) put(readAt(src,Math.min(BLOCK,entry.size-pos),pos));
+            // put consumes the source bytes before the next read, even with batched output.
+            if (entry.size >= BLOCK) sourceBlock ||= Buffer.allocUnsafe(BLOCK);
+            for (let pos = 0; pos < entry.size; pos += BLOCK) put(readAt(src,Math.min(BLOCK,entry.size-pos),pos,sourceBlock));
             if (fs.fstatSync(src).size !== entry.size) throw Error(T('백업 중 원본 크기가 변경되었습니다.'));
           } finally { fs.closeSync(src); }
         }
@@ -102,6 +122,7 @@ function writeArchive(outputFile, passphrase, entries, doltRepos, scope, validat
         emit(digest);
         files[i].sha256 = digest.toString('hex');
       }
+      flush();
       if (encrypt) {
         writeAll(fd,cipher.final());
         writeAll(fd,cipher.getAuthTag());
@@ -127,7 +148,7 @@ function readEntry(read, item, sink) {
   for (let offset = 0; offset < item.size; offset += BLOCK) {
     const size = Math.min(BLOCK,item.size-offset), storedSize = read(4).readUInt32LE();
     if (!storedSize || storedSize > BLOCK+65536) throw Error(T('잘못된 백업 블록 크기'));
-    const bytes = zlib.inflateRawSync(read(storedSize),{maxOutputLength:size});
+    const bytes = zlib.inflateRawSync(read(storedSize),{maxOutputLength:size, chunkSize:Math.max(64,size+1)});
     if (bytes.length !== size) throw Error(T('잘못된 백업 블록 길이'));
     sha.update(bytes);
     sink(bytes);
@@ -138,6 +159,21 @@ function readEntry(read, item, sink) {
 }
 const MAX_BUFFERED_ENTRY = 64 * 1024 * 1024;
 function entryReaders(read) {
+  // Verify even unused rows, without assembling a copy of their bodies.
+  function readRow(item, collect) {
+    if (!Number.isSafeInteger(item.size) || item.size < 0 || item.size > MAX_BUFFERED_ENTRY) throw Error(T('잘못된 백업 항목 크기'));
+    let body;
+    let offset = 0;
+    const sha256 = readEntry(read, item, bytes => {
+      if (!collect) return;
+      if (bytes.length === item.size) body = bytes;
+      else {
+        body ||= Buffer.allocUnsafe(item.size);
+        offset += bytes.copy(body, offset);
+      }
+    });
+    return {body: collect ? body || Buffer.alloc(0) : null, sha256};
+  }
   return {
     extract(item,dest) {
       if (!Number.isSafeInteger(item.size) || item.size < 0) throw Error(T('잘못된 백업 항목 크기'));
@@ -145,13 +181,62 @@ function entryReaders(read) {
       try { return readEntry(read, item, bytes => writeAll(output,bytes)); }
       finally { fs.closeSync(output); }
     },
-    // Content pack entries are small database rows: read them into memory.
-    extractBuffer(item) {
-      if (!Number.isSafeInteger(item.size) || item.size < 0 || item.size > MAX_BUFFERED_ENTRY) throw Error(T('잘못된 백업 항목 크기'));
-      const parts = [];
-      readEntry(read, item, bytes => parts.push(bytes));
-      return Buffer.concat(parts, item.size);
+    extractBuffer(item) { return readRow(item,true).body; },
+    readRow
+  };
+}
+
+// First pass always authenticates the entire file before trusting lengths or decompressing.
+function checkRange(fd, start, end, check) {
+  const block = Buffer.allocUnsafe(Math.min(BLOCK,end-start));
+  for (let pos = start; pos < end; pos += BLOCK) check.update(readAt(fd,Math.min(BLOCK,end-pos),pos,block));
+}
+
+function readArchive(fd, start, end, dec, before) {
+  let pos = start;
+  const empty = Buffer.alloc(0);
+  let pending = empty;
+  // Keep the header reads exact: callers checking a published copy may only open and close it.
+  let batch = 0;
+  const read = n => {
+    if (n < 0 || pos+n > end) throw Error(T('백업 항목의 길이가 올바르지 않습니다.'));
+    if (pending.length < n) {
+      const at = pos + pending.length;
+      // Read the length first so large blocks can be read directly in one call.
+      const ahead = n === 4 ? 0 : batch;
+      const block = readAt(fd, Math.min(end-at, Math.max(ahead,n-pending.length)), at);
+      const next = dec ? dec.update(block) : block;
+      pending = pending.length ? Buffer.concat([pending,next]) : next;
     }
+    if (pending.length === n) {
+      const bytes = pending;
+      pending = empty;
+      pos += n;
+      return bytes;
+    }
+    const bytes = pending.subarray(0,n);
+    pending = pending.subarray(n);
+    pos += n;
+    return bytes;
+  };
+  const headerSize = read(4).readUInt32LE();
+  if (!headerSize || headerSize > MAX_HEADER) throw Error(T('잘못된 백업 파일 목록'));
+  const bundle = JSON.parse(read(headerSize).toString('utf8'));
+  const format = dec ? 'agentchat-vcs-backup-v2' : 'agentchat-vcs-backup-v3';
+  if (bundle.format !== format || !Array.isArray(bundle.files) ||
+      bundle.files.length !== bundle.fileCount || !bundle.fileCount) throw Error(T('잘못된 백업 파일 목록'));
+  batch = IO_BATCH;
+  return {
+    bundle,
+    ...entryReaders(read),
+    finish(){
+      if (pos !== end) throw Error(T('예상 밖의 백업 데이터'));
+      dec?.final();
+      // Also reject in-place edits to bytes already in the read-ahead window.
+      const after = fs.fstatSync(fd,{bigint:true});
+      if (after.size !== before.size || after.mtimeNs !== before.mtimeNs) throw Error(T('체크섬 불일치: 백업 파일이 변조·손상되었습니다.'));
+    },
+    close(){ fs.closeSync(fd); }
   };
 }
 
@@ -163,35 +248,21 @@ function openArchive(file, passphrase) {
     const magic = readAt(fd,8,0);
     if (magic.equals(MAGIC)) return openLegacyArchive(file,passphrase);
     if (magic.equals(MAGIC_V3)) {
-      const start = 8, end = fs.fstatSync(fd).size - 32;
+      const before = fs.fstatSync(fd,{bigint:true});
+      const start = 8, end = Number(before.size) - 32;
       if (end <= start) throw Error(T('백업 파일이 잘렸습니다.'));
       const expectedSha = readAt(fd,32,end);
       const check = crypto.createHash('sha256');
-      for (let pos = start; pos < end; pos += BLOCK) check.update(readAt(fd,Math.min(BLOCK,end-pos),pos));
+      checkRange(fd,start,end,check);
       if (!crypto.timingSafeEqual(check.digest(),expectedSha)) throw Error(T('체크섬 불일치: 백업 파일이 변조·손상되었습니다.'));
-      let pos = start;
-      const read = n => {
-        if (n < 0 || pos+n > end) throw Error(T('백업 항목의 길이가 올바르지 않습니다.'));
-        const bytes = readAt(fd,n,pos);
-        pos += n;
-        return bytes;
-      };
-      const headerSize = read(4).readUInt32LE();
-      if (!headerSize || headerSize > MAX_HEADER) throw Error(T('잘못된 백업 파일 목록'));
-      const bundle = JSON.parse(read(headerSize).toString('utf8'));
-      if (bundle.format !== 'agentchat-vcs-backup-v3' || !Array.isArray(bundle.files) ||
-          bundle.files.length !== bundle.fileCount || !bundle.fileCount) throw Error(T('잘못된 백업 파일 목록'));
+      const archive = readArchive(fd,start,end,null,before);
       keepOpen = true;
-      return {
-        bundle,
-        ...entryReaders(read),
-        finish(){ if (pos !== end) throw Error(T('예상 밖의 백업 데이터')); },
-        close(){ fs.closeSync(fd); }
-      };
+      return archive;
     }
     if (!magic.equals(MAGIC_V2)) throw Error(T('올바른 백업 파일이 아닙니다.'));
     const salt = readAt(fd,SALT_LEN,8), iv = readAt(fd,IV_LEN,8+SALT_LEN);
-    const start = 8+SALT_LEN+IV_LEN, end = fs.fstatSync(fd).size-TAG_LEN;
+    const before = fs.fstatSync(fd,{bigint:true});
+    const start = 8+SALT_LEN+IV_LEN, end = Number(before.size)-TAG_LEN;
     if (end <= start) throw Error(T('백업 파일이 잘렸습니다.'));
     const key = deriveKey(passphrase,salt), tag = readAt(fd,TAG_LEN,end);
     const decoder = () => {
@@ -201,28 +272,11 @@ function openArchive(file, passphrase) {
     };
     // Authenticate before allocating from headers or calling a decompressor, then verify again on extraction.
     const check = decoder();
-    for (let pos=start;pos<end;pos+=BLOCK) check.update(readAt(fd,Math.min(BLOCK,end-pos),pos));
+    checkRange(fd,start,end,check);
     try { check.final(); } catch { throw Error(T('백업 복호화 실패: 암호나 백업 파일을 확인하세요.')); }
-    let pos = start;
-    const dec = decoder();
-    const read = n => {
-      if (n < 0 || pos+n > end) throw Error(T('백업 항목의 길이가 올바르지 않습니다.'));
-      const bytes = dec.update(readAt(fd,n,pos));
-      pos += n;
-      return bytes;
-    };
-    const headerSize = read(4).readUInt32LE();
-    if (!headerSize || headerSize > MAX_HEADER) throw Error(T('잘못된 백업 파일 목록'));
-    const bundle = JSON.parse(read(headerSize).toString('utf8'));
-    if (bundle.format !== 'agentchat-vcs-backup-v2' || !Array.isArray(bundle.files) ||
-        bundle.files.length !== bundle.fileCount || !bundle.fileCount) throw Error(T('잘못된 백업 파일 목록'));
+    const archive = readArchive(fd,start,end,decoder(),before);
     keepOpen = true;
-    return {
-      bundle,
-      ...entryReaders(read),
-      finish(){ if (pos !== end) throw Error(T('예상 밖의 백업 데이터')); dec.final(); },
-      close(){ fs.closeSync(fd); }
-    };
+    return archive;
   } finally { if (!keepOpen) fs.closeSync(fd); }
 }
 

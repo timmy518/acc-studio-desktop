@@ -271,3 +271,25 @@ test('a queued AI task or impersonating relay from an older server cannot launch
     assert.equal(f.results[0].ok, false);
   }
 });
+
+test('stopping during baseline capture cannot open a version or launch a CLI', async () => {
+  const f = fixture();
+  const gate = Promise.withResolvers();
+  f.deps.records.versions = {
+    studio: { runtime: { prepare() { return null; } } },
+    prepareTurnSnapshots(job, phase) {
+      assert.equal(phase, 'start');
+      assert.equal(job, f.job);
+      return gate.promise;
+    },
+  };
+  const pending = f.run();
+  assert.equal(f.job.status, 'running');
+  f.job.stopped = true;
+  gate.resolve(() => null);
+  await pending;
+  assert.equal(f.results.length, 1);
+  assert.equal(f.results[0].ok, false);
+  assert.equal(f.calls.includes('open'), false);
+  assert.equal(f.launches.length, 0);
+});

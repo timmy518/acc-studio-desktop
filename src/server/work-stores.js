@@ -56,7 +56,13 @@ function openWorkStores({ APP_ROOT, STATE_DIR, LOG, backupDir = '', getSessions 
 
   const turnCtx = openTurnContext(versions, STATE_DIR);
   const registry = openProjectRegistry({ versions, STATE_DIR });
-  if (versions) versions.projectRegistry = registry;
+  if (versions) {
+    versions.projectRegistry = registry;
+    try { versions.snapshotPool = require('../versions/snapshot-service').createSnapshotPool(versions); }
+    catch { /* In-memory fixtures or an unavailable worker keep the direct path. */ }
+    try { versions.historyReader = require('../versions/history-reader').createHistoryReader(versions); }
+    catch { /* The direct read API remains available. */ }
+  }
   // conversationList fills the cache. Sessions become available after the stores open.
   const convNameCache = new Map();
   if (turnCtx) {
