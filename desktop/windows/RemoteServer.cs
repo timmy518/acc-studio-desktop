@@ -62,6 +62,23 @@ namespace AccStudio
                     sha.ComputeHash(Encoding.UTF8.GetBytes(origin))).Replace("-", ""));
         }
 
+        // Most login probes fit in one small block. Keep the original
+        // exclusive character limit even for chunked or compressed replies.
+        internal static async Task<string> ReadBody(StreamReader reader)
+        {
+            const int limit = 65536;
+            var buffer = new char[8192];
+            int count = await reader.ReadBlockAsync(buffer, 0, buffer.Length).ConfigureAwait(false);
+            if (count < buffer.Length) return new string(buffer, 0, count);
+            var body = new StringBuilder();
+            while (body.Length + count < limit) {
+                body.Append(buffer, 0, count);
+                if (count < buffer.Length) return body.ToString();
+                count = await reader.ReadBlockAsync(buffer, 0, buffer.Length).ConfigureAwait(false);
+            }
+            return null;
+        }
+
         static async Task<string> Read(Uri uri, HttpStatusCode expected, string mediaType, CancellationToken token)
         {
             var request = WebRequest.CreateHttp(uri);
@@ -77,7 +94,7 @@ namespace AccStudio
             using (token.Register(request.Abort))
             {
                 HttpWebResponse response;
-                try { response = (HttpWebResponse)await request.GetResponseAsync(); }
+                try { response = (HttpWebResponse)await request.GetResponseAsync().ConfigureAwait(false); }
                 catch (WebException e) when (e.Response is HttpWebResponse)
                 { response = (HttpWebResponse)e.Response; }
                 using (response)
@@ -85,11 +102,7 @@ namespace AccStudio
                     if (response.StatusCode != expected ||
                         !string.Equals(response.ContentType?.Split(';')[0].Trim(), mediaType, StringComparison.OrdinalIgnoreCase)) return null;
                     using (var reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
-                    {
-                        char[] buffer = new char[65536];
-                        int count = await reader.ReadBlockAsync(buffer, 0, buffer.Length);
-                        return count == buffer.Length ? null : new string(buffer, 0, count);
-                    }
+                        return await ReadBody(reader).ConfigureAwait(false);
                 }
             }
         }

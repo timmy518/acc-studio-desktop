@@ -29,14 +29,14 @@ function scopeWhere({ scope, conv, cwd, family, hiddenConvs }) {
 // Rank rowids before opening entries or generating snippets. An ascending
 // scan can otherwise call snippet() for every hit as newer turns displace
 // older ones. Both phases must see the same snapshot, including on the CLI.
-function searchRows(db, input, map, tryRecent, stored = false) {
+function searchRows(db, input, map, tryRecent, stored = undefined) {
   const { query, kind, scope } = input;
   const q = String(query || '').trim();
   if (!q) throw Error('query가 필요합니다');
   const w = scopeWhere(input);
   const limit = Math.min(100, Math.max(1, Math.trunc(Number(input.limit) || 15)));
   // FTS5 counts Unicode characters, not UTF-16 code units.
-  const match = Array.from(q).length >= 3;
+  const match = q.length >= 3 && (q.length >= 5 || Array.from(q).length >= 3);
   const term = match ? '"' + q.replace(/"/g, '""') + '"' : q;
   const filter = match ? 'tc_fts MATCH ?' : 'instr(f.text, ?) > 0';
   const entries = 'LEFT JOIN tc_entries e ON f.seq<>0 AND e.turn_id=t.id AND e.seq=f.seq';
@@ -48,17 +48,30 @@ function searchRows(db, input, map, tryRecent, stored = false) {
   const args = [term, ...w.args, ...kindArgs, limit];
   const snipArgs = match ? [] : [q];
 
+  // Only presence matters during ranking. In UTF-8 a complete character
+  // cannot start inside a continuation byte. Avoid counting the preceding
+  // characters on every miss. fetch() still uses the text offset for substr.
+  const contains = 'instr(CAST(f.text AS BLOB), CAST(? AS BLOB)) > 0';
+  const content = '(SELECT id rowid,c0 turn_id,c1 seq,c3 text FROM main.tc_fts_content NOT INDEXED) f';
+
   function rank(direct) {
     // Lock the join order. Without MATCH, starting with tc_turns can
     // otherwise scan the entire FTS table once per turn.
+    const source = stored && !direct
+      ? (match ? `tc_fts CROSS JOIN ${content} ON f.rowid=tc_fts.rowid` : content)
+      : 'tc_fts f';
     const from = seek
       ? 'tc_turns t CROSS JOIN temp.tc_search_map m ON m.turn_id=t.id CROSS JOIN tc_fts f ON f.rowid=m.rid AND f.turn_id=t.id'
-      : !match && stored
-        ? '(SELECT id rowid,c0 turn_id,c1 seq,c3 text FROM main.tc_fts_content NOT INDEXED) f CROSS JOIN tc_turns t ON t.id=f.turn_id'
-        : 'tc_fts f CROSS JOIN tc_turns t ON t.id=f.turn_id';
+      : `${source} CROSS JOIN tc_turns t ON t.id=f.turn_id`;
+    // Synchronous callers have no private map. Test membership using just
+    // the stored turn id before touching overflow pages for long messages.
+    const scoped = stored && !match && !seek && scope !== 'all';
+    const prefilter = scoped ? `f.turn_id IN (SELECT t.id FROM tc_turns t WHERE ${w.sql}) AND ` : '';
+    const bindings = scoped ? [...w.args, term, ...kindArgs, limit] : args;
+    const predicate = stored && !match && !direct ? contains : filter;
     const rows = db.prepare(`SELECT ${direct ? cols : 'f.rowid rid'} FROM ${from} ${direct || kind ? entries : ''}
-      WHERE ${filter} AND ${w.sql}${kindSql}
-      ORDER BY t.started_at DESC LIMIT ?`).all(...(direct ? snipArgs : []), ...args);
+      WHERE ${prefilter}${predicate} AND ${scoped ? '1' : w.sql}${kindSql}
+      ORDER BY t.started_at DESC LIMIT ?`).all(...(direct ? snipArgs : []), ...bindings);
     return direct ? rows : fetch(rows.map(r => r.rid));
   }
 
@@ -100,7 +113,30 @@ function searchRows(db, input, map, tryRecent, stored = false) {
   }
 
   function selectRows() {
-    if (seek) map();
+    stored ??= knownContent(db);
+    if (seek) {
+      const plan = map(w);
+      if (plan === 'empty') return [];
+      if (plan?.scan) {
+        // For repeated searches in an oversized scope, retain a small
+        // exact prefix. Its sort keys are identical to the full scan's.
+        if (plan.used) {
+          plan.ids ??= db.prepare(`SELECT f.rowid rid FROM ${content}
+            CROSS JOIN temp.tc_search_scope t ON t.id=f.turn_id
+            ORDER BY t.rowid, f.rowid LIMIT 257`).all().map(row => row.rid);
+          const hits = fetch(plan.ids);
+          if (hits.length === limit || plan.ids.length < 257) return hits;
+        }
+        plan.used = true;
+        // The temporary table's rowid records the original ordered turn
+        // walk, including its tie order. Recheck scope on final retrieval.
+        const rows = db.prepare(`SELECT f.rowid rid FROM ${content}
+          CROSS JOIN temp.tc_search_scope t ON t.id=f.turn_id ${kind ? entries : ''}
+          WHERE CASE WHEN t.rowid IS NOT NULL THEN ${contains} END${kindSql}
+          ORDER BY t.rowid, f.rowid LIMIT ?`).all(term, ...kindArgs, limit);
+        return fetch(rows.map(row => row.rid));
+      }
+    }
     // A conversation seek is already in order. Keep long phrases on a
     // single MATCH cursor to avoid parsing every trigram once per result.
     if (match ? q.length > 24 : seek && scope !== 'folder' && scope !== 'project') return rank(true);
@@ -142,18 +178,21 @@ function knownContent(db) {
     const schema = db.prepare('SELECT sql FROM main.sqlite_schema WHERE type=\'table\' AND name=?');
     if (schema.get('tc_fts')?.sql !== "CREATE VIRTUAL TABLE tc_fts USING fts5(turn_id UNINDEXED, seq UNINDEXED, conv_root UNINDEXED, text, tokenize='trigram')") return false;
     if (schema.get('tc_fts_content')?.sql !== "CREATE TABLE 'tc_fts_content'(id INTEGER PRIMARY KEY, c0, c1, c2, c3)") return false;
-    return db.prepare("SELECT type FROM pragma_table_list('tc_fts_content') WHERE schema='main'").get()?.type === 'shadow';
+    return db.prepare("SELECT type FROM pragma_table_list('tc_fts_content') WHERE schema='main'").get()?.type === 'shadow'
+      && db.prepare('PRAGMA main.encoding').get()?.encoding === 'UTF-8';
   } catch { return false; }
 }
 
 function openReader(file) {
   const { DatabaseSync } = require('node:sqlite');
   const db = new DatabaseSync(file, { readOnly: true, timeout: 300 });
-  // One private B-tree, no second copy of all turn ids. No text is indexed
-  // here and both the index and SQLite's sort buffers stay off disk.
+  const { level } = require('../../server/resource-budget').resourceBudget();
+  const mapLimit = level === 'low' ? 32768 : level === 'high' ? 262144 : 131072;
+  // Keep temporary metadata in memory. Never index the text here.
   db.exec(`PRAGMA temp_store=MEMORY;
     CREATE TEMP TABLE tc_search_map(turn_id TEXT NOT NULL,rid INTEGER,seq INTEGER,
-      PRIMARY KEY(turn_id,rid)) WITHOUT ROWID`);
+      PRIMARY KEY(turn_id,rid)) WITHOUT ROWID;
+    CREATE TEMP TABLE tc_search_scope(id TEXT PRIMARY KEY)`);
   const cache = new Map();
   const dataVersion = db.prepare('PRAGMA main.data_version');
   const tail = db.prepare('SELECT rowid rid,turn_id,seq FROM tc_fts ORDER BY rowid DESC LIMIT 1');
@@ -192,6 +231,48 @@ function openReader(file) {
     return 0;
   }
 
+  let partial;
+  function clearPartial() {
+    if (!partial) return;
+    db.exec('DELETE FROM temp.tc_search_map; DELETE FROM temp.tc_search_scope');
+    partial = prefix = null;
+  }
+
+  function prepareScope(w, size) {
+    if (tail.get()?.rid > mapLimit) {
+      if (!metadata) {
+        if (size) return 'scoped'; // No speculative map on an unfamiliar layout.
+        return syncMap();
+      }
+      // In a large archive index only this scope (or the bounded set of
+      // recent turns used for a speculative probe). Never truncate results.
+      const key = JSON.stringify([w.sql, w.args, size]);
+      if (partial?.key === key) return partial.plan;
+      clearPartial();
+      if (last) {
+        db.exec('DELETE FROM temp.tc_search_map');
+        indexedVersion = last = prefix = undefined;
+      }
+      partial = {};
+      const count = db.prepare(`INSERT INTO temp.tc_search_scope
+        SELECT t.id FROM tc_turns t WHERE ${w.sql} ORDER BY t.started_at DESC${size ? ' LIMIT ?' : ''}`)
+        .run(...w.args, ...(size ? [size] : [])).changes;
+      let plan = count ? 'scoped' : 'empty';
+      if (count && count <= mapLimit) {
+        const loaded = db.prepare(`INSERT INTO temp.tc_search_map
+          SELECT c0,id,c1 FROM main.tc_fts_content WHERE c0 IN temp.tc_search_scope LIMIT ?`)
+          .run(mapLimit + 1).changes;
+        if (loaded <= mapLimit) plan = 'mapped';
+        else db.exec('DELETE FROM temp.tc_search_map');
+      }
+      if (!size && plan === 'scoped') plan = { scan: true };
+      partial = { key, plan };
+      return plan;
+    }
+    if (!last && !db.prepare(`SELECT 1 FROM tc_turns t WHERE ${w.sql} LIMIT 1`).get(...w.args)) return 'empty';
+    syncMap();
+  }
+
   function syncMap() {
     if (indexedVersion === version) return;
     // ACC appends rows or deletes whole turns. The tail may have been
@@ -225,8 +306,11 @@ function openReader(file) {
       }
     }
     // Don't build a large temporary index just to try a short prefix.
-    if (!seek && !last && tail.get()?.rid > 262144) return;
-    syncMap();
+    if (!seek) {
+      const plan = prepareScope(w, size);
+      if (plan === 'empty') return [];
+      if (plan === 'scoped') return;
+    }
     // Reuse only rowids for the same scope and visibility between writes.
     const key = JSON.stringify([seek, w.sql, w.args]);
     if (prefix?.key !== key || prefix.size !== size) prefix = recentIds(w, seek, key, size);
@@ -250,21 +334,36 @@ function openReader(file) {
     return { key, ids, size, complete: batch.length < size, cutoff: batch.at(-1)?.started_at };
   }
 
+  // Let SQLite read clean pages directly on this private read-only handle.
+  // A build without mmap support simply ignores the pragma. Unmap at the
+  // end of each request, including on error, to release the working set
+  // and avoid holding file mappings across idle periods on Windows.
+  const mappedBytes = (level === 'low' ? 16 : level === 'high' ? 64 : 32) * 1024 * 1024;
   function read(input) {
-    // Pin one WAL snapshot for the change check, index refresh and query.
-    db.exec('BEGIN');
+    // A cached response needs one freshness read and no other SQL. If a
+    // write intervenes, discard the hit and pin the full query to a new
+    // snapshot, including its own version check. Never trust a TTL alone.
+    const key = JSON.stringify(input, (k, v) => v instanceof Set ? [...v] : v);
+    const hit = cache.get(key);
+    if (hit && hit.until > performance.now() && dataVersion.get().data_version === version) return hit.rows;
+    const warm = last && indexedVersion === version && !partial;
+    const mapPages = !(warm && input.scope === 'conversation' && String(input.query || '').trim().length < 3);
+    db.exec(mapPages ? `PRAGMA main.mmap_size=${mappedBytes}; BEGIN` : 'BEGIN');
     try {
       const next = dataVersion.get().data_version;
-      if (next !== version) { refreshSchema(); cache.clear(); prefix = null; version = next; }
-      const key = JSON.stringify(input, (k, v) => v instanceof Set ? [...v] : v);
-      const hit = cache.get(key);
-      if (hit && hit.until > performance.now()) return hit.rows;
-      const rows = searchRows(db, input, syncMap, tryRecent, !!metadata);
-      if (cache.size >= 24) cache.delete(cache.keys().next().value);
-      cache.set(key, { until: performance.now() + 2500, rows });
+      if (next !== version) { clearPartial(); refreshSchema(); cache.clear(); prefix = null; version = next; }
+      const rows = searchRows(db, input, prepareScope, tryRecent, !!metadata);
+      // A request can carry a large visibility list. Do not retain it in
+      // every cache entry. Expired results include display snippets.
+      const now = performance.now();
+      for (const [k, entry] of cache) if (entry.until <= now) cache.delete(k);
+      if (key.length <= 32768) {
+        if (cache.size >= (level === 'low' ? 8 : 24)) cache.delete(cache.keys().next().value);
+        cache.set(key, { until: now + 2500, rows });
+      }
       return rows;
     } finally {
-      db.exec('COMMIT');
+      db.exec(mapPages ? 'COMMIT; PRAGMA main.mmap_size=0' : 'COMMIT');
     }
   }
   return { read, close: () => db.close() };

@@ -194,11 +194,14 @@ namespace AccStudio
             if (choice.Remote) return await RemoteServer.Probe(choice, full);
             try
             {
+                // Select the port-bound cookie jar on the caller thread. Keep
+                // process checks and potentially large metadata off the UI thread.
+                var client = Local(choice);
                 using (var timeout = new System.Threading.CancellationTokenSource(3000))
-                using (var resp = await Local(choice).GetAsync(new Uri(choice.Address, "api/reload"), timeout.Token))
+                using (var resp = await client.GetAsync(new Uri(choice.Address, "api/reload"), timeout.Token).ConfigureAwait(false))
                 {
                     if (!resp.IsSuccessStatusCode) return null;
-                    var status = Parse<Status>(await resp.Content.ReadAsStringAsync());
+                    var status = Parse<Status>(await resp.Content.ReadAsStringAsync().ConfigureAwait(false));
                     if (status == null || !status.ok || status.pid <= 0 || status.generation < 1 ||
                         !ServerVersion(status.version) ||
                         !Regex.IsMatch(status.build ?? "", @"^[0-9a-f]{64}$")) return null;
@@ -212,10 +215,10 @@ namespace AccStudio
                     if (full)
                     {
                         using (var wait = new System.Threading.CancellationTokenSource(25000))
-                        using (var meta = await Local(choice).GetAsync(new Uri(choice.Address, "api/meta"), wait.Token))
+                        using (var meta = await client.GetAsync(new Uri(choice.Address, "api/meta"), wait.Token).ConfigureAwait(false))
                         {
                             if (!meta.IsSuccessStatusCode) return null;
-                            var values = Parse<Dictionary<string, object>>(await meta.Content.ReadAsStringAsync());
+                            var values = Parse<Dictionary<string, object>>(await meta.Content.ReadAsStringAsync().ConfigureAwait(false));
                             if (values == null || !values.TryGetValue("local", out object local) || !true.Equals(local) ||
                                 !new[] { "leadMode", "settings", "models", "running", "queued", "terminal", "browser" }.All(values.ContainsKey))
                                 return null;

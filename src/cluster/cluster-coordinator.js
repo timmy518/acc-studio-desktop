@@ -67,6 +67,9 @@ class ClusterCoordinator {
     this.role = opts.role || process.env.CLUSTER_ROLE || 'coordinator';
     this.workers = new Map();       // workerId -> worker state
     this.tasks = new Map();         // taskId -> task state
+    // Keep public history intact. A requeued task retains its original insertion order.
+    this.unfinished = new Set();
+    this.recentTasks = [];
     this.waiters = new Map();       // taskId -> [{ resolve, reject, timer }]
     this.pollWaiters = new Map();   // workerId -> [{ resolve, timer }]
     this.onChange = opts.onChange || (() => {});
@@ -128,8 +131,11 @@ class ClusterCoordinator {
 
   unregisterWorker(workerId) {
     const existed = this.workers.delete(workerId);
+    const polls = this.pollWaiters.get(workerId);
+    this.pollWaiters.delete(workerId);
+    if (polls) for (const p of polls) { clearTimeout(p.timer); p.resolve(null); }
     // Re-queue any assigned tasks that were running on the disconnected worker!
-    for (const t of this.tasks.values()) {
+    for (const t of this.unfinished) {
       if (t.assignedTo === workerId && (t.status === 'assigned' || t.status === 'running')) {
         t.status = 'queued';
         t.assignedTo = null;
@@ -143,9 +149,9 @@ class ClusterCoordinator {
   pruneStale() {
     const now = Date.now();
     for (const w of this.workers.values()) {
-      if (now - w.lastSeenMs > STALE_MS) {
+      if (w.status !== 'offline' && now - w.lastSeenMs > STALE_MS) {
         w.status = 'offline';
-        for (const t of this.tasks.values()) {
+        for (const t of this.unfinished) {
           if (t.assignedTo === w.workerId && t.status === 'assigned') {
             t.status = 'queued';
             t.assignedTo = null;
@@ -207,16 +213,19 @@ class ClusterCoordinator {
         if (unknown.length) candidates = unknown;
       }
     }
-    candidates = candidates.filter(w => w.maxJobs === 0 || w.activeJobs < w.maxJobs);
-    if (!candidates.length) return null;
-    // Prefer lowest load ratio, then highest CPU * free RAM score
-    candidates.sort((a, b) => {
-      const loadA = a.maxJobs > 0 ? a.activeJobs / a.maxJobs : a.activeJobs / Math.max(1, a.cpus);
-      const loadB = b.maxJobs > 0 ? b.activeJobs / b.maxJobs : b.activeJobs / Math.max(1, b.cpus);
-      if (loadA !== loadB) return loadA - loadB;
-      return (b.cpus * 1000 + b.memFreeMb) - (a.cpus * 1000 + a.memFreeMb);
-    });
-    return candidates[0];
+    // Capacity comes after model reservation. Keep the first worker on exact ties.
+    let best = null, bestLoad, bestScore;
+    for (const w of candidates) {
+      if (w.maxJobs !== 0 && w.activeJobs >= w.maxJobs) continue;
+      const load = w.activeJobs / (w.maxJobs > 0 ? w.maxJobs : Math.max(1, w.cpus));
+      const score = w.cpus * 1000 + w.memFreeMb;
+      if (!best || load < bestLoad || (load === bestLoad && score > bestScore)) {
+        best = w;
+        bestLoad = load;
+        bestScore = score;
+      }
+    }
+    return best;
   }
 
   enqueueTask(spec = {}) {
@@ -243,16 +252,27 @@ class ClusterCoordinator {
       error: null
     };
     this.tasks.set(taskId, task);
+    this.unfinished.add(task);
+    this.recentTasks.push(task);
+    if (this.recentTasks.length > 50) this.recentTasks.shift();
     this.schedule();
     return task;
   }
 
   schedule() {
     this.pruneStale();
-    for (const t of this.tasks.values()) {
+    if (!this.unfinished.size) return;
+    let capacityChecked = false;
+    for (const t of this.unfinished) {
       if (t.status !== 'queued') continue;
       const w = this.pickWorker(t);
+      // A full pool cannot accept any later task. Check once until a slot is used.
+      if (!w && !capacityChecked) {
+        if (![...this.workers.values()].some(x => x.status === 'online' && (!x.maxJobs || x.activeJobs < x.maxJobs))) break;
+        capacityChecked = true;
+      }
       if (!w) continue;
+      capacityChecked = false;
       t.status = 'assigned';
       t.assignedTo = w.workerId;
       t.assignedHost = w.hostname;
@@ -262,6 +282,7 @@ class ClusterCoordinator {
       const waiters = this.pollWaiters.get(w.workerId);
       if (waiters && waiters.length) {
         const next = waiters.shift();
+        if (!waiters.length) this.pollWaiters.delete(w.workerId);
         clearTimeout(next.timer);
         t.status = 'running';
         next.resolve(t);
@@ -271,21 +292,22 @@ class ClusterCoordinator {
   }
 
   // Long-poll endpoint called by worker-agent.js
-  pollTask(workerId, waitMs = 15000) {
+  pollTask(workerId, waitMs = 15000, signal) {
     const w = this.workers.get(workerId);
     if (!w) throw Error('등록되지 않은 워커입니다.');
+    if (signal?.aborted) return Promise.resolve(null);
     w.lastSeenMs = Date.now();
     w.status = 'online';
 
     // Check if an assigned task is already waiting for this worker
-    for (const t of this.tasks.values()) {
+    for (const t of this.unfinished) {
       if (t.assignedTo === workerId && t.status === 'assigned') {
         t.status = 'running';
         return Promise.resolve(t);
       }
     }
     this.schedule();
-    for (const t of this.tasks.values()) {
+    for (const t of this.unfinished) {
       if (t.assignedTo === workerId && t.status === 'assigned') {
         t.status = 'running';
         return Promise.resolve(t);
@@ -294,14 +316,22 @@ class ClusterCoordinator {
 
     return new Promise(resolve => {
       const list = this.pollWaiters.get(workerId) || [];
-      const entry = {
-        resolve,
-        timer: setTimeout(() => {
-          const idx = list.indexOf(entry);
-          if (idx >= 0) list.splice(idx, 1);
-          resolve(null);
-        }, Math.min(Math.max(Number(waitMs) || 10000, 500), 30000))
+      const cancel = () => {
+        const idx = list.indexOf(entry);
+        if (idx < 0) return;
+        list.splice(idx, 1);
+        if (!list.length) this.pollWaiters.delete(workerId);
+        clearTimeout(entry.timer);
+        entry.resolve(null);
       };
+      const entry = {
+        resolve(task) {
+          signal?.removeEventListener('abort', cancel);
+          resolve(task);
+        },
+        timer: setTimeout(cancel, Math.min(Math.max(Number(waitMs) || 10000, 500), 30000))
+      };
+      signal?.addEventListener('abort', cancel, { once: true });
       entry.timer.unref();
       list.push(entry);
       this.pollWaiters.set(workerId, list);
@@ -310,6 +340,7 @@ class ClusterCoordinator {
 
   failTask(t, why) {
     if (t.status === 'done' || t.status === 'failed') return t;
+    this.unfinished.delete(t);
     t.status = 'failed'; t.finishedAt = new Date().toISOString(); t.error = why;
     const waiters = this.waiters.get(t.taskId) || [];
     this.waiters.delete(t.taskId);
@@ -325,6 +356,7 @@ class ClusterCoordinator {
     if (!t.assignedTo) throw Error('배정되지 않은 작업은 완료할 수 없습니다.');
     if (t.assignedTo !== workerId) throw Error('할당된 워커와 일치하지 않습니다.');
     if (t.status === 'done' || t.status === 'failed') throw Error('이미 끝난 작업입니다.');
+    this.unfinished.delete(t);
     t.status = ok ? 'done' : 'failed';
     t.finishedAt = new Date().toISOString();
     t.result = result;
@@ -354,6 +386,7 @@ class ClusterCoordinator {
         timer: setTimeout(() => {
           const idx = list.indexOf(entry);
           if (idx >= 0) list.splice(idx, 1);
+          if (!list.length) this.waiters.delete(taskId);
           reject(Error('클러스터 작업 대기 시간 초과: ' + taskId));
         }, timeoutMs)
       };
@@ -392,26 +425,36 @@ class ClusterCoordinator {
 
   snapshot() {
     this.pruneStale();
-    const workers = [...this.workers.values()].map(w => ({
-      ...w,
-      lastSeenAgoSec: Math.round((Date.now() - w.lastSeenMs) / 1000)
-    }));
-    const recentTasks = [...this.tasks.values()].slice(-50).reverse();
+    const now = Date.now();
+    let onlineWorkers = 0, totalCpus = 0, totalMemFreeMb = 0;
+    const workers = Array.from(this.workers.values(), w => {
+      if (w.status === 'online') {
+        onlineWorkers++;
+        totalCpus += w.cpus;
+        totalMemFreeMb += w.memFreeMb;
+      }
+      return { ...w, lastSeenAgoSec: Math.round((now - w.lastSeenMs) / 1000) };
+    });
+    // Share only host probes during bursts of status requests. Keep worker,
+    // task and memory data live and never share caller-owned peer objects.
+    if (!this.hostProbe || performance.now() >= this.hostProbe.until) {
+      const cpus = os.cpus().length;
+      const tailscale = probeTailscalePeers();
+      this.hostProbe = { cpus, tailscale, until: performance.now() + 1000 };
+    }
     return {
       coordinator: {
         hostname: os.hostname(),
         platform: process.platform,
         role: this.role,
-        cpus: os.cpus().length,
+        cpus: this.hostProbe.cpus,
         memFreeMb: Math.round(os.freemem() / 1048576),
         memTotalMb: Math.round(os.totalmem() / 1048576)
       },
-      tailscale: probeTailscalePeers(),
-      onlineWorkers: workers.filter(w => w.status === 'online').length,
-      totalCpus: workers.filter(w => w.status === 'online').reduce((a, w) => a + w.cpus, 0),
-      totalMemFreeMb: workers.filter(w => w.status === 'online').reduce((a, w) => a + w.memFreeMb, 0),
+      tailscale: structuredClone(this.hostProbe.tailscale),
+      onlineWorkers, totalCpus, totalMemFreeMb,
       workers,
-      tasks: recentTasks
+      tasks: this.recentTasks.slice().reverse()
     };
   }
 }

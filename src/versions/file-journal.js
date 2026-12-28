@@ -22,7 +22,7 @@ const inside = (dir,p) => contained(path.relative(dir,p));
 const missing = error => error.code==='ENOENT' || error.code==='ENOTDIR';
 const secretDir = /^(?:\.azure|cli-accounts|\.ssh|\.aws|\.gnupg|\.codex|\.claude|\.gemini|\.kube|\.docker|agentchat-secrets|handoff|접속용 비밀번호)$/i;
 const excludedName = name => skip.test(name) || secretDir.test(name) || privateFile.test(name) || sensitive(name);
-const digest = b => crypto.createHash('sha256').update(b).digest('hex');
+const digest = b => crypto.hash('sha256', b);
 
 class FileJournal {
   constructor(v, excluded=[]) {
@@ -170,7 +170,7 @@ class FileJournal {
     let p=s.dir,pre;
     for(const part of parts){
       p=path.join(p,part);
-      try{pre=fs.lstatSync(p);if(pre.isSymbolicLink())return null;}catch(error){if(missing(error)){pre=undefined;break;}throw error;}
+      try{pre=fs.lstatSync(p);if(pre.isSymbolicLink())return null;}catch(error){if(missing(error))return {full,rel:parts.join('/'),pre:null};throw error;}
     }
     // Reuse only this path walk's leaf stat. The opened descriptor is still checked.
     return {full,rel:parts.join('/'),pre:p===full ? pre : undefined};
@@ -213,7 +213,9 @@ class FileJournal {
     try{
       file=this.file(s,input);if(!file)return;
       const {full,rel}=file, name=process.platform==='win32'?rel.toLowerCase():rel;
-      const data=this.read(full,file.pre);if(data===undefined)return;
+      // A missing component is already a deletion observation. Do not reopen
+      // the unchecked suffix if a directory appears after the walk.
+      const data=file.pre===null?null:this.read(full,file.pre);if(data===undefined)return;
       const hash=data===null?null:digest(data);
       const old=s.known.get(name);
       let prev=old?old.hash:unknown;

@@ -297,17 +297,29 @@ class ContextSearch {
       const terms = q.split(/\s+/).filter(t => t.length >= 3).slice(0, 6);
       if (terms.length) {
         const matchExpr = terms.map(t => '"' + t.replace(/"/g, '""') + '"').join(' AND ');
-        const sql = `
-          SELECT ${metadata}, snippet(context_fts, 6, '«', '»', '…', 18) AS hit_snippet
-          FROM context_fts
-          JOIN visible_context_archive a ON a.id = context_fts.entry_id
-          WHERE context_fts MATCH ?
-          ${where.length ? 'AND ' + where.join(' AND ') : ''}
-          ORDER BY ${rank.sql} DESC, a.pinned DESC, a.id DESC
-          LIMIT ?
-        `;
+        // Ranking visits FTS rows in insertion order. Generate snippets
+        // only after LIMIT, not every time an older hit is displaced.
+        // Keep long expressions on one cursor to avoid parsing them up to
+        // 100 times. A pin can change the FTS rowid, so carry both ids.
+        const from = `FROM context_fts CROSS JOIN visible_context_archive a ON a.id = context_fts.entry_id
+          WHERE context_fts MATCH ? ${where.length ? 'AND ' + where.join(' AND ') : ''}`;
+        const columns = `${metadata}, snippet(context_fts, 6, '«', '»', '…', 18) AS hit_snippet`;
+        const direct = matchExpr.length > 72;
+        const sql = direct
+          ? `SELECT ${columns} ${from} ORDER BY ${rank.sql} DESC, a.pinned DESC, a.id DESC LIMIT ?`
+          : `WITH hits AS MATERIALIZED (
+               SELECT context_fts.rowid AS rid, a.id, a.pinned, ${rank.sql} AS preferred
+               ${from} ORDER BY preferred DESC, a.pinned DESC, a.id DESC LIMIT ?
+             )
+             SELECT ${columns} FROM hits h
+             CROSS JOIN context_fts ON context_fts.rowid=h.rid
+             CROSS JOIN visible_context_archive a ON a.id=h.id
+             WHERE context_fts MATCH ?
+             ORDER BY h.preferred DESC, h.pinned DESC, h.id DESC, h.rid`;
         try {
-          const rows = this._statement(sql).all(matchExpr, ...params, ...rank.args, maxN);
+          const rows = direct
+            ? this._statement(sql).all(matchExpr, ...params, ...rank.args, maxN)
+            : this._statement(sql).all(...rank.args, matchExpr, ...params, maxN, matchExpr);
           return this._formatRows(rows, { snippets: true });
         } catch {
           // Fall through to instr if FTS syntax rejects unusual characters
@@ -316,7 +328,13 @@ class ContextSearch {
     }
 
     if (q) {
-      where.push('(instr(lower(a.request_text), lower(?)) > 0 OR instr(lower(a.answer_text), lower(?)) > 0 OR instr(lower(a.tools_text), lower(?)) > 0 OR instr(lower(a.files_json), lower(?)) > 0)');
+      // SQLite lower() folds ASCII only. For caseless searches (including
+      // Korean) avoid copying and lowercasing every archived tool output.
+      const caseless = q.toUpperCase() === q.toLowerCase();
+      const fields = ['a.request_text', 'a.answer_text', 'a.tools_text', 'a.files_json'];
+      where.push('(' + fields.map(col => caseless
+        ? `instr(${col}, ?) > 0`
+        : `instr(lower(${col}), lower(?)) > 0`).join(' OR ') + ')');
       params.push(q, q, q, q);
     }
 

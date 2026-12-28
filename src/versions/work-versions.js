@@ -1025,34 +1025,39 @@ class WorkVersions extends SnapshotTree {
     return options?.checkpoint ? readCheckpoint(this, version) : recordDetail(this, version);
   }
   list(query='', offset=0, agent='', changedOnly=false, project='', after=''){
-    return listRuns(this.db, query, offset, agent, changedOnly, project, this.fileJournal, after)
-      .map(r=>({...r,files:changeFiles(r.changes)||[],changes:undefined,status:r.ok===null?(this.active.has(r.id)?'실행 중':'종료 기록 없음'):(r.ok?'성공':'실패·중단')}));
+    return listRuns(this.db, query, offset, agent, changedOnly, project, this.fileJournal, after, true)
+      .map(([id, project, projectName, parent, started, folder, agent, root, session, captureMode, request, ok, changes]) => ({
+        id, project, projectName, parent, started, folder, agent, root, session, captureMode, request, ok,
+        changes: undefined, files: changeFiles(changes) || [],
+        status: ok === null ? (this.active.has(id) ? '실행 중' : '종료 기록 없음') : (ok ? '성공' : '실패·중단'),
+      }));
   }
   historySummary(){
     const regs = new Map(this.listRegisteredProjects().map(p => [p.project_id, p]));
-    const rows = summaryRows(this.db);
+    const rows = summaryRows(this.db, true);
     const bySession = Object.create(null);
     const projMap = new Map();
     for (const p of regs.values()) {
       projMap.set(p.project_id, { project: p.project_id, name: p.name, folder: p.folder, registered: true, trackMode: p.meta?.trackMode || 'full', autoPush: !!p.auto_push, changeRuns: 0, lastAt: null });
     }
-    for (const r of rows) {
-      const reg = regs.get(r.project);
-      const displayName = reg?.name || (r.projectName && r.projectName !== r.project ? r.projectName : path.basename(r.folder || r.project));
-      let pm = projMap.get(r.project);
+    function countSession(key, project, name, folder, registered) {
+      const cur = bySession[key] || (bySession[key] = { changeRuns: 0, projects: {} });
+      cur.changeRuns++;
+      const pe = cur.projects[project] || (cur.projects[project] = { project, name, folder, registered, count: 0 });
+      pe.count++;
+    }
+    for (const [, project, folder, root, session, captureMode, started] of rows) {
+      const reg = regs.get(project);
+      const name = reg?.name || path.basename(folder || project);
+      let pm = projMap.get(project);
       if (!pm) {
-        pm = { project: r.project, name: displayName, folder: r.folder, registered: false, trackMode: r.captureMode || 'touched', autoPush: false, changeRuns: 0, lastAt: null };
-        projMap.set(r.project, pm);
+        pm = { project, name, folder, registered: false, trackMode: captureMode || 'touched', autoPush: false, changeRuns: 0, lastAt: null };
+        projMap.set(project, pm);
       }
       pm.changeRuns++;
-      if (!pm.lastAt || String(r.started) > pm.lastAt) pm.lastAt = r.started;
-      const keys = [...new Set([r.root, r.session].filter(Boolean))];
-      for (const k of keys) {
-        const cur = bySession[k] || (bySession[k] = { changeRuns: 0, projects: {} });
-        cur.changeRuns++;
-        const pe = cur.projects[r.project] || (cur.projects[r.project] = { project: r.project, name: displayName, folder: r.folder, registered: !!reg, count: 0 });
-        pe.count++;
-      }
+      if (!pm.lastAt || String(started) > pm.lastAt) pm.lastAt = started;
+      if (root) countSession(root, project, name, folder, !!reg);
+      if (session && session !== root) countSession(session, project, name, folder, !!reg);
     }
     const projects = [...projMap.values()].sort((a, b) => (b.changeRuns - a.changeRuns) || String(b.lastAt || '').localeCompare(String(a.lastAt || '')) || a.name.localeCompare(b.name));
     return { bySession, projects };

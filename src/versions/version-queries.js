@@ -24,6 +24,10 @@ const count = `CASE WHEN json_valid(final,10) THEN CASE json_type(final,'$.chang
   WHEN 'array' THEN json_array_length(final,'$.changes')
   WHEN 'text' THEN CASE WHEN json_valid(${rawChanges}) THEN json_array_length(${rawChanges}) END END END`;
 
+// Keep small values in the index. Larger inputs must remain searchable
+// in full, including multibyte text and embedded NULs.
+const small = value => `CASE WHEN length(CAST(${value} AS BLOB))<=256 THEN ${value} END`;
+
 // Two fresh connections can both try to switch out of rollback mode.
 // SQLite can return SQLITE_BUSY immediately for this lock upgrade even
 // with busy_timeout set. Only retry that pragma, before opening any tx.
@@ -47,6 +51,8 @@ function initVersionQueries(db) {
       +started,${agent},${root},${session},${captureMode},${outcome},${count},${listType},${preview});
     CREATE INDEX IF NOT EXISTS runs_project_started ON runs(project,started);
     CREATE INDEX IF NOT EXISTS runs_agent_started ON runs(${agent},started);
+    CREATE INDEX IF NOT EXISTS runs_agent_search ON runs(
+      ${agent},+started,${count},id,project,folder,${small(request)},${small(changeList)});
     CREATE INDEX IF NOT EXISTS runs_root_links ON runs(${root},${linkKeys.join(',')},id);
     CREATE INDEX IF NOT EXISTS runs_session_history ON runs(
       ${session},${count},${root},${captureMode},id,project,folder,started) WHERE final IS NOT NULL;`);
@@ -69,6 +75,7 @@ const from = `FROM visible_work_runs r
   LEFT JOIN registered_projects rp ON rp.project_id=r.project`;
 const reviewed = (raw, corrected) => `CASE WHEN review.version IS NULL THEN ${raw}
   WHEN json_valid(review.changes) THEN ${corrected} END`;
+const searchChanges = reviewed(`coalesce(${small(changeList)},${changeList})`, 'review.changes');
 const changes = reviewed(changeList, 'review.changes');
 // An empty array is already fully described by its indexed length and type.
 // Always read corrected lists and legacy text encodings from their source.
@@ -83,13 +90,14 @@ const journal = `EXISTS(SELECT 1 FROM file_journal_turns t JOIN file_journal_ent
 const mayHaveFiles = `(review.version IS NOT NULL OR r.rowid IN
   (SELECT rowid FROM runs WHERE final IS NOT NULL AND ${count}>0))`;
 
-function listRuns(db, query, offset, agentFilter, changedOnly, project, fileJournal, after) {
+function listRuns(db, query, offset, agentFilter, changedOnly, project, fileJournal, after, tuples = false) {
   const filters = [], args = [];
   let skip = Math.max(0, Math.trunc(Number(offset) || 0));
   // Unary + preserves the timestamp value while selecting the expression
-  // index. Only the global first page needs its precomputed fields. Keep
-  // the narrow time index for offsets, cursors and project or agent filters.
+  // index. Agent searches have their own bounded search columns. Keep
+  // the narrow time indexes for paging and plain agent/project filters.
   const showPreview = !skip && project === '' && agentFilter === '';
+  const agentSearch = query !== '' && agentFilter !== '' && project === '';
   // Resolve the cursor on this connection, through the visibility view.
   // Deleting or detaching it restores the caller's original offset. No
   // search strings, marker rows or page keys are stored in the database.
@@ -111,31 +119,47 @@ function listRuns(db, query, offset, agentFilter, changedOnly, project, fileJour
   }
   if (changedOnly) filters.push(`(${changeCount}>0${fileJournal ? ' OR ' + journal : ''})`);
   if (query !== '') {
-    const files = filters.length ? '' : mayHaveFiles + ' AND ';
-    filters.push(`(instr(lower(coalesce(rp.name,r.folder)),lower(?))>0 OR instr(lower(${request}),lower(?))>0
-      OR (${files}EXISTS(SELECT 1 FROM json_each(${changes}) c
+    const matchRequest = agentSearch ? `coalesce(${small(request)},${request})` : request;
+    // The global preview already carries the count, so avoid building
+    // a temporary set of every changed rowid on the first page.
+    const candidates = showPreview ? `(review.version IS NOT NULL OR ${count}>0)` : mayHaveFiles;
+    const files = filters.length ? '' : candidates + ' AND ';
+    filters.push(`(instr(lower(coalesce(rp.name,r.folder)),lower(?))>0 OR instr(lower(${matchRequest}),lower(?))>0
+      OR (${files}EXISTS(SELECT 1 FROM json_each(${agentSearch ? searchChanges : changes}) c
         WHERE c.type='object' AND instr(lower(json_extract(c.value,'$.file')),lower(?))>0)))`);
     args.push(query, query, query);
   }
-  return prepare(db, `SELECT r.id,r.project,coalesce(rp.name,r.project) AS projectName,r.parent,r.started,r.folder,
+  const stmt = prepare(db, `SELECT r.id,r.project,coalesce(rp.name,r.project) AS projectName,r.parent,r.started,r.folder,
     ${agent} agent,${root} root,${session} session,${captureMode} captureMode,
     ${preview} request,${outcome} ok,${showPreview ? previewChanges : changes} changes
     ${from} ${filters.length ? 'WHERE ' + filters.join(' AND ') : ''}
-    ORDER BY ${showPreview ? '+' : ''}r.started DESC,r.rowid DESC LIMIT 200 OFFSET ?`)
-    .all(...args, skip);
+    ORDER BY ${showPreview || agentSearch ? '+' : ''}r.started DESC,r.rowid DESC LIMIT 200 OFFSET ?`);
+  // The page mapper builds the public object once, with the same field order.
+  // Direct callers still get named rows, even when reusing this statement.
+  stmt.setReturnArrays(tuples);
+  return stmt.all(...args, skip);
 }
 
-function summaryRows(db) {
-  // Unary + leaves integer rowids unchanged but lets SQLite scan the small
-  // covering index and sort matching rows instead of scanning all snapshots.
-  // Only index completed rows to avoid writing and then replacing a large
-  // index entry for every new run. Check pending reviews by primary key.
-  const rows = `SELECT +r.rowid AS ord,r.project,r.folder,coalesce(rp.name,r.project) AS projectName,
+function summaryRows(db, stream = false) {
+  // Keep the session-ordered scan separate with LIMIT -1. Otherwise
+  // ANALYZE can steer SQLite into reading every snapshot. Merge pending
+  // reviews by rowid so the newest inserted folder still wins, even when
+  // timestamps tie or arrive out of order. The streaming caller already
+  // has the registered project names and can skip that join.
+  const name = stream ? '' : 'coalesce(rp.name,r.project) AS projectName,';
+  const rows = `SELECT +r.rowid AS ord,r.project,r.folder,${name}
     ${root} root,${session} session,${captureMode} captureMode,r.started ${from}`;
-  return prepare(db, `${rows} WHERE r.final IS NOT NULL AND ${changeCount}>0
+  const stmt = prepare(db, `SELECT * FROM (
+    ${rows} WHERE r.final IS NOT NULL AND ${changeCount}>0
+    ORDER BY ${session} LIMIT -1)
     UNION ALL
     ${rows} WHERE r.id IN (SELECT version FROM reviewed_changes) AND r.final IS NULL AND ${changeCount}>0
-    ORDER BY ord DESC`).all();
+    ORDER BY ord DESC`);
+  if (!stream) return stmt.all();
+  // Stream tuples directly into the summary instead of retaining one
+  // row object per changed run. This SQL has a separate statement key.
+  stmt.setReturnArrays(true);
+  return stmt.iterate();
 }
 
 function conversationRows(db, ids) {
@@ -161,6 +185,7 @@ function conversationRows(db, ids) {
 
 function changeFiles(changes) {
   if (!changes) return null;
+  if (changes === '[]') return [];
   const items = JSON.parse(changes);
   return Array.isArray(items) ? items.map(c => c?.file) : null;
 }

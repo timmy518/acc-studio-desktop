@@ -68,14 +68,15 @@
           function take(mark) {
             if(mark==='-') {
               while(left<end && kind(left)!=='-') left++;
-              return left<end?code(left++):null;
+              return left<end?left++:-1;
             }
             while(right<end && kind(right)!=='+') right++;
-            return right<end?code(right++):null;
+            return right<end?right++:-1;
           }
           if(split) {
             for(;;) {
-              const a=take('-'),b=take('+');
+              const minus=take('-'),plus=take('+');
+              const a=minus<0?null:code(minus),b=plus<0?null:code(plus);
               if(!a && !b) break;
               if(a) a.old=old++;
               if(b) b.fresh=fresh++;
@@ -85,16 +86,18 @@
             }
             i=end;
           } else {
+            // A short edit fits in one page. Reuse the other half of each
+            // highlighted pair without holding an unbounded block of spans.
+            const start=i, paired=end-i<=200 && end-i>1 ? [] : null;
             while(i<end) {
-              const row=code(i++);
-              if(row.kind==='-') {
-                row.old=old++;
-                const b=take('+');
-                if(b) highlightPair({left:row,right:b});
-              } else {
-                row.fresh=fresh++;
-                const a=take('-');
-                if(a) highlightPair({left:a,right:row});
+              const at=i++, cached=paired?.[at-start], row=cached || code(at);
+              if(row.kind==='-') row.old=old++;
+              else row.fresh=fresh++;
+              const mate=take(row.kind==='-'?'+':'-');
+              if(mate>=0 && !cached) {
+                const other=code(mate);
+                highlightPair(row.kind==='-'?{left:row,right:other}:{left:other,right:row});
+                if(paired) paired[mate-start]=other;
               }
               yield row;
             }

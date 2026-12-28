@@ -6,8 +6,9 @@ const path = require('path');
 
 // Only arrays published here have the append-or-replace guarantee. Other
 // callers can supply ordinary, mutable arrays to the conversation factories.
-const selectors = new WeakMap();
-const selectorFor = entries => selectors.get(entries);
+const snapshots = new WeakMap();
+const selectorFor = entries => snapshots.get(entries)?.select;
+const snapshotFor = entries => snapshots.get(entries);
 
 function createSharedLog({ LOG, T, getDeleted }) {
   // ---------- shared log: current file (incremental) + rotated archives (handoff-*.jsonl) ----------
@@ -15,35 +16,60 @@ function createSharedLog({ LOG, T, getDeleted }) {
   const LOG_BASE = path.basename(LOG, '.jsonl');
   const ROTATE_BYTES = 30 * 1024 * 1024;
   const cache = { entries: [], error: null, archives: new Map(), cur: { size: 0, rest: '', entries: [] }, lastScan: 0 };
-  function parseLines(text) {
+  function parseLines(bytes, end = bytes.length) {
     const out = [];
-    for (const line of text.split('\n')) {
-      if (!line.trim()) continue;
-      try {
-        const e = JSON.parse(line);
-        if (!e?.ts) continue;
-        if (Object.hasOwn(e, 'agent') && (typeof e.agent !== 'string' || !/^[a-z0-9_.-]{1,40}$/i.test(e.agent))) e.agent = 'unknown';
-        out.push(e);
-      } catch { /* skip malformed records */ }
+    // Decode bounded runs of complete lines. A large or multilingual archive
+    // need not coexist with a full UTF-16 copy and an array of every line.
+    for (let start = 0; start < end;) {
+      let next = start + 256 * 1024;
+      if (next < end) next = bytes.indexOf(10, next) + 1;
+      if (!next || next > end) next = end;
+      const text = bytes.toString('utf8', start, next);
+      start = next;
+      for (const line of text.split('\n')) {
+        if (!line.trim()) continue;
+        try {
+          const e = JSON.parse(line);
+          if (!e?.ts) continue;
+          if (Object.hasOwn(e, 'agent') && (typeof e.agent !== 'string' || !/^[a-z0-9_.-]{1,40}$/i.test(e.agent))) e.agent = 'unknown';
+          out.push(e);
+        } catch { /* skip malformed records */ }
+      }
     }
     return out;
   }
-  // A rebuild replaces the visible array. Normal appends extend the sorted
-  // suffix only. Positions are local to this reader, never persisted to the NAS.
   const compare = (a, b) => String(a.ts).localeCompare(String(b.ts));
-  let positions, lexical, deletedState;
-  function index(i) {
+  let positions, lexical, deletedState, generation;
+  function index(i, insert = false) {
     const id = cache.entries[i].session_id;
     let rows = positions.get(id);
     if (!rows) positions.set(id, rows = []);
-    rows.push(i);
+    if (!insert || !rows.length || i > rows.at(-1)) rows.push(i);
+    else rows.splice(upperBound(rows, i, (a, b) => a - b), 0, i);
   }
-  function publish(e) {
-    if (isDeleted(e.session_id, e.ts)) return;
-    const list = cache.entries;
-    if (lexical && list.length && String(list.at(-1).ts) > String(e.ts)) lexical = false;
-    list.push(e);
-    if (positions) index(list.length - 1);
+  function getPositions() {
+    if (!positions) {
+      positions = new Map();
+      for (let i = 0; i < cache.entries.length; i++) index(i);
+    }
+    return positions;
+  }
+  function replace(list) {
+    snapshots.delete(cache.entries);
+    cache.entries = list;
+    snapshots.set(list, { select: cache.select, generation, positions: getPositions });
+  }
+  function upperBound(list, row, cmp, start = 0) {
+    let end = list.length;
+    while (start < end) {
+      const mid = Math.floor((start + end) / 2);
+      if (cmp(list[mid], row) > 0) end = mid;
+      else start = mid + 1;
+    }
+    return start;
+  }
+  function checkOrder(list, i) {
+    if (lexical && i > 0 && i < list.length && String(list[i - 1].ts) > String(list[i].ts)) lexical = false;
   }
   // Opaque cursors point into the current append-only file, not the sorted
   // view. A writer on a different clock can append an older or equal timestamp.
@@ -70,31 +96,85 @@ function createSharedLog({ LOG, T, getDeleted }) {
   };
   function rebuild() {
     offsets.clear();
-    reorder();
-  }
-  function reorder() {
     const all = [];
-    for (const k of [...cache.archives.keys()].sort()) for (const e of cache.archives.get(k)) all.push(e);
-    for (const e of cache.cur.entries) all.push(e);
-    all.sort(compare);
+    let sorted = true;
+    function collect(entries) {
+      for (const e of entries) {
+        if (isDeleted(e.session_id, e.ts)) continue;
+        if (sorted && all.length && compare(all[all.length - 1], e) > 0) sorted = false;
+        all.push(e);
+      }
+    }
+    for (const k of [...cache.archives.keys()].sort()) collect(cache.archives.get(k));
+    collect(cache.cur.entries);
+    if (!sorted) all.sort(compare);
+    generation = {};
     positions = null;
     lexical = true;
+    for (let i = 1; lexical && i < all.length; i++) checkOrder(all, i);
     deletedState = JSON.stringify(getDeleted());
-    selectors.delete(cache.entries);
-    cache.entries = [];
-    selectors.set(cache.entries, cache.select);
-    for (const e of all) publish(e);
+    replace(all);
   }
   function append(added) {
     if (!added.length) return;
     const list = cache.entries;
-    // Equal timestamps are stable (archive name, then original file order).
     let last = list.at(-1);
+    let ordered = true;
     for (const e of added) {
-      if (last && compare(last, e) > 0) return reorder();
+      if (last && compare(last, e) > 0) { ordered = false; break; }
       last = e;
     }
-    for (const e of added) publish(e);
+    if (ordered) {
+      for (const e of added) {
+        if (isDeleted(e.session_id, e.ts)) continue;
+        list.push(e);
+        checkOrder(list, list.length - 1);
+        if (positions) index(list.length - 1);
+      }
+      return;
+    }
+    // Keep the physical file and feed order intact. On any inversion the old
+    // view stays unchanged, even if a tombstone hides the whole batch.
+    const incoming = added.filter(e => !isDeleted(e.session_id, e.ts));
+    if (!incoming.length) return replace(list.slice());
+    if (incoming.length > 1) incoming.sort(compare);
+    // Upper bounds put ties after existing archive and live records.
+    // Copy the list once, even for a batch containing many clock inversions.
+    const count = incoming.length;
+    const cuts = [upperBound(list, incoming[0], compare)];
+    let next;
+    if (count === 1) {
+      next = list.toSpliced(cuts[0], 0, incoming[0]);
+    } else {
+      next = new Array(list.length + count);
+      let i = 0;
+      for (let j = 0; j < count; j++) {
+        if (j) cuts.push(upperBound(list, incoming[j], compare, i));
+        for (; i < cuts[j]; i++) next[i + j] = list[i];
+        next[i + j] = incoming[j];
+      }
+      for (; i < list.length; i++) next[i + count] = list[i];
+    }
+    replace(next);
+    // A bulk import may put many rows in one bucket. Reindex that case
+    // lazily instead of doing a quadratic number of splices.
+    if (count > 64) positions = null;
+    if (positions) {
+      // Each old position moves by the number of cuts at or before it.
+      for (const rows of positions.values()) {
+        let shift = count;
+        for (let j = rows.length - 1; j >= 0 && rows[j] >= cuts[0]; j--) {
+          while (shift > 1 && cuts[shift - 1] > rows[j]) shift--;
+          rows[j] += shift;
+        }
+      }
+    }
+    for (let j = 0; j < count; j++) {
+      const i = cuts[j] + j;
+      checkOrder(next, i);
+      checkOrder(next, i + 1);
+      if (positions) index(i, true);
+    }
   }
   cache.select = function select(members, since = '', limit = Infinity) {
     const list = cache.entries;
@@ -112,10 +192,7 @@ function createSharedLog({ LOG, T, getDeleted }) {
     }
     if (!members) return list.slice(Math.max(start, list.length - Math.trunc(limit)));
     if (start === list.length) return [];
-    if (!positions) {
-      positions = new Map();
-      for (let i = 0; i < list.length; i++) index(i);
-    }
+    getPositions();
     // Keep original positions for ties across linked sessions. A large
     // conversation is cheaper to filter than to sort again.
     let total = 0;
@@ -172,7 +249,7 @@ function createSharedLog({ LOG, T, getDeleted }) {
           old.pending = st;
           continue;
         }
-        cache.archives.set(f, parseLines(data.toString('utf8')));
+        cache.archives.set(f, parseLines(data));
         archives.set(f, { stat: st });
         changed = true;
       } catch { cache.lastScan = 0; } // retain the last complete read, retry on recovery
@@ -209,11 +286,11 @@ function createSharedLog({ LOG, T, getDeleted }) {
       let bytes = extend ? data.subarray(cur.tail.length) : data;
       if (extend && cur.rest.length) bytes = Buffer.concat([cur.rest, bytes]);
       const end = bytes.lastIndexOf(10) + 1;
-      const added = parseLines(bytes.toString('utf8', 0, end));
+      const added = parseLines(bytes, end);
       // Keep raw bytes until LF, including a possible split UTF-8 character.
       const rest = Buffer.from(bytes.subarray(end));
-      const entries = extend ? cur.entries : [];
-      for (const e of added) entries.push(e);
+      const entries = extend ? cur.entries : added;
+      if (extend) for (const e of added) entries.push(e);
       cache.cur = { size: st.size, stat: st, head, tail, rest, entries };
       return extend ? added : null;
     } finally { fs.closeSync(fd); }
@@ -262,4 +339,4 @@ function createSharedLog({ LOG, T, getDeleted }) {
   return { LOG_DIR, LOG_BASE, cache, isDeleted, rebuild, refresh, rotateIfNeeded };
 }
 
-module.exports = { createSharedLog, selectorFor };
+module.exports = { createSharedLog, selectorFor, snapshotFor };

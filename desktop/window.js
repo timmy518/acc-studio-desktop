@@ -8,7 +8,11 @@ const modes = ['own','attach','remote'];
 let mode = 'own';
 const address = s => s.remote ? s.remote.replace(/\/$/, '') : 'http://127.0.0.1:' + s.port;
 const lang = window.I18N.lang;
-const text = (id, value) => { el(id).textContent = value; };
+// Progress and history messages usually change just one label.
+const text = (id, value) => {
+  const node = el(id);
+  if (node.textContent !== value) node.textContent = value;
+};
 const permissionInfo = {
   notifications: [T('알림{#데스크톱}'), T('이 서버의 알림을 허용할까요?'), T('다른 창을 보고 있을 때 작업 결과나 입력 요청이 Windows 알림에 표시됩니다. 답변 일부가 포함될 수 있습니다.')],
   microphone: [T('마이크'), T('마이크 사용을 허용할까요?'), T('음성 입력을 위해 이 서버의 페이지에서 마이크를 사용할 수 있습니다.')],

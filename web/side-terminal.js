@@ -71,13 +71,14 @@
     const cwd = m.cwd || '', tip = m.command ? m.command + '\n' + cwd : cwd;
     if (d.ui.where.textContent !== cwd) d.ui.where.textContent = cwd;
     if (d.ui.where.title !== tip) d.ui.where.title = tip;
-    d.ui.kill.hidden = !canType(d);
+    if (d.ui.kill.hidden !== !canType(d)) d.ui.kill.hidden = !canType(d);
     const ask = m.ask && m.status === 'running' && !d.gone ? m.ask : null;
-    d.ui.ask.hidden = !ask;
+    if (d.ui.ask.hidden !== !ask) d.ui.ask.hidden = !ask;
     if (ask) {
-      d.ui.askText.textContent = ask.message;
-      d.ui.done.hidden = !canType(d);
-      d.ui.askNote.textContent = canType(d) ? T('아래 터미널을 눌러 입력하세요. 다 했으면 「입력 끝」을 누릅니다.') : T('이 기기에서는 입력할 수 없습니다. 이 PC에서 연 창에서 입력하세요.');
+      if (d.ui.askText.textContent !== ask.message) d.ui.askText.textContent = ask.message;
+      if (d.ui.done.hidden !== !canType(d)) d.ui.done.hidden = !canType(d);
+      const hint = canType(d) ? T('아래 터미널을 눌러 입력하세요. 다 했으면 「입력 끝」을 누릅니다.') : T('이 기기에서는 입력할 수 없습니다. 이 PC에서 연 창에서 입력하세요.');
+      if (d.ui.askNote.textContent !== hint) d.ui.askNote.textContent = hint;
     }
     const exec = m.kind === 'exec';
     if (m.id) {
@@ -96,40 +97,60 @@
     }
     if (d.term && d.term.options.disableStdin !== !canType(d)) d.term.options.disableStdin = !canType(d);
   }
+  const visible = tab => !tab.data.closed && !document.hidden && tab.visible();
   function fitNow(tab) {
     const d = tab.data;
-    if (d.closed || !d.term || !d.fit || !d.ui || !d.ui.screen.offsetParent) return;
+    if (!visible(tab) || !d.term || !d.fit || !d.ui || !d.ui.screen.offsetParent) return;
     const m = d.meta || {};
     if (canType(d) || m.kind === 'exec' || !m.cols) { try { d.fit.fit(); } catch (e) { /* not laid out */ } }
     else if (d.term.cols !== m.cols || d.term.rows !== m.rows) d.term.resize(m.cols, m.rows); // view only: the size the shell has
     if (canType(d) && (d.term.cols !== m.cols || d.term.rows !== m.rows)) {
       clearTimeout(d.sizeT);
-      d.sizeT = setTimeout(() => { if (!canType(d)) return; const m = d.meta, c = d.term.cols, r = d.term.rows; if (c === m.cols && r === m.rows) return; m.cols = c; m.rows = r; post('/api/term/resize', { id: m.id, cols: c, rows: r }); }, 200);
+      d.sizeT = setTimeout(() => { if (!visible(tab) || !canType(d)) return; const m = d.meta, c = d.term.cols, r = d.term.rows; if (c === m.cols && r === m.rows) return; m.cols = c; m.rows = r; post('/api/term/resize', { id: m.id, cols: c, rows: r }); }, 200);
     }
+  }
+  // Keep the exact snapshot and deltas even if the server later evicts the
+  // command. Drain large batches and interactive control sequences promptly.
+  function output(tab, text) {
+    const d = tab.data;
+    if (d.failed || d.needSnapshot) return;
+    d.pending += text;
+    // A slow script download must not turn into an unlimited event buffer.
+    if (d.starting && !d.term && d.pending.length > 512 * 1024) {
+      d.pending = ''; d.needSnapshot = true; return;
+    }
+    if (canType(d) && /[\x1b\x9b]/.test(text)) d.interactive = true;
+    if (!visible(tab) && d.pending.length < 65536 && !(canType(d) && d.interactive)) return;
+    if (!d.term) { startTerminal(tab); return; }
+    if (d.pending) { d.term.write(d.pending); d.pending = ''; }
   }
   function apply(tab, ev) {
     const d = tab.data;
     if (ev.seq <= d.have) return;
     const start = ev.seq - ev.data.length;
     if (start > d.have) { resync(tab); return; } // something was missed: read what the server kept
-    d.term.write(ev.data.slice(d.have - start));
+    output(tab, ev.data.slice(d.have - start));
     d.have = ev.seq;
   }
   async function resync(tab) {
     const d = tab.data;
-    if (d.closed || d.gone || !d.term || !d.meta || !d.meta.id || d.loading) return;
+    if (d.closed || d.gone || !d.meta || !d.meta.id) return;
+    if (d.loading) { d.reload = true; return; }
     const initial = d.meta;
     d.loading = true; d.queue = [];
     let j = null;
     try { const r = await fetch('/api/term?id=' + encodeURIComponent(d.meta.id), { cache: 'no-store' }); j = await r.json().catch(() => null); if (r.status === 404) j = { gone: true }; } catch (e) { j = null; }
     d.loading = false;
-    if (d.closed || d.gone || !j) { d.queue = []; return; }
+    if (d.closed || d.gone) { d.queue = []; return; }
+    const reload = d.reload;
+    d.reload = false;
+    if (!j) { d.queue = []; if (reload) resync(tab); return; }
     if (j.gone) { d.queue = []; gone(tab, T('서버가 다시 시작되었거나 터미널이 닫혀 이 터미널은 끝났습니다.')); return; }
     // A newer SSE update may have ended this terminal during the snapshot.
     if (d.meta === initial) {
       d.meta = Object.assign({}, d.meta, j); delete d.meta.text; ST.terms.set(j.id, d.meta);
     }
-    d.term.reset(); d.have = j.seq || 0;
+    d.term?.reset(); d.pending = ''; d.needSnapshot = false; d.have = j.seq || 0;
     let text = j.text || '', gap = false;
     for (const ev of d.queue) {
       if (ev.seq <= d.have) continue;
@@ -137,11 +158,11 @@
       if (start > d.have) { gap = true; break; }
       text += ev.data.slice(d.have - start);
       d.have = ev.seq;
-      if (text.length >= 65536) { d.term.write(text); text = ''; }
+      if (text.length >= 65536) { output(tab, text); text = ''; }
     }
-    if (text) d.term.write(text);
+    if (text) output(tab, text);
     d.queue = [];
-    if (gap) resync(tab);
+    if (gap || reload) resync(tab);
     paint(tab); fitNow(tab);
   }
   function gone(tab, why) { const d = tab.data; d.gone = true; d.goneWhy = why; if (d.meta) d.meta.ask = null; paint(tab); }
@@ -176,8 +197,14 @@
       if (!text) { const b = d.term.buffer.active, lines = []; for (let i = 0; i < b.length; i++) { const l = b.getLine(i); if (l) lines.push(l.translateToString(true)); } text = lines.join('\n').replace(/\n+$/, ''); }
       copyText(text).then(ok => say(ok ? T('복사했습니다') : T('복사하지 못했습니다'), ok ? '' : 'err'));
     };
-    screen.addEventListener('mousedown', () => { if (d.term) setTimeout(() => d.term.focus(), 0); });
+    screen.addEventListener('mousedown', () => { if (d.term) setTimeout(() => { if (visible(tab)) d.term.focus(); }, 0); });
     paint(tab);
+  }
+  function startTerminal(tab) {
+    const d = tab.data;
+    if (d.closed || d.term || d.starting || d.failed) return;
+    d.starting = true;
+    const screen = d.ui.screen, focused = document.activeElement;
     loadLib().then(() => {
       if (d.closed) return;
       const p = palette();
@@ -190,19 +217,42 @@
         return true;
       });
       term.onData(s => sendInput(tab, s));
-      d.ro = new ResizeObserver(() => { clearTimeout(d.fitT); d.fitT = setTimeout(() => fitNow(tab), 60); });
-      d.ro.observe(screen);
-      fitNow(tab);
-      if (d.meta && d.meta.id) resync(tab);
-    }).catch(() => { screen.textContent = ''; screen.append(el('div', 'hint sp-pad', T('터미널 화면(xterm.js)을 불러오지 못했습니다.'))); });
+      d.ro = new ResizeObserver(() => {
+        if (!visible(tab)) return;
+        clearTimeout(d.fitT); d.fitT = setTimeout(() => fitNow(tab), 60);
+      });
+      if (d.needSnapshot) { d.needSnapshot = false; resync(tab); }
+      if (visible(tab)) resume(tab, focused === document.activeElement && (focused === document.body || focused?.id === tab.id + '-tab'));
+      else output(tab, '');
+    }).catch(() => { if (d.closed) return; d.failed = true; d.pending = ''; screen.textContent = ''; screen.append(el('div', 'hint sp-pad', T('터미널 화면(xterm.js)을 불러오지 못했습니다.'))); });
   }
+  function resume(tab, focus = false) {
+    if (!visible(tab) || tab.data.failed) return;
+    const d = tab.data;
+    if (!d.term) return startTerminal(tab);
+    d.ro.observe(d.ui.screen);
+    fitNow(tab);
+    output(tab, '');
+    if (focus && canType(d)) d.term.focus();
+  }
+  function pause(tab) {
+    const d = tab.data;
+    clearTimeout(d.fitT); clearTimeout(d.sizeT);
+    d.ro?.disconnect();
+  }
+  document.addEventListener('visibilitychange', () => {
+    const tab = SP.active();
+    if (tab?.type !== 'terminal' && tab?.type !== 'termout') return;
+    if (document.hidden) pause(tab);
+    else resume(tab);
+  });
   async function mountTerminal(host, tab) {
-    const d = tab.data; d.have = 0; d.queue = [];
+    const d = tab.data; d.have = 0; d.queue = []; d.pending = '';
     const id = tab.args.id || '';
     d.meta = id ? (ST.terms.get(id) || { id }) : null;
     if (id) ST.tabs.set(id, tab);
     build(host, tab);
-    if (id) return;
+    if (id) return resync(tab);
     // a new shell, in this conversation's folder
     if (!(ST.info && ST.info.canInput)) { gone(tab, T('새 터미널은 이 PC에서 연 창에서만 열 수 있습니다.')); return; }
     const r = await post('/api/term/open', { conv: currentConv(), cwd: currentCwd(), cols: d.term ? d.term.cols : 100, rows: d.term ? d.term.rows : 30, client: ST.client });
@@ -213,14 +263,14 @@
     }
     d.meta = r; delete d.meta.text; ST.terms.set(r.id, r); ST.tabs.set(r.id, tab); tab.args.id = r.id;
     paint(tab); fitNow(tab);
-    if (d.term) { resync(tab); d.term.focus(); }
+    resync(tab);
+    if (d.term && visible(tab)) d.term.focus();
   }
   function unmountTerminal(host, tab) {
     const d = tab.data; d.closed = true;
     if (d.meta?.kind === 'shell') clearTimeout(d.inT);
-    clearTimeout(d.fitT); clearTimeout(d.sizeT);
-    d.queue = [];
-    if (d.ro) d.ro.disconnect();
+    pause(tab);
+    d.queue = []; d.pending = '';
     if (d.term) { try { d.term.dispose(); } catch (e) { /* gone */ } }
     const m = d.meta;
     if (m && m.id) {
@@ -230,7 +280,8 @@
     }
   }
   const kindBase = { mount: mountTerminal, unmount: unmountTerminal, oneTab: true, key: a => a.id || 'new-' + Date.now() + Math.random().toString(36).slice(2, 6),
-    show(host, tab) { requestAnimationFrame(() => { fitNow(tab); if (canType(tab.data) && tab.data.term) tab.data.term.focus(); }); } };
+    show(host, tab) { requestAnimationFrame(() => resume(tab, true)); },
+    hide(host, tab) { pause(tab); } };
   function register() {
     SP.register(Object.assign({ type: 'terminal', icon: '❯', title: a => (a.id && ST.terms.get(a.id) && ST.terms.get(a.id).title) || T('터미널'), localOnly: true,
       newTab: ST.info && ST.info.canInput ? { label: T('새 터미널'), hint: T('이 대화의 작업 폴더에서 셸을 엽니다'), args: () => ({}) } : undefined }, kindBase));
@@ -266,8 +317,7 @@
   function onOut(ev) {
     const tab = ST.tabs.get(ev.id); if (!tab) return;
     const d = tab.data;
-    // Before xterm mounts, resync will fetch the history anyway.
-    if (d.gone || !d.term) return;
+    if (d.gone || d.failed) return;
     if (d.loading) { d.queue.push(ev); if (d.queue.length > 2000) d.queue.splice(0, d.queue.length - 2000); return; }
     apply(tab, ev);
   }

@@ -30,6 +30,7 @@ const t = f => [node, '--test', f];
 const s = f => [node, f];
 const SUITES = [
   ['npm test', 'unit', [npm, 'test']],
+  ['low-memory', 'unit', [npm, 'run', 'test:low']],
   ['desktop/updates', 'unit', t('tests/desktop/updates-test.js')],
   ['desktop/update-integration', 'window', t('tests/desktop/update-integration.js')],
   ['desktop/update-panel', 'browser', s('tests/desktop/update-panel.cjs'), { needs: ['chrome'] }],

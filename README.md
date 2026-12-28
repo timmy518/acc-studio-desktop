@@ -248,6 +248,8 @@ The old human workspace screen (`/versions/studio`) is closed and returns 404 (i
 - **The verified environment is a single Windows 11 PC.** macOS, Linux, Safari and Firefox have not been checked ([The author's setup](#the-authors-setup)).
 - **The interface is Korean or English.** Pick **Language** at the top of ⚙ Settings; **Auto** follows the language of the computer the server runs on (or `AGENTCHAT_LANG`). The value you choose is saved on the server and applies to every device. The pages, the sign-in screen and the server's own messages switch, and speech input follows the choice. What the window writes for the models (its notices and the marks of delegated tasks, notes and reviews) follows the same choice, so do automatic titles, conversation summaries and the daily digest, and conversations are never translated. The screenshots show the English interface in the English docs and the Korean interface in the Korean docs; the screenshot tool refuses an English picture with Korean in it.
 
+**New conversation** opens the composer immediately. You can type while the server clears the selected models’ session links for this folder. ACC adjusts background work to the available CPU and memory. Your model choices and parallel run settings stay the same.
+
 ## Repository layout
 
 See [Operations](docs/en/operations.md#measuring-performance-and-investigating-delays) for how to use `npm run bench` to measure work history queries, conversation lists and file storage. The accelerated file splitter ships with the app and needs no separate installation.

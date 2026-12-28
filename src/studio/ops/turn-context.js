@@ -433,14 +433,17 @@ class TurnContext {
   }
   toc({ conv, cwd, project, hiddenConvs, scope = 'conversation', limit = 20, before = null } = {}) {
     const w = this.scopeWhere(scope, conv, cwd, project, hiddenConvs);
-    const rows = this.db.prepare(`SELECT * FROM tc_turns t WHERE ${w.sql}${before ? ' AND t.started_at < ?' : ''} ORDER BY t.started_at DESC, t.rowid DESC LIMIT ?`).all(...w.args, ...(before ? [before] : []), Math.min(Number(limit) || 20, 200) + 1);
+    const rows = this.db.prepare(`SELECT t.id,t.vcs_id,t.started_at,t.labels_json,t.files_json,t.finished_at,
+      t.ok,t.agent,t.model,t.request,t.entry_count,t.bytes,t.fresh_from,t.conv_root
+      FROM tc_turns t WHERE ${w.sql}${before ? ' AND t.started_at < ?' : ''} ORDER BY t.started_at DESC, t.rowid DESC LIMIT ?`).all(...w.args, ...(before ? [before] : []), Math.min(Number(limit) || 20, 200) + 1);
     const more = rows.length > (Number(limit) || 20); if (more) rows.pop();
     const tag = scope === 'conversation' ? () => '' : t => this.otherTag(t.conv_root, conv);
     return { scope, lines: rows.reverse().map(t => this.turnLine(t) + tag(t)), more, next_before: more && rows.length ? rows[0].started_at : null };
   }
   version(ref, ctx) {
     const t = this.resolveTurn(ref, ctx);
-    const es = this.db.prepare('SELECT * FROM tc_entries WHERE turn_id=? ORDER BY seq').all(t.id);
+    const es = this.db.prepare(`SELECT seq,files_json,tool_kind,input_bytes,output_bytes,kind,
+      tool,status,summary,label,input_head FROM tc_entries WHERE turn_id=? ORDER BY seq`).all(t.id);
     const lines = [`v${this.shortId(t)}#0  요청  "${oneLine(t.request, 160)}" · 약 ${tokensOf(t.request)}토큰 (보낸 프롬프트 전문은 part=prompt, 약 ${tokensOfBytes(t.prompt_bytes)}토큰)`];
     for (const e of es) lines.push(this.entryLine(t, e, t.cwd));
     if (t.finished_at) lines.push(`v${this.shortId(t)}#답  답  "${oneLine(t.answer_head, 140)}" · 약 ${tokensOfBytes(t.answer_bytes)}토큰 (part=answer)`);

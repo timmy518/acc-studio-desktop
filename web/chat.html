@@ -510,6 +510,7 @@ function appendLiveSend(feed, row) {
   feed.appendChild(row);
 }
 function putCard(list,c,e){
+  if (c.dataset?.sid != null) c._historyEntry = e;
   if(isSendInput(e)){
     const live=c.dataset.inboxJob && document.getElementById('live-'+c.dataset.inboxJob);
     if(live)putLiveSend(live,c);
@@ -541,31 +542,39 @@ function card(e){
   const who=(e.role==='user'?sender(e)+' → ':'')+agentName(e.agent)+(Number.isSafeInteger(worker)?' #'+worker:'');
   const div=document.createElement('div');div.className='card '+agentClass(e.agent)+(e.role==='user'?' user':'');div.dataset.sid=e.session_id||'';div.dataset.agent=e.agent||'';div.dataset.ts=e.ts||'';
   const long=String(e.summary||'').length>1200;
-  div.innerHTML='<div class="meta"><span class="who '+esc(agentClass(e.agent))+'">'+esc(who)+'</span><span>'+kst(e.ts)+'</span>'+(e.host?'<span class="ctx">'+esc(e.host)+'</span>':'')+'<span class="ctx">⌂ '+esc(e.project||'?')+'</span><span class="ctx" title="'+T('{0}">세션 {1}', esc(e.session_id||''), esc(shortId(e.session_id)))+'</span><button class="sm" data-pick="'+esc(e.session_id||'')+T('" data-agent="{0}">이 대화 선택</button>{1}', esc(e.agent||''), (e.role!=='user'?Object.keys(NAME).filter(a=>a!==e.agent&&!(a==='antigravity'&&state.meta&&state.meta.agy===false)).map(a=>'<button class="sm" data-review="'+esc(a)+'">'+T('{0}에게 검토시키기</button>', esc(NAME[a]))).join(''):''))+'<button class="sm" data-cmd="'+esc(sessionRef(e))+'" title="'+esc(T('이 세션을 가리키는 ID를 복사합니다. 다른 대화나 모델에게 붙여 넣어 이 세션을 가리킬 때 씁니다'))+'">'+esc(T('세션 ID 복사'))+'</button>'+(long?T('<button class="sm" data-more="1">전체 보기</button>'):'')+'</div><div class="body'+(long?' clamp':'')+'">'+md(e.role==='user'?userText(e.summary):e.summary||'')+'</div>';
-  div.querySelectorAll('button[data-review]').forEach(rv=>rv.onclick=()=>{rv.textContent=T('보냈습니다');reviewByOther(e,rv.dataset.review)});
-  if(e.role!=='user'){const ob=document.createElement('button');ob.className='sm';ob.textContent=T('터미널로');ob.title=T('이 세션을 터미널에서 이어 엽니다');div.querySelector('.meta').appendChild(ob);ob.onclick=()=>openElsewhere(e.agent,e.session_id,e.cwd||'',"terminal",ob);
-    const fb=document.createElement('button');fb.className='sm';fb.textContent=T('바뀐 파일');fb.title=T('이 턴 무렵에 바뀐 파일');div.querySelector('.meta').appendChild(fb);
-    fb.onclick=async()=>{fb.disabled=true;try{const r=await fetch('/api/files?session='+encodeURIComponent(e.session_id));const j=await r.json();const t0=new Date(e.ts).getTime();const near=(j.records||[]).filter(x=>Math.abs(new Date(x.ts).getTime()-t0)<120000);const files=[];for(const x of near)for(const f of x.files)if(!files.some(y=>y.path===f.path))files.push({...f,cwd:x.cwd});
-      const box=document.createElement('div');box.className='tools';box.style.whiteSpace='normal';box.innerHTML=files.length?(T('바뀐 파일: {0}', files.map(f=>'<a href="#" data-diff="'+esc(f.path)+'" data-cwd="'+esc(f.cwd||e.cwd||'')+'" data-sid="'+esc(e.session_id||'')+'" style="color:var(--accent)">'+esc(f.path.split(/[\\/]/).pop())+'</a>').join(', '))):T('이 턴에 기록된 파일 변경이 없습니다(이 창에서 보낸 턴만 기록됩니다).');div.appendChild(box)}catch(err){fb.disabled=false}}}
-  if(e.role!=='user'){const rb=document.createElement('button');rb.className='sm';rb.textContent=T('되돌리기');rb.title=T('이 턴을 시작하기 전의 파일 상태로 폴더를 되돌립니다 (이 창에서 보낸 턴만)');div.querySelector('.meta').appendChild(rb);rb.onclick=()=>restoreTurn(e,rb)}
-  const fk=document.createElement('button');fk.className='sm';fk.textContent=T('여기서 포크');fk.title=T('이 턴까지의 내용을 넘겨 새 대화를 갈라냅니다');div.querySelector('.meta').appendChild(fk);
-  fk.onclick=()=>{const c=state.convs.find(x=>x.members.includes(e.session_id))||{root:e.session_id,name:'',cwd:e.cwd||'',agents:[e.agent]};forkConv(c,e.ts)};
-  if(e.role!=='user'){const sd=document.createElement('button');sd.className='sm';sd.textContent=T('다른 대화로');sd.title=T('이 답변을 다른 대화에 전달하고 지시를 붙입니다');div.querySelector('.meta').appendChild(sd);sd.onclick=()=>openRelay({quote:String(e.summary||''),fromRoot:(state.convs.find(x=>x.members.includes(e.session_id))||{}).root||e.session_id})}
-  {const rq=document.createElement('button');rq.className='sm';rq.textContent=e.role==='user'?T('입력칸에 다시 넣기'):T('같은 요청 다시 넣기');rq.title=e.role==='user'?T('이 글을 입력칸에 넣습니다. 고쳐서 다시 보낼 수 있습니다'):T('이 답을 받은 요청 글을 입력칸에 넣습니다. 보내면 같은 대화에 새 턴으로 들어갑니다');div.querySelector('.meta').appendChild(rq);rq.onclick=()=>reuseText(e)}
-  {const wk=document.createElement('button');wk.className='sm';wk.textContent=T('작업 기록');wk.title=T('이 대화의 작업 기록과 턴별 변경 이력을 엽니다');div.querySelector('.meta').appendChild(wk);wk.onclick=()=>{const convRoot=(state.convs.find(x=>x.members.includes(e.session_id))||{}).root||e.session_id;location.href='/versions#c='+encodeURIComponent(convRoot);}}
+  div._raw=e.role==='user'?userText(e.summary):String(e.summary||'');
+  div.innerHTML='<div class="meta"><span class="who '+esc(agentClass(e.agent))+'">'+esc(who)+'</span><span>'+kst(e.ts)+'</span>'+(e.host?'<span class="ctx">'+esc(e.host)+'</span>':'')+'<span class="ctx">⌂ '+esc(e.project||'?')+'</span><span class="ctx" title="'+T('{0}">세션 {1}', esc(e.session_id||''), esc(shortId(e.session_id)))+'</span>'+(long?T('<button class="sm" data-more="1">전체 보기</button>'):'')+'</div><div class="body'+(long?' clamp':'')+'">'+md(div._raw)+'</div>';
   if(e.role!=='user'&&state.sel)attachSteps(div,e); // the recorded steps of this turn, when it was sent from this window
   if(e.role==='user')ultraChip(div,e);
-  div._raw=e.role==='user'?userText(e.summary):String(e.summary||'');
-  tidyCard(div);
+  // Preserve the actions offered when the card was created. Build the hidden
+  // controls just once, before the document click handler measures the menu.
+  const allowAgy = state.meta?.agy !== false;
+  tidyCard(div, menu => {
+    menu.innerHTML='<button class="sm" data-pick="'+esc(e.session_id||'')+T('" data-agent="{0}">이 대화 선택</button>{1}', esc(e.agent||''), (e.role!=='user'?Object.keys(NAME).filter(a=>a!==e.agent&&!(a==='antigravity'&&!allowAgy)).map(a=>'<button class="sm" data-review="'+esc(a)+'">'+T('{0}에게 검토시키기</button>', esc(NAME[a]))).join(''):''))+'<button class="sm" data-cmd="'+esc(sessionRef(e))+'" title="'+esc(T('이 세션을 가리키는 ID를 복사합니다. 다른 대화나 모델에게 붙여 넣어 이 세션을 가리킬 때 씁니다'))+'">'+esc(T('세션 ID 복사'))+'</button>';
+    menu.querySelectorAll('button[data-review]').forEach(rv=>rv.onclick=()=>{rv.textContent=T('보냈습니다');reviewByOther(e,rv.dataset.review)});
+    if(e.role!=='user'){const ob=document.createElement('button');ob.className='sm';ob.textContent=T('터미널로');ob.title=T('이 세션을 터미널에서 이어 엽니다');menu.appendChild(ob);ob.onclick=()=>openElsewhere(e.agent,e.session_id,e.cwd||'',"terminal",ob);
+      const fb=document.createElement('button');fb.className='sm';fb.textContent=T('바뀐 파일');fb.title=T('이 턴 무렵에 바뀐 파일');menu.appendChild(fb);
+      fb.onclick=async()=>{fb.disabled=true;try{const r=await fetch('/api/files?session='+encodeURIComponent(e.session_id));const j=await r.json();const t0=new Date(e.ts).getTime();const near=(j.records||[]).filter(x=>Math.abs(new Date(x.ts).getTime()-t0)<120000);const files=[];for(const x of near)for(const f of x.files)if(!files.some(y=>y.path===f.path))files.push({...f,cwd:x.cwd});
+        const box=document.createElement('div');box.className='tools';box.style.whiteSpace='normal';box.innerHTML=files.length?(T('바뀐 파일: {0}', files.map(f=>'<a href="#" data-diff="'+esc(f.path)+'" data-cwd="'+esc(f.cwd||e.cwd||'')+'" data-sid="'+esc(e.session_id||'')+'" style="color:var(--accent)">'+esc(f.path.split(/[\\/]/).pop())+'</a>').join(', '))):T('이 턴에 기록된 파일 변경이 없습니다(이 창에서 보낸 턴만 기록됩니다).');div.appendChild(box)}catch(err){fb.disabled=false}}}
+    if(e.role!=='user'){const rb=document.createElement('button');rb.className='sm';rb.textContent=T('되돌리기');rb.title=T('이 턴을 시작하기 전의 파일 상태로 폴더를 되돌립니다 (이 창에서 보낸 턴만)');menu.appendChild(rb);rb.onclick=()=>restoreTurn(e,rb)}
+    const fk=document.createElement('button');fk.className='sm';fk.textContent=T('여기서 포크');fk.title=T('이 턴까지의 내용을 넘겨 새 대화를 갈라냅니다');menu.appendChild(fk);
+    fk.onclick=()=>{const c=state.convs.find(x=>x.members.includes(e.session_id))||{root:e.session_id,name:'',cwd:e.cwd||'',agents:[e.agent]};forkConv(c,e.ts)};
+    if(e.role!=='user'){const sd=document.createElement('button');sd.className='sm';sd.textContent=T('다른 대화로');sd.title=T('이 답변을 다른 대화에 전달하고 지시를 붙입니다');menu.appendChild(sd);sd.onclick=()=>openRelay({quote:String(e.summary||''),fromRoot:(state.convs.find(x=>x.members.includes(e.session_id))||{}).root||e.session_id})}
+    {const rq=document.createElement('button');rq.className='sm';rq.textContent=e.role==='user'?T('입력칸에 다시 넣기'):T('같은 요청 다시 넣기');rq.title=e.role==='user'?T('이 글을 입력칸에 넣습니다. 고쳐서 다시 보낼 수 있습니다'):T('이 답을 받은 요청 글을 입력칸에 넣습니다. 보내면 같은 대화에 새 턴으로 들어갑니다');menu.appendChild(rq);rq.onclick=()=>reuseText(e)}
+    {const wk=document.createElement('button');wk.className='sm';wk.textContent=T('작업 기록');wk.title=T('이 대화의 작업 기록과 턴별 변경 이력을 엽니다');menu.appendChild(wk);wk.onclick=()=>{const convRoot=(state.convs.find(x=>x.members.includes(e.session_id))||{}).root||e.session_id;location.href='/versions#c='+encodeURIComponent(convRoot);}}
+  });
   return div;
 }
 // The actions of a turn fold into one menu on the card; the switch that unfolds a long answer moves under the text.
-function tidyCard(div){const meta=div.querySelector('.meta');if(!meta)return;
+function tidyCard(div,buildMenu){const meta=div.querySelector('.meta');if(!meta)return;
   const more=meta.querySelector('button[data-more]');if(more){more.classList.add('showall');div.querySelector('.body').insertAdjacentElement('afterend',more)}
   if(div._raw){const cp=document.createElement('button');cp.className='more cp';cp.dataset.copy='1';cp.title=T('내용 복사');cp.setAttribute('aria-label',T('내용 복사'));cp.textContent='⧉';meta.appendChild(cp)}
-  const btns=[...meta.querySelectorAll('button.sm')];if(!btns.length)return;
+  const btns=buildMenu?[]:[...meta.querySelectorAll('button.sm')];if(!buildMenu&&!btns.length)return;
   const w=document.createElement('span');w.className='menuwrap';w.innerHTML=T('<button class="more" data-menu title="이 턴으로 할 수 있는 일" aria-label="이 턴의 메뉴">⋯</button><div class="menu" data-linger></div>');
-  const m=w.querySelector('.menu');for(const b of btns)m.appendChild(b);meta.appendChild(w)}
+  const m=w.querySelector('.menu');
+  if(buildMenu)w.querySelector('[data-menu]').addEventListener('click',()=>buildMenu(m),{once:true});
+  else for(const b of btns)m.appendChild(b);
+  meta.appendChild(w)}
 // The header of the selected conversation keeps its name, the automatic-review switch and the way back; everything else goes into one menu.
 function bannerMenu(){const b=$('#banner');const items=[...b.children].filter(x=>(x.tagName==='BUTTON'||x.tagName==='A')&&x.id!=='unsel');if(!items.length)return;
   const w=document.createElement('span');w.className='menuwrap';w.innerHTML=T('<button class="tb" data-menu title="이름·고정·요약·포크·전달·역할, 터미널이나 앱에서 열기" style="height:28px">대화 메뉴 ▾</button><div class="menu" data-linger></div>');
@@ -639,6 +648,7 @@ function render(reason) {
   }
   for (const row of document.querySelectorAll('#live [data-inbox-job],#live [data-send-copy]')) removeSendRow(row);
   const scroller = $('#scroll'), keepTop = state.atBottom ? null : scroller.scrollTop;
+  const heights = keepTop && list.style && 'contentVisibility' in list.style ? historyHeights(list) : null;
   list.innerHTML = '';
   state.ucards = new Map();
   if (first) historyButton(list,first);
@@ -657,6 +667,7 @@ function render(reason) {
       list.appendChild(h);
     }
     const c = card(e);
+    if (heights?.has(e)) c.style.setProperty('--turn-height', heights.get(e) + 'px');
     putCard(list, c, e);
     if (isRequestInput(e)) { noteUser(e, c); foldLiveUser(e, c); }
   }
@@ -666,6 +677,26 @@ function render(reason) {
   if (state.atBottom) scrollBottom();
   else if (keepTop != null) scroller.scrollTop = keepTop; /* read further up: the rebuilt list stays where the reader was */
   drawEnded();
+}
+// A rebuild discards the browser's remembered intrinsic sizes. When the
+// reader is partway up, carry them across by record, never by row number.
+function historyHeights(list) {
+  const heights = new Map();
+  let frame;
+  for (const card of list.children) {
+    if (!card._historyEntry) continue;
+    if (frame == null) {
+      const css = getComputedStyle(card);
+      if (css.contentVisibility !== 'auto') continue;
+      // Intrinsic size describes the content box. All turn cards share
+      // the same vertical padding and borders at this viewport width.
+      frame = parseFloat(css.paddingBlockStart) + parseFloat(css.paddingBlockEnd) +
+        parseFloat(css.borderBlockStartWidth) + parseFloat(css.borderBlockEndWidth);
+    }
+    const height = card.getBoundingClientRect().height - frame;
+    if (height > 0) heights.set(card._historyEntry, height);
+  }
+  return heights;
 }
 function historyButton(list, first) {
   let more = list.querySelector('.earlier-history');
@@ -1403,12 +1434,21 @@ async function selectConv(c,options){
   const epoch=state.selectionEpoch=(state.selectionEpoch||0)+1;
   if(!options?.adoptDraft && (state.sel?.root!==c?.root || state.fresh))leadMode.clear();
   const dk=draftKey();draftSave();
-  if ((state.sel && state.sel.root) !== (c && c.root)) {
+  const previous = state.sel;
+  const fresh = !!options?.fresh && !c;
+  if (fresh || (previous && previous.root) !== (c && c.root)) {
     state.historyShown = 60;
     state.previousScrollTop = state.unseen = scrollUser.at = 0;
     $('#jump').style.display = 'none';
   }
-  state.pendingFork=null;state.fresh=false;state.sel=c?{...c,members:[...(c.members||[])]}:null;syncAccountPanel();if(usageOpen())loadUsage();else loadLimitsBadge();
+  state.pendingFork=null;
+  state.fresh=fresh;
+  if (fresh) {
+    state.freshJobs=new Set();
+    $('#resume').checked=false;
+  }
+  state.sel=c?{...c,members:[...(c.members||[])]}:null;
+  syncAccountPanel();if(usageOpen())loadUsage();else loadLimitsBadge();
   if(!(options&&options.preserveHash))try{history.replaceState(null,'',c?'#c='+encodeURIComponent(c.root):location.pathname+location.search)}catch(e){}
   draftSwap(dk,options&&options.adoptDraft);
   const workHistoryLink=document.getElementById('workHistoryLink');
@@ -1421,7 +1461,15 @@ async function selectConv(c,options){
   }
   document.body.classList.toggle('has-sel',!!c);state.atBottom=true;
   if(c && !document.hidden && markSeen(c.root,undefined,true)) saveSeen();
-  renderConvs();updateBanner();updateSess();liveFilter();render();settleLive(state.entries);updateGoBtn();sideShow(false);
+  // Entering a blank draft changes just the highlight. A hidden selection
+  // can disappear from the sidebar, so rebuild in that case.
+  if (fresh && state.sidebarRows && !previous?.hidden && !state.sidebarRows.get(previous?.root)?.conv?.hidden) {
+    const row = previous ? state.sidebarRows.get(previous.root)?.el : $('#convs')._all;
+    row?.classList.remove('sel');
+  } else renderConvs();
+  updateBanner();updateSess();liveFilter();render();
+  if (!fresh) settleLive(state.entries);
+  updateGoBtn();sideShow(false, fresh && smallDisplayBudget);
   window.dispatchEvent(new CustomEvent('agentchat:select',{detail:{root:c?c.root:''}})); /* the side pane brings back this conversation's tabs */
   if(c) await refreshHistory(c,epoch);
 }
@@ -1727,7 +1775,54 @@ async function reviewByOther(e,to){
   const j=await postSend(body);if(j.error)alert(j.error);
 }
 $('#folder').addEventListener('change',updateSess);$('#folder').addEventListener('input',updateSess);$('#resume').addEventListener('change',updateSess);
-$('#newSess').onclick=async()=>{const epoch=state.selectionEpoch||0;await fetch('/api/reset',{method:'POST',headers:{'Content-Type':'application/json','X-Agent-Chat':'1'},body:JSON.stringify({agent:state.agent,agents:state.agent==='both'?multiList():undefined,cwd:$('#folder').value})});if((state.selectionEpoch||0)!==epoch)return false;selectConv(null);const next=state.selectionEpoch||0;await loadMeta();return (state.selectionEpoch||0)===next};
+// A new draft owns its reset. Only the first send needs the acknowledgement.
+// Never switch the view or move focus from a late network callback.
+function resetDraft(owner) {
+  if (owner.resetWait) return owner.resetWait;
+  const request = owner.resetRequest, meta = state.meta;
+  const run = async () => {
+    try {
+      const signal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(30000) : undefined;
+      const response = await fetch('/api/reset', {method:'POST', headers:{'Content-Type':'application/json','X-Agent-Chat':'1'}, body:JSON.stringify(request), signal});
+      if (!response.ok || response.redirected) throw Error('reset');
+      const result = await response.json();
+      if (result?.ok !== true || result.error) throw Error('reset');
+      if (meta?.sessions && state.meta === meta) {
+        const folder = String(request.cwd || meta.defaultCwd || '').replace(/\\/g,'/').replace(/\/+$/,'').toLowerCase();
+        for (const agent of request.agents || [request.agent]) delete meta.sessions[agent+'|'+folder];
+      }
+      owner.resetRequest = null;
+      return true;
+    } catch (e) {
+      if (composerView() === owner) toast(T('새 대화를 준비하지 못했습니다. 입력은 유지됩니다. 다시 시도해 주세요.'),'err');
+      return false;
+    }
+  };
+  return owner.resetWait = run().finally(() => { owner.resetWait = null; });
+}
+// A slow reset must not keep the send button locked in the next conversation.
+async function waitForDraft(owner) {
+  let cancel;
+  const left = new Promise(resolve => { cancel = () => resolve(false); });
+  window.addEventListener('agentchat:select', cancel, {once:true});
+  try { return await Promise.race([resetDraft(owner), left]); }
+  finally { window.removeEventListener('agentchat:select', cancel); }
+}
+function startNewChat() {
+  const request = {agent:state.agent, agents:state.agent==='both'?multiList():undefined, cwd:$('#folder').value};
+  const current = state.fresh && state.freshJobs;
+  if (current?.resetWait && JSON.stringify(current.resetRequest) === JSON.stringify(request)) {
+    sideShow(false, smallDisplayBudget);
+    $('#text').focus();
+    return current.resetWait;
+  }
+  selectConv(null, {fresh:true});
+  const owner = state.freshJobs;
+  owner.resetRequest = request;
+  $('#text').focus();
+  return resetDraft(owner);
+}
+$('#newSess').onclick = $('#newChat').onclick = startNewChat;
 function jobInConversation(j,sel){
   return j.root ? j.root===sel.root : !!(j.sessionId&&sel.members.includes(j.sessionId));
 }
@@ -1791,14 +1886,16 @@ async function send(forceInterrupt){
   if($('#go').disabled)return;
   const text=$('#text').value.trim();
   if(!text){const q=queuedForView();if(q.length)await preemptJobs(q.map(x=>x.jobId));return}
+  const view=composerView();
   state.sending=true;$('#go').disabled=true;
   try{
     const targets=state.agent==='both'?multiList():[state.agent];
     // one message to several models is one conversation: the batch token lets the server tie their sessions together
     const group=targets.length>1?'b'+Date.now().toString(36)+Math.random().toString(36).slice(2,8):'';
-    const view=composerView(),freshJobs=state.fresh&&!state.sel?state.freshJobs:null;
+    const freshJobs=state.fresh&&!state.sel?state.freshJobs:null;
     const draftOwner=draftUploadTarget(),attachments=state.attachments.slice(),bodies=targets.map(a=>agentBody(a,text));
     const stillHere=()=>composerView()===view||!!(freshJobs&&state.sel&&Array.from(freshJobs).some(id=>state.jobs[id]&&jobInConversation(state.jobs[id],state.sel)));
+    if (freshJobs?.resetRequest && (!(await waitForDraft(freshJobs)) || !stillHere() || !composerRouteReady())) return;
     const queuedNew=[];let preemptErr='';let preemptedAny=false;
     for(const body of bodies){
       if(group){body.group=group;body.groupAgents=targets}
@@ -1838,7 +1935,7 @@ async function send(forceInterrupt){
         :waitMessage(waiting.find(j=>j.reason!=='lane')?.reason));
     }
   }catch(e){alert(T('보내기 실패: {0}', e.message))}
-  finally{state.sending=false;updateGoBtn();$('#text').focus()}
+  finally{state.sending=false;updateGoBtn();if(composerView()===view)$('#text').focus()}
 }
 $('#go').onclick=()=>send(false);
 $('#text').addEventListener('keydown',ev=>{
@@ -2010,6 +2107,34 @@ function flushLivePaints() {
   livePaints.clear();
   if (follow && state.atBottom) scrollBottom();
 }
+// Keep complete blocks between streamed updates. A blank line is a safe
+// boundary only when the Markdown parser actually consumed it outside a fence.
+const smallDisplayBudget = typeof navigator !== 'undefined' &&
+  (navigator.hardwareConcurrency <= 4 || navigator.deviceMemory <= 4);
+const streamParts = new WeakMap();
+function paintStreamBody(body, text) {
+  const cached = streamParts.get(body);
+  if (text.length < (smallDisplayBudget ? 384 : 1024) || !body.insertAdjacentHTML) {
+    if (cached) streamParts.delete(body);
+    body.innerHTML = md(text);
+    return;
+  }
+  const source = text.includes('\r') ? text.replace(/\r/g,'') : text;
+  const lang = document.documentElement.lang;
+  const reuse = cached && cached.lang === lang && body.childNodes[cached.count-1] === cached.last &&
+    source.startsWith(cached.prefix);
+  const offset = reuse ? cached.prefix.length : 0, count = reuse ? cached.count : 0;
+  const mark = {};
+  const html = md(offset ? source.slice(offset) : source, mark);
+  if (reuse) {
+    while (body.lastChild !== cached.last) body.lastChild.remove();
+    if (html) body.insertAdjacentHTML('beforeend', html);
+  } else body.innerHTML = html;
+  if (mark.count && body.childNodes.length === count + mark.nodes) {
+    const n = count + mark.count;
+    streamParts.set(body, {lang, count:n, last:body.childNodes[n-1], prefix:source.slice(0, offset+mark.end)});
+  } else if (!reuse) streamParts.delete(body);
+}
 function paintPendingLive(j, card) {
   if (j.pendingActivity) {
     const feed = card.querySelector('.tools');
@@ -2033,7 +2158,7 @@ function paintPendingLive(j, card) {
     j.stepsDirty = false;
   }
   if (j.bodyDirty) {
-    card.querySelector('.body').innerHTML = md(j.textAcc || '');
+    paintStreamBody(card.querySelector('.body'), j.textAcc || '');
     j.bodyDirty = false;
   }
 }
@@ -3053,7 +3178,13 @@ document.addEventListener('click',ev=>{
   const m=ev.target.closest('.menu');
   if(!m)closeMenus();else if(ev.target.closest('button,a'))setTimeout(closeMenus,m.hasAttribute('data-linger')?650:0);
 });
-function sideShow(on){$('#side').classList.toggle('open',!!on);document.body.classList.toggle('side-open',!!on)}
+function sideShow(on, immediate = false) {
+  // On slower phones the closing drawer can cover an already focused input.
+  const classes = $('#side').classList;
+  classes.toggle('close-now', !on && immediate);
+  classes.toggle('open', !!on);
+  document.body.classList.toggle('side-open', !!on);
+}
 const PANELS=[...document.querySelectorAll('#drawer>.panel')];
 function panelSync(p){const shown=x=>x.style.display!=='none';
   if(p&&shown(p)){
@@ -3149,8 +3280,6 @@ function convGroup(c,row,now,today,yesterday){
 // request has a session its conversation opens by itself.
 function freshView(list){list.innerHTML=T('<div class="fresh"><div class="fh">새 대화</div><div class="fs">아래에 입력하면 고른 모델이 새 대화로 답합니다.<br>받는 모델과 권한은 입력줄에서 바꿉니다.</div><div class="ft"><span>Enter 보내기</span><span>Shift+Enter 줄바꿈</span><span>↑ 이전 입력</span><span>Ctrl+K 대화 찾기</span></div></div>')}
 function openFresh(sid){const view=composerView();loadConvs().then(()=>{const c=state.convs.find(x=>x.root===sid||x.members.includes(sid));if(c&&state.fresh&&!state.sel&&composerView()===view){view.draftKey='agentchat.draft.'+c.root;selectConv(c,{adoptDraft:true})}})}
-{const reset=$('#newSess').onclick;$('#newSess').onclick=async()=>{if(await reset()===false)return;state.fresh=true;state.freshJobs=new Set();$('#resume').checked=false;render();liveFilter();renderConvs();updateSess();updateGoBtn();$('#text').focus()}}
-$('#newChat').onclick=()=>{sideShow(false);$('#newSess').onclick()};
 // only the running cards that belong to what is on screen: the selected conversation's, a new conversation's own, or everything in the whole view. Approval cards always show.
 function liveFilter(){const sel=state.sel,fresh=state.fresh&&!sel;
   const mine=id=>{if(!routeViewReady())return false;const j=state.jobs[id];if(!j)return true;if(fresh)return !!(state.freshJobs&&(state.freshJobs.has(id)||state.freshJobs.has(j.worker?.lead)));if(!sel)return true;return jobInConversation(j,sel)};
@@ -3239,7 +3368,7 @@ function groupAnswers(){const list=$('#list');
     for(const c of add)g.appendChild(c);cmpLabel(g)}
   document.body.classList.toggle('has-cmp',!!list.querySelector('.cmp'));document.body.classList.toggle('cmp-off',lsGet('agentchat.cmp')==='0')}
 document.addEventListener('click',ev=>{if(!ev.target.closest('button[data-cmp]'))return;lsSet('agentchat.cmp',lsGet('agentchat.cmp')==='0'?'1':'0');document.body.classList.toggle('cmp-off',lsGet('agentchat.cmp')==='0');document.querySelectorAll('.cmp').forEach(cmpLabel)});
-readFilters();poll();setInterval(pollEntries,2000);loadMeta();loadConvs();setInterval(pollConvs,15000);connectEvents();setAgent('claude');loadLimitsBadge();const versionFolder=new URLSearchParams(location.search).get('workFolder');if(versionFolder){selectConv(null);state.fresh=true;state.freshJobs=new Set();$('#folder').value=versionFolder;const initialAgent=new URLSearchParams(location.search).get('workAgent');if(['claude','codex','antigravity'].includes(initialAgent))setAgent(initialAgent);$('#resume').checked=false;history.replaceState(null,'','/')}else restoreKept();$('#staleBtn').onclick=reloadKeep;
+readFilters();poll();setInterval(pollEntries,2000);loadMeta();loadConvs();setInterval(pollConvs,15000);connectEvents();setAgent('claude');loadLimitsBadge();const versionFolder=new URLSearchParams(location.search).get('workFolder');if(versionFolder){selectConv(null,{fresh:true});$('#folder').value=versionFolder;const initialAgent=new URLSearchParams(location.search).get('workAgent');if(['claude','codex','antigravity'].includes(initialAgent))setAgent(initialAgent);$('#resume').checked=false;history.replaceState(null,'','/')}else restoreKept();$('#staleBtn').onclick=reloadKeep;
 </script>
 </body>
 </html>

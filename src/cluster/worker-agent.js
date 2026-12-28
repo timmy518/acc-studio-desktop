@@ -47,28 +47,29 @@ async function detectAgyModelsAsync() {
   }
 }
 
-function extractStreamAnswer(agent, lines) {
+function createStreamAnswer(agent) {
   let textOut = '';
   let finalResult = '';
-  for (const raw of lines) {
+  function push(raw) {
     let o;
-    try { o = JSON.parse(raw); } catch { continue; }
+    try { o = JSON.parse(raw); } catch { return; }
+    if (!o) return;
     if (o._acp === 'update' && o.update && o.update.sessionUpdate === 'agent_message_chunk') {
       const t = o.update.content && o.update.content.type === 'text' ? String(o.update.content.text || '') : '';
       if (t) textOut += t;
-      continue;
+      return;
     }
     if (o._acp === 'result' && typeof o.finalText === 'string' && o.finalText.trim()) {
       finalResult = o.finalText.trim();
-      continue;
+      return;
     }
     if (o._cx === 'text' && typeof o.text === 'string' && o.text) {
       textOut += (textOut ? '\n\n' : '') + o.text;
-      continue;
+      return;
     }
     if (o._cx === 'result' && typeof o.finalText === 'string' && o.finalText.trim()) {
       finalResult = o.finalText.trim();
-      continue;
+      return;
     }
     if (agent === 'claude') {
       if (o.type === 'assistant' && o.message && Array.isArray(o.message.content)) {
@@ -90,7 +91,7 @@ function extractStreamAnswer(agent, lines) {
       }
     }
   }
-  return (finalResult || textOut).trim();
+  return { push, read: () => (finalResult || textOut).trim() };
 }
 
 function runAgyAcp(bin, { cwd, prompt, mode, model, timeoutMs, emitLine, requestApproval }) {
@@ -310,6 +311,11 @@ function createWorker(opts = {}) {
   let registered = false;
   let activeJobs = 0;
   let hbTimer = null;
+  let wakePoll = null;
+  function resumePoll() {
+    if (wakePoll) wakePoll();
+    wakePoll = null;
+  }
   let approvalBridge = null;
   let bridgeReady = null;
   const approvals = new Map(); // taskId -> { key, flushStream }
@@ -406,7 +412,8 @@ function createWorker(opts = {}) {
       headers: {
         'Content-Type': 'application/json',
         'X-Agent-Chat': '1',
-        'X-Cluster-Token': token
+        'X-Cluster-Token': token,
+        ...(route === '/api/cluster/heartbeat' ? { Prefer: 'return=minimal' } : {})
       },
       body: JSON.stringify(body)
     });
@@ -505,7 +512,10 @@ function createWorker(opts = {}) {
       try {
         let answer = '', stderr = '';
         const wantStream = p.stream === true;
-        const streamedLines = [];
+        // Reduce fallback answers as lines arrive. Native ACP already accumulates
+        // text and the Codex callbacks expose it before JSON serialization.
+        const streamAnswer = wantStream && (customAgentExecutor || agent === 'claude')
+          ? createStreamAnswer(agent) : null;
         let pendingLines = [];
         let flushTimer = null;
         let flushChain = Promise.resolve();
@@ -522,7 +532,7 @@ function createWorker(opts = {}) {
         const emitLine = wantStream ? (ln) => {
           const s = String(ln || '').trim();
           if (!s) return;
-          streamedLines.push(s);
+          streamAnswer?.push(s);
           pendingLines.push(s);
           if (pendingLines.length >= 10) flushStream();
           else if (!flushTimer) flushTimer = setTimeout(flushStream, 150);
@@ -537,7 +547,7 @@ function createWorker(opts = {}) {
           const r = await customAgentExecutor({ agent, prompt, mode, model, effort, cwd, task, workerId, emitLine, requestApproval });
           if (emitLine) await flushStream();
           if (r && r.ok === false) throw Error(r.error || '원격 에이전트 실행 실패');
-          answer = String(r?.answer ?? r?.stdout ?? (streamedLines.length ? extractStreamAnswer(agent, streamedLines) : ''));
+          answer = String(r?.answer ?? r?.stdout ?? streamAnswer?.read() ?? '');
           stderr = String(r?.stderr || '');
         } else {
           let bin, args, useStdin = false, stdinText = prompt, extraEnv = null;
@@ -565,13 +575,17 @@ function createWorker(opts = {}) {
             bin = process.env.CODEX_BIN || findBin('codex');
             if (!bin) throw Error('이 워커에 codex CLI가 설치되어 있지 않습니다.');
             if (wantStream) {
+              let fallbackText = '';
               const codexApp = require('../server/codex-appserver').createCodexAppServer({
                 bin,
                 clientInfo: { name: 'agent_chat', title: 'Agent Chat Worker', version: '1.0.0' },
                 timeoutMs,
                 spawnEnv: codexOverrides,
                 onSession: (j, id, thread, settings) => { emitLine(JSON.stringify({ _cx: 'session', model: settings?.model || '' })); },
-                onText: (j, text) => { emitLine(JSON.stringify({ _cx: 'text', text })); },
+                onText: (j, text) => {
+                  if (typeof text === 'string' && text) fallbackText += (fallbackText ? '\n\n' : '') + text;
+                  emitLine(JSON.stringify({ _cx: 'text', text }));
+                },
                 onThink: (j, text) => { emitLine(JSON.stringify({ _cx: 'think', text })); },
                 onTool: (j, t) => { emitLine(JSON.stringify({ _cx: 'tool', t })); },
                 onNote: (j, note) => { emitLine(JSON.stringify({ _cx: 'note', note })); },
@@ -604,7 +618,7 @@ function createWorker(opts = {}) {
               emitLine(JSON.stringify({ _cx: 'result', ok: !!cxRes.ok, error: cxRes.error || null, finalText: cxRes.finalText || '', usage: cxRes.usage || null }));
               await flushStream();
               if (!cxRes.ok) throw Error(cxRes.error || '원격 Codex 실행 실패');
-              answer = cxRes.finalText || extractStreamAnswer(agent, streamedLines);
+              answer = cxRes.finalText || fallbackText.trim();
               bin = null;
             } else {
               args = ['exec', '--skip-git-repo-check', ...(mode === 'bypass' ? ['--dangerously-bypass-approvals-and-sandbox'] : mode === 'auto' ? ['--approve-for-me'] : ['--sandbox', (mode === 'readonly' || mode === 'plan') ? 'read-only' : 'workspace-write'])];
@@ -626,7 +640,7 @@ function createWorker(opts = {}) {
               });
               if (emitLine) await flushStream();
               if (!acpRes.ok) throw Error(acpRes.error || '원격 Antigravity 실행 실패');
-              answer = acpRes.answer || extractStreamAnswer(agent, streamedLines);
+              answer = acpRes.answer;
               stderr = (acpRes.stderr || '').trim();
               bin = null;
             } else {
@@ -645,7 +659,7 @@ function createWorker(opts = {}) {
               ? await runCliWithStdin(bin, args, { cwd, stdinText, timeoutMs, onLine: emitLine, extraEnv })
               : await execFileAsync(bin, args, { cwd, encoding: 'utf8', windowsHide: true, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 });
             if (emitLine) await flushStream();
-            answer = wantStream ? extractStreamAnswer(agent, streamedLines) : (r.stdout || '').trim();
+            answer = wantStream ? streamAnswer.read() : (r.stdout || '').trim();
             stderr = (r.stderr || '').trim();
           }
         }
@@ -726,7 +740,12 @@ function createWorker(opts = {}) {
           backoff = baseDelay;
         }
         if (maxJobs > 0 && activeJobs >= maxJobs) {
-          await new Promise(r => setTimeout(r, 300));
+          // Sleep until a slot opens, the coordinator needs a new registration,
+          // or the worker stops. Heartbeats continue independently.
+          // Keep the standalone worker alive just as the old retry timer did.
+          hbTimer?.ref();
+          await new Promise(resolve => { wakePoll = resolve; });
+          hbTimer?.unref();
           continue;
         }
         const resp = await api('/api/cluster/poll', { workerId, waitMs: opts.pollMs || 8000 });
@@ -737,7 +756,7 @@ function createWorker(opts = {}) {
         executeTask(task)
           .then(out => api('/api/cluster/complete', { taskId: task.taskId, workerId, ok: !!out.ok, result: out.result || null, error: out.error || null }))
           .catch(e => api('/api/cluster/complete', { taskId: task.taskId, workerId, ok: false, error: e.message }).catch(() => {}))
-          .finally(() => { activeJobs = Math.max(0, activeJobs - 1); });
+          .finally(() => { activeJobs = Math.max(0, activeJobs - 1); resumePoll(); });
       } catch (e) {
         if (!running) break;
         const msg = String(e && e.message || '');
@@ -780,6 +799,7 @@ function createWorker(opts = {}) {
         const msg = String(e && e.message || '');
         if (/등록되지 않은|미등록|HTTP 404|fetch failed|ECONNREFUSED|ECONNRESET/i.test(msg)) {
           registered = false;
+          resumePoll();
         }
       });
     }, opts.heartbeatMs || 10000);
@@ -790,6 +810,7 @@ function createWorker(opts = {}) {
 
   async function stop() {
     running = false;
+    resumePoll();
     if (hbTimer) { clearInterval(hbTimer); hbTimer = null; }
     if (approvalBridge) {
       try { approvalBridge.close(); } catch {}

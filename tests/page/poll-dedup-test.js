@@ -16,8 +16,19 @@ const lines = script.split(/\r?\n/);
 function getFn(name) {
   const at = lines.findIndex(s => s.startsWith('function ' + name + '(') || s.startsWith('async function ' + name + '('));
   if (at < 0) throw new Error('function ' + name + ' not found in the page script');
-  for (let n = at; n < Math.min(lines.length, at + 60); n++) { const s = lines.slice(at, n + 1).join('\n'); try { new vm.Script('(' + s + ')'); return s; } catch (e) { /* not complete yet */ } }
-  throw new Error('function ' + name + ' does not parse');
+  // A render can grow beyond a fixed line count. Only try complete blocks
+  // and stop at the next top-level function if the script is malformed.
+  let reason = 'missing closing brace';
+  for (let n = at; n < lines.length; n++) {
+    if (n > at && /^(?:async )?function /.test(lines[n])) break;
+    if (!lines[n].includes('}')) continue;
+    const source = lines.slice(at, n + 1).join('\n');
+    try {
+      new vm.Script('(' + source + '\n)');
+      return source;
+    } catch (e) { reason = e.message; }
+  }
+  throw new Error('function ' + name + ' does not parse: ' + reason);
 }
 
 // a page with one answer on screen; fetch calls wait until the test answers them

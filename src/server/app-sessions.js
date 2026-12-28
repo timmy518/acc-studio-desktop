@@ -26,6 +26,50 @@ function readTail(file, bytes) {
   try { const st = fs.fstatSync(fd); const n = Math.min(bytes, st.size); const b = Buffer.alloc(n); fs.readSync(fd, b, 0, n, st.size - n); return b.toString('utf8'); } finally { fs.closeSync(fd); }
 }
 
+// Claude can rename a session near the end. Read both existing windows
+// through one handle, sharing bytes when they overlap. Decode separately
+// so a title outside either original byte range cannot become visible.
+const CLAUDE_HEAD = 200 * 1024, CLAUDE_TAIL = 256 * 1024;
+function claudeWindows(it) {
+  if (it.size <= CLAUDE_HEAD) return { head: readHead(it.f, CLAUDE_HEAD) };
+  const fd = fs.openSync(it.f, 'r');
+  try {
+    const { size } = fs.fstatSync(fd);
+    const buf = Buffer.alloc(Math.min(size, CLAUDE_HEAD + CLAUDE_TAIL));
+    if (size === buf.length) {
+      fs.readSync(fd, buf, 0, size, 0);
+    } else {
+      fs.readSync(fd, buf, 0, CLAUDE_HEAD, 0);
+      fs.readSync(fd, buf, CLAUDE_HEAD, CLAUDE_TAIL, size - CLAUDE_TAIL);
+    }
+    return { head: buf.toString('utf8', 0, CLAUDE_HEAD),
+      tail: buf.toString('utf8', Math.max(0, buf.length - CLAUDE_TAIL)) };
+  } finally { fs.closeSync(fd); }
+}
+
+// Most Codex rollouts identify the conversation in their first few lines.
+// Stop reading as soon as the caller has the same fields it used to find
+// in the 300 KiB prefix. Decode only complete UTF-8 lines across blocks.
+function* codexHeadLines(file) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const limit = Math.min(300 * 1024, fs.fstatSync(fd).size);
+    const buf = Buffer.allocUnsafe(Math.min(16 * 1024, limit));
+    const decoder = new (require('node:string_decoder').StringDecoder)('utf8');
+    let pending = '';
+    for (let pos = 0; pos < limit;) {
+      const n = fs.readSync(fd, buf, 0, Math.min(buf.length, limit - pos), pos);
+      if (!n) break;
+      pos += n;
+      const lines = decoder.write(buf.subarray(0, n)).split('\n');
+      lines[0] = pending + lines[0];
+      pending = lines.pop();
+      yield* lines;
+    }
+    yield pending + decoder.end();
+  } finally { fs.closeSync(fd); }
+}
+
 // A short display name made from a first prompt when no app title exists.
 function shortName(t) {
   let s = stripContext(String(t || '')).replace(/```[\s\S]*?```/g, ' ').replace(/https?:\/\/\S+/g, '').replace(/[*_#>`]/g, '').replace(/\s+/g, ' ').trim();
@@ -90,8 +134,11 @@ function createAppIndex({
       // or /cost without --no-session-persistence) leaves a transcript with neither; it was listed as an empty "(제목 없음)" until 1.6.0.
       let cwd = null, title = null, appTitle = null, talk = false, said = null, entry = '';
       try {
-        const head = readHead(it.f, 200 * 1024);
+        const { head, tail } = claudeWindows(it);
         for (const line of head.split('\n')) {
+          // Once all three fields are set, only a custom title can change
+          // the result. Keep the existing rejection of null records.
+          if (cwd && entry && title && line.trim() !== 'null') continue;
           let o; try { o = JSON.parse(line); } catch (e) { continue; }
           if (!cwd && o.cwd) cwd = o.cwd;
           if (!entry && o.entrypoint) entry = String(o.entrypoint);
@@ -102,9 +149,9 @@ function createAppIndex({
           }
         }
         appTitle = lastCustomTitle(head);
-        if (it.size > 200 * 1024) { const t = lastCustomTitle(readTail(it.f, 256 * 1024)); if (t) appTitle = t; }
+        if (tail) appTitle = lastCustomTitle(tail) || appTitle;
       } catch (e) { failed(e); continue; }
-      if ((!cwd && !title && !appTitle) || (!talk && !appTitle && it.size <= 200 * 1024) || (cwd && (norm(cwd).startsWith(norm(path.dirname(LOG))) || norm(cwd).startsWith(norm(HELPER_FALLBACK))))) { remember(it, null); continue; } // skip helper runs (helper folder) and transcripts with no conversation in them
+      if ((!cwd && !title && !appTitle) || (!talk && !appTitle && it.size <= CLAUDE_HEAD) || (cwd && (norm(cwd).startsWith(norm(path.dirname(LOG))) || norm(cwd).startsWith(norm(HELPER_FALLBACK))))) { remember(it, null); continue; } // skip helper runs (helper folder) and transcripts with no conversation in them
       const info = { agent: 'claude', session_id: it.id, cwd: cwd || '', project: cwd ? path.basename(cwd) : '', title: title || said || '(제목 없음)', appTitle, last_ts: new Date(it.mtime).toISOString(), count: 0, source: 'app', ...(/^sdk/i.test(entry) ? { sdk: true } : {}) };
       remember(it, info); keep(info);
     }
@@ -170,7 +217,7 @@ function createAppIndex({
       if (c && c.stamp === it.stamp) { if (c.info) out.push({ ...c.info, appTitle: names[c.info.session_id] || null }); continue; }
       let id = null, cwd = null, title = null, imported = false;
       try {
-        for (const line of readHead(it.f, 300 * 1024).split('\n')) {
+        for (const line of codexHeadLines(it.f)) {
           let o; try { o = JSON.parse(line); } catch (e) { continue; }
           const p = o.payload || {};
           if (o.type === 'session_meta') { id = p.id || id; cwd = p.cwd || cwd; if (p.source && /vscode|import/i.test(JSON.stringify(p.source)) && p.originator !== 'agent_chat') imported = true; } // threads this window runs through app-server are stamped "vscode" too, with originator agent_chat: its own, not copies

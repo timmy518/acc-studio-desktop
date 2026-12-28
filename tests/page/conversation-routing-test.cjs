@@ -9,7 +9,7 @@ const pre=`<script>
 window.testErrors=[];window.addEventListener('error',e=>testErrors.push(e.message));
 window.testConvs=['model-chat','nas-terminal'].map((root,i)=>({root,members:[root],agents:['codex'],latest:{codex:root},agent:'codex',name:i?'NAS Terminal':'Model Chat',cwd:i?'C:/nas':'C:/models',project:root,last_ts:'2026-12-07T10:00:00Z',webchat:true}));
 window.sent=[];window.entryRequests=[];window.holdEntries=false;window.holdSessions=true;window.sendError=false;
-window.resolveSessions=null;window.resetResolve=null;window.holdReset=false;
+window.resolveSessions=null;window.resetResolve=null;window.holdReset=false;window.resetCalls=[];window.resetOutcome='ok';
 window.testConvs[1].childSessions=[{id:'child-worker',parent:'nas-terminal',name:'review'}];
 window.uploadRequests=[];window.uploadsById=new Map();window.cancelledUploads=[];window.holdSend=false;window.resolveSend=null;
 window.EventSource=class {constructor(){this.handlers={};window.lastTestStream=this}addEventListener(name,fn){this.handlers[name]=fn}close(){}};
@@ -32,12 +32,42 @@ window.fetch=async(url,opts)=>{
      uploadRequests.push(()=>r({ok:true,status:200,json:async()=>end<file.size?{next:end}:{...file,path:'/fake/'+file.name}}));
    });
  }else if(url==='/api/upload/cancel')cancelledUploads.push(JSON.parse(opts.body).uploadId);
- else if(url==='/api/reset'&&holdReset)return new Promise(r=>resetResolve=()=>r({ok:true,status:200,json:async()=>({})}));
+ else if(url==='/api/reset'){
+   resetCalls.push({body:JSON.parse(opts.body),method:opts.method,token:opts.headers['X-Agent-Chat']});
+   if(holdReset)await new Promise(r=>resetResolve=r);
+   if(resetOutcome==='network')throw Error('offline');
+   if(resetOutcome==='http')return {ok:false,status:503};
+   data=resetOutcome==='ok'?{ok:true}:{error:'retry'};
+ }
  else if(url.startsWith('/api/entries'))data={entries:[]};
  return {ok:true,status:200,json:async()=>data,text:async()=>JSON.stringify(data)};
 };
 sessionStorage.setItem('agentchat.keep',JSON.stringify({sel:'nas-terminal',text:'NAS kept draft',agent:'codex',att:[{name:'NAS.txt',path:'/fake/NAS.txt'}]}));
 </script>`;
+// Executed by the page driver with actual DOM parsing and no external resources.
+function checkStreamRendering(check) {
+  const streamed = document.createElement('div'), full = document.createElement('div');
+  const lines = ['# 한글 😀', '', '- **one**', '- two', '', 'paragraph', '',
+    'A | B', '--- | ---', '1 | 2', '', 'end', ''];
+  const prefix = lines.join('\r\n').repeat(20) + '\r\n';
+  const fence = String.fromCharCode(96).repeat(3);
+  let source = prefix + fence + 'js\n';
+  const same = text => {
+    paintStreamBody(streamed, text);
+    full.innerHTML = md(text);
+    return streamed.isEqualNode(full);
+  };
+  let ok = same(source);
+  const initial = streamed.firstChild;
+  for (const part of ['let a = 4;', '\n\n', '<b>', '\n', fence, '\n\n', 'fin', 'al']) {
+    source += part;
+    if (!same(source)) ok = false;
+  }
+  check('streaming preserves Markdown boundaries and reuses complete paragraphs', ok && initial && streamed.firstChild === initial);
+  streamed.replaceChildren();
+  check('stream resets after removal, earlier edits and truncation',
+    same(source) && same('new beginning\n\n' + source) && same('short'));
+}
 const driver=`<script>
 (async()=>{
 const results=[];const check=(name,ok)=>results.push({name,ok:!!ok});
@@ -45,6 +75,7 @@ const tick=()=>new Promise(r=>setTimeout(r,30));
 const until=async(fn)=>{for(let i=0;i<100;i++){if(fn())return;await tick()}throw Error('Timed out waiting for asynchronous browser event')};
 try{
  resolveSessions();await tick();await tick();
+ (${checkStreamRendering.toString()})(check);
  check('URL target wins over kept conversation',state.sel?.root==='model-chat'&&location.hash==='#c=model-chat');
  check('Kept attachment stays in its original conversation',state.attachments.length===0);
  const branch=document.querySelector('.child-sessions');branch.querySelector('summary').click();
@@ -89,7 +120,18 @@ try{
  state.convsReady=false;state.kept={sel:'nas-terminal'};holdSessions=true;
  const listWait=loadConvs();await selectConv(testConvs[0]);resolveSessions();await listWait;
  check('Delayed initialization preserves user selection',state.sel.root==='model-chat');
- holdReset=true;const resetting=$('#newSess').onclick();await tick();await selectConv(testConvs[1]);resetResolve();await resetting;
+ holdReset=true;
+ const toNew=$('#newChat').onclick(),draftView=composerView(),priorSent=sent.length;
+ check('New chat shows a focused blank view synchronously',state.fresh&&!state.sel&&!!$('#list .fresh')&&document.activeElement===$('#text')&&!$('#resume').checked);
+ const resetting=$('#newSess').onclick();
+ check('Both buttons coalesce duplicate resets',resetCalls.length===1&&draftView===composerView()&&resetCalls[0].method==='POST'&&resetCalls[0].token==='1'&&resetCalls[0].body.cwd==='C:/models');
+ $('#text').value='private draft';draftSave();
+ const leavingSend=send(false);
+ await tick();check('First message waits for reset',sent.length===priorSent&&state.sending);
+ await selectConv(testConvs[1]);$('#convSearch').focus();await tick();
+ check('Switch away cancels an unsent request immediately',sent.length===priorSent&&!state.sending&&!$('#go').disabled);
+ resetResolve();await Promise.all([resetting,toNew,leavingSend]);
+ check('Late receipt cannot send from or steal focus in a different conversation',sent.length===priorSent&&document.activeElement===$('#convSearch'));
  check('Late new-chat reset cannot replace newer selection',state.sel.root==='nas-terminal'&&!state.fresh);
  sendError=true;$('#text').value='retryable';await send(false);
  check('Failed send can be retried',!state.sending&&!$('#go').disabled&&$('#text').value==='retryable');
@@ -132,6 +174,20 @@ try{
  // Fresh conversation must force resume:false even if the user switches model before sending.
  setAgent('claude');const freshBody=agentBody('claude','brand new');
  check('Fresh conversation forces resume:false across model switch',freshBody.resume===false&&!freshBody.sessionId);
+ for (const outcome of ['http','network','json']) {
+   await selectConv(testConvs[0]);holdReset=true;resetOutcome=outcome;
+   const start=$('#newChat').onclick(),beforeFail=sent.length;
+   $('#text').value='first new request';state.attachments=[{path:'/fake/new',name:'new'}];draftSave();
+   const waitSend=send(false);resetResolve();await Promise.all([start,waitSend]);
+   check('Reset failure preserves fresh draft and blocks sending: '+outcome,state.fresh&&!state.sending&&sent.length===beforeFail&&$('#text').value==='first new request'&&state.attachments[0]?.name==='new');
+   resetOutcome='ok';
+   const retrySend=send(false);
+   await send(false);
+   check('Retry shares one pending send: '+outcome,sent.length===beforeFail&&state.sending);
+   resetResolve();await retrySend;
+   check('Retry starts a new session exactly once: '+outcome,sent.length===beforeFail+1&&sent.at(-1).resume===false&&!sent.at(-1).sessionId&&sent.at(-1).attachments[0]?.name==='new'&&!$('#text').value);
+   holdReset=false;
+ }
  // Whole-view (no conversation selected and not fresh) remains readable, but must never silently send via byFolder.
  await selectConv(null);const beforeAll=sent.length;$('#text').value='must not hijack byFolder';await send(false);
  check('Whole view blocks silent byFolder send',sent.length===beforeAll&&$('#go').disabled&&$('#sendTarget').textContent.includes('대화 미선택'));
@@ -209,6 +265,26 @@ try{
  check('Search includes history outside the current window',$('#list').querySelectorAll('.card').length===1&&$('#list .body').textContent.includes('entry 0'));
  state.f.text='';state.entries=oldEntries;
  window.fetch=normalFetch;
+ // Stable Markdown blocks must survive a stream, never a replacement snapshot.
+ const note = 'Streaming '.repeat(160)+'\\r\\n\\r\\n', fence=String.fromCharCode(96).repeat(3);
+ const segments = ['# Title\\n\\n', '1. step\\n    more\\n\\n', '|A|B|\\n|--|--|\\n|1|2|\\n\\n',
+   '> quote\\n> next\\n\\n', fence+'js\\nlet n = 1;\\n\\n**literal**\\n'+fence+'\\n\\n',
+   '**tail** <i>text</i> [x](relative)\\n\\n','done'];
+ const real = document.createElement('div'),expected = document.createElement('div');
+ let partial=note,stable,identical=true;
+ for (const c of segments.join('')) {
+   partial+=c;paintStreamBody(real,partial);expected.innerHTML=md(partial);
+   stable ||= real.firstChild;
+   if (real.innerHTML!==expected.innerHTML || stable!==real.firstChild) identical=false;
+ }
+ check('Stream reuses complete blocks, preserves fences and matches full Markdown at every character',identical);
+ for (const changed of ['replaced '+note+'\\n**snapshot**', 'short answer', '', note+'\\nnext']) {
+   paintStreamBody(real,changed);expected.innerHTML=md(changed);
+   identical &&= real.innerHTML===expected.innerHTML;
+ }
+ check('Replacement and shorter answer discard old blocks',identical);
+ real.replaceChildren();paintStreamBody(real,note+'\\nnext line');expected.innerHTML=md(note+'\\nnext line');
+ check('An externally cleared live body recovers the entire answer',real.innerHTML===expected.innerHTML);
  check('No browser runtime errors',testErrors.length===0);
 }catch(e){results.push({name:'test exception',ok:false,error:e.stack})}
 const out=document.createElement('pre');out.id='routing-result';out.textContent=JSON.stringify(results);document.body.appendChild(out);

@@ -227,10 +227,10 @@ class CatalogRegistry {
     function group() {
       return {
         count: 0, bytes: 0, items: [],
-        push(item) {
+        preview(size) {
           this.count++;
-          this.bytes += item.size;
-          if (this.items.length < 500) this.items.push(item);
+          this.bytes += size;
+          return this.items.length < 500;
         }
       };
     }
@@ -254,30 +254,31 @@ class CatalogRegistry {
         try { stat = fs.statSync(full); } catch { continue; }
         totalBytes += stat.size;
         const ext = path.extname(ent.name).toLowerCase();
-        const item = { path: rel, size: stat.size, mtime: new Date(stat.mtimeMs).toISOString() };
+        let hash;
 
         // Hash files <= 64 MiB for duplicate detection
         if (stat.size > 0 && stat.size <= 64 * 1024 * 1024) {
           try {
             scratch ??= Buffer.allocUnsafe(256 * 1024);
-            const h = hashFile(full, scratch);
-            item.sha256 = h;
-            if (byHash.has(h)) duplicates.push({ path: rel, duplicateOf: byHash.get(h), size: stat.size });
-            else byHash.set(h, rel);
+            hash = hashFile(full, scratch);
+            const first = byHash.get(hash);
+            if (first === undefined) byHash.set(hash, rel);
+            else if (duplicates.preview(stat.size)) duplicates.items.push({ path: rel, duplicateOf: first, size: stat.size });
           } catch { /* ignore */ }
         }
 
-        if (OLD_NAME_RE.test(ent.name)) {
-          suspectedOld.push({ ...item, reason: '파일명 패턴(구버전/백업/복사본 추정)' });
-        } else if (stat.size >= largeThresholdBytes || DATA_EXTS.has(ext)) {
-          if (additions.size < 30) {
-            const slash = rel.indexOf('/');
-            additions.add(slash < 0 ? '*' + path.extname(rel) : rel.slice(0, slash + 1));
-          }
-          materials.push({ ...item, reason: stat.size >= largeThresholdBytes ? `대용량(${(stat.size / 1048576).toFixed(1)} MiB)` : `자료/바이너리 확장자(${ext})` });
-        } else {
-          codeGit.push(item);
+        const group = OLD_NAME_RE.test(ent.name) ? suspectedOld :
+          stat.size >= largeThresholdBytes || DATA_EXTS.has(ext) ? materials : codeGit;
+        if (group === materials && additions.size < 30) {
+          const slash = rel.indexOf('/');
+          additions.add(slash < 0 ? '*' + path.extname(rel) : rel.slice(0, slash + 1));
         }
+        if (!group.preview(stat.size)) continue;
+        const item = { path: rel, size: stat.size, mtime: new Date(stat.mtimeMs).toISOString() };
+        if (hash) item.sha256 = hash;
+        if (group === suspectedOld) item.reason = '파일명 패턴(구버전/백업/복사본 추정)';
+        if (group === materials) item.reason = stat.size >= largeThresholdBytes ? `대용량(${(stat.size / 1048576).toFixed(1)} MiB)` : `자료/바이너리 확장자(${ext})`;
+        group.items.push(item);
       }
     }
     walk(real);

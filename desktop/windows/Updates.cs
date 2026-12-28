@@ -14,6 +14,25 @@ namespace AccStudio
         public string version { get; set; }
         public long @checked { get; set; }
         internal string Key => id + "-" + version + "-" + sha;
+
+        // The engine publishes by rename. Close the handle before parsing
+        // and compare the actual text, including same-size replacements.
+        string source;
+        internal static EngineUpdate Read(string path, int pid, EngineUpdate previous)
+        {
+            try {
+                string text;
+                using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+                using (var reader = new StreamReader(file)) text = reader.ReadToEnd();
+                if (previous?.pid == pid && previous.source == text) return previous;
+                var current = Runtime.Parse<EngineUpdate>(text);
+                if (current == null || current.pid != pid || (current.version != null && !AppUpdates.Stable(current.version)))
+                    return null;
+                if (text.Length <= 4096) current.source = text;
+                return current;
+            }
+            catch (Exception) { return null; }
+        }
     }
     internal sealed class UpdateSettings
     {
@@ -24,6 +43,7 @@ namespace AccStudio
     {
         readonly System.Windows.Forms.Timer updateClock = new System.Windows.Forms.Timer { Interval = 2500 };
         readonly CancellationTokenSource cancelDownload = new CancellationTokenSource();
+        readonly string engineStatus = Path.Combine(Runtime.Data, "engine-update.json");
         readonly string enginePrefs = Path.Combine(Runtime.Data, "engine-preferences.json");
 #if INTEGRATION
         readonly bool updatesEnabled = true; // No external checks in WindowTest.
@@ -54,9 +74,8 @@ namespace AccStudio
 
         void ReadEngineUpdate()
         {
-            var current = OwnServer ? Runtime.Read<EngineUpdate>(Path.Combine(Runtime.Data, "engine-update.json")) : null;
-            if (current != null && (current.pid != status.pid || (current.version != null && !AppUpdates.Stable(current.version))))
-                current = null;
+            var current = OwnServer ? EngineUpdate.Read(engineStatus, status.pid, engineUpdate) : null;
+            if (current == engineUpdate) return;
             if (engineUpdate?.@checked == current?.@checked && engineUpdate?.state == current?.state &&
                 engineUpdate?.Key == current?.Key && engineUpdate?.pid == current?.pid) return;
             engineUpdate = current;
@@ -136,7 +155,7 @@ namespace AccStudio
             PaintPanel();
             try {
                 if (!appOffer.Same(await AppUpdates.Latest())) throw new InvalidDataException();
-                using (var file = new FileStream(download, FileMode.Open, FileAccess.Read, FileShare.Read, 131072,
+                using (var file = new FileStream(download, FileMode.Open, FileAccess.Read, FileShare.Read, AppUpdates.BufferSize,
                     FileOptions.SequentialScan)) {
                     await Task.Run(() => AppUpdates.Verify(file, appOffer.Asset));
                     if (closing || pending || question != null) return;

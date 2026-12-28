@@ -31,21 +31,31 @@
       '<span class="meter"><i class="' + a + '" style="width:' + (has ? Math.min(100, e.percent) : 0) + '%"></i>' + tick + '</span>' +
       '<span class="is">' + (has ? esc(line(e)) : '—') + '</span></div>';
   }
+  var menu, menuHTML;
   function render() {
     var btn = el('ctxBtn'); if (!btn) return;
     var best = null, reset = (cu.data && cu.data.resetTokens) || 0, hot = false;
     picked().forEach(function (a) { var e = entryOf(a); if (e && e.used != null && e.percent != null && (!best || e.percent > best.percent)) best = e; if (e && e.used != null && reset > 0 && e.used >= reset) hot = true; });
-    el('ctxPct').textContent = best ? best.percent + '%' : '—';
-    btn.querySelector('.meter i').style.width = (best ? Math.min(100, best.percent) : 0) + '%';
+    var pct = el('ctxPct'), bar = btn.querySelector('.meter i');
+    var label = best ? best.percent + '%' : '—', width = (best ? Math.min(100, best.percent) : 0) + '%';
+    if (pct.textContent !== label) pct.textContent = label;
+    if (bar.style.width !== width) bar.style.width = width;
     btn.classList.toggle('hot', hot);
     var head = T('컨텍스트 사용률');
     var tip = best ? head + ' · ' + NAME[best.agent] + ' · ' + line(best) + (best.estimated ? ' · ' + T('추정') : '') : head + ' · —';
     if (hot) tip += '\n' + T('새 세션 기준({0} 토큰)을 넘어 다음 턴은 새 세션으로 이어갑니다', fmt(reset));
-    btn.title = tip; btn.setAttribute('aria-label', tip);
+    if (btn.title !== tip) btn.title = tip;
+    if (btn.getAttribute('aria-label') !== tip) btn.setAttribute('aria-label', tip);
     var shown = AG.filter(function (a) { return a !== 'antigravity' || !(state.meta && state.meta.agy === false); });
-    el('ctxMenu').innerHTML = '<div class="mh">' + esc(head) + (reset > 0 ? ' <small>' + esc(T('눈금 = 새 세션 기준 {0} 토큰', fmt(reset))) + '</small>' : '') + '</div>' + shown.map(row).join('');
+    var target = el('ctxMenu'), html = '<div class="mh">' + esc(head) + (reset > 0 ? ' <small>' + esc(T('눈금 = 새 세션 기준 {0} 토큰', fmt(reset))) + '</small>' : '') + '</div>' + shown.map(row).join('');
+    if (menu !== target || html !== menuHTML) {
+      target.innerHTML = html;
+      menu = target; menuHTML = html;
+    }
   }
+  var pending = false;
   function load() {
+    clearTimeout(cu.timer); cu.timer = null; pending = false;
     var root = rootNow(), seq = ++cu.seq; cu.root = root;
     if (!root) { cu.data = null; render(); return; }
     fetch('/api/context-usage?root=' + encodeURIComponent(root)).then(function (r) { return r.json(); }).then(function (j) {
@@ -55,7 +65,16 @@
   }
   /* a conversation or a model was picked: ask again only when the conversation changed */
   function show() { if (rootNow() !== cu.root) load(); else render(); }
-  function later() { clearTimeout(cu.timer); cu.timer = setTimeout(load, 300); }
+  function later() {
+    pending = true;
+    clearTimeout(cu.timer);
+    if (!document.hidden) cu.timer = setTimeout(load, 300);
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (!pending) return;
+    if (document.hidden) { clearTimeout(cu.timer); cu.timer = null; }
+    else load();
+  });
   function listen(es) {
     es.addEventListener('ctx.usage', function () { if (rootNow()) later(); });
     es.addEventListener('job.done', function () { if (rootNow()) later(); });

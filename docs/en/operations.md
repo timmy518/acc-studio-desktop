@@ -399,6 +399,18 @@ Recovery from a writer lock runs only before dispatch in an ordinary local Codex
 
 ## Running the tests
 
+### How ACC adjusts background work
+
+ACC checks available CPU capacity, memory and JavaScript heap space when work arrives. It reuses that reading for five seconds. It scales down as soon as it detects pressure and waits for two healthy readings before scaling up. These checks run locally and require no configuration.
+
+- File snapshots and history reads use separate queues. With one CPU, snapshots run one at a time. Two history reads can overlap while memory permits. Idle workers release their memory. File scans adapt to storage latency and keep the original order of results.
+- Search releases idle readers sooner on smaller machines. The file splitter includes a WebAssembly implementation built from C and a JavaScript fallback. Both read the same stored files.
+- Long conversations keep their messages available for search and copying. Supported browsers can skip layout for off-screen cards. While an answer arrives, the window reuses complete paragraphs and updates the part still being written.
+
+ACC keeps the selected models, reasoning effort and concurrency settings. The number of background readers has no effect on how many model requests you can start.
+
+Run `npm run test:low` to check the adaptive paths with one test file at a time and a 128 MiB limit on V8 old space. The full test run includes this check. It exercises memory pressure and fallback behavior. Browser rendering and storage latency still depend on the device.
+
 ### Measuring performance and investigating delays
 
 Run these commands on the same machine after other tests finish. The benchmark uses temporary directories and synthetic data. It needs no real conversations or models. The `--baseline` flag executes code from the directory you specify, so use a trusted previous checkout.

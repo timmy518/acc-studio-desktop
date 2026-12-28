@@ -62,21 +62,32 @@ function appender(file) {
 
 function* liveChildUsage({ getUsageLog, codexChildren, codexChildTotals }, checked) {
   if (!codexChildren.children.size) return;
-  let owners;
+  // Resolve only ancestors we need. Scan backwards so the latest account
+  // wins (including a missing account), and stop after the last match.
+  // Keep this local: both ancestry and the ledger can change between calls.
+  const pending = [], wanted = new Set(), owners = new Map();
   for (const child of codexChildren.children.values()) {
-    // ChildSessions replaces the object on size or modification changes.
     if (checked?.has(child)) continue;
-    // Skip the ledger scan when all children are unchanged. Rebuild on
-    // demand so a replacement ledger or changed account stays visible.
-    if (!owners) {
-      owners = new Map();
-      for (const r of getUsageLog()) if (r.agent === 'codex' && r.session_id) owners.set(r.session_id, r.account);
-    }
     const line = codexChildren.lineage(child.id);
-    if (!line || !owners.has(line.ancestor)) continue;
+    if (!line || !line.ancestor) continue;
+    pending.push({ child, ancestor: line.ancestor });
+    wanted.add(line.ancestor);
+  }
+  if (!wanted.size) return;
+  const rows = getUsageLog();
+  if (Array.isArray(rows)) {
+    for (let i = rows.length - 1; i >= 0 && wanted.size; i--) {
+      const r = rows[i];
+      if (r.agent === 'codex' && wanted.delete(r.session_id)) owners.set(r.session_id, r.account);
+    }
+  } else {
+    for (const r of rows) if (r.agent === 'codex' && wanted.has(r.session_id)) owners.set(r.session_id, r.account);
+  }
+  for (const { child, ancestor } of pending) {
+    if (!owners.has(ancestor)) continue;
     const t = codexChildTotals(child);
     if (!t) continue;
-    yield { thread: child.id, ...(owners.get(line.ancestor) && { account: owners.get(line.ancestor) }), ts: t.at || child.last_ts, model: t.model || '',
+    yield { thread: child.id, ...(owners.get(ancestor) && { account: owners.get(ancestor) }), ts: t.at || child.last_ts, model: t.model || '',
       input: t.input, cached: t.cached, cache_write: t.cache_write ?? 0, output: t.output };
     checked?.add(child);
   }
@@ -94,11 +105,12 @@ function createChildUsageLog({ STATE_DIR, getUsageLog, codexChildren, codexChild
     if (typeof r.thread !== 'string' || !/^[a-f0-9]{64}$/.test(r.thread) ||
         typeof r.ts !== 'string' || typeof r.model !== 'string' ||
         fields.some(k => !Number.isSafeInteger(r[k]) || r[k] < 0)) return false;
+    const prev = latest.get(r.thread);
+    // The usual poll repeats identical counters. Only increases need dates.
+    if (!fields.some(k => r[k] > (prev?.[k] || 0))) return false;
     const at = Date.parse(r.ts);
     if (!Number.isFinite(at)) return false;
-    const prev = latest.get(r.thread);
     if (prev && (at < Date.parse(prev.ts) || fields.some(k => r[k] < prev[k]))) return false;
-    if (!fields.some(k => r[k] > (prev?.[k] || 0))) return false;
     // The CLI reports cumulative counters. Replay each increase once on the
     // day and model observed, without moving older usage to the latest day.
     const key = r.thread + '|' + kstDay(r.ts) + '|' + r.model;
@@ -137,13 +149,12 @@ function createUsageLog({ STATE_DIR, USAGE_FILE, CODEX_SESSIONS, readHead, num, 
       let entries;
       try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return null; }
       for (const entry of entries) {
-        const file = path.join(dir, entry.name);
         if (entry.isDirectory()) {
           if (depth >= 4) continue;
-          const match = find(file, depth + 1);
+          const match = find(path.join(dir, entry.name), depth + 1);
           if (match) return match;
         } else if (entry.name.includes(sessionId) && entry.name.endsWith('.jsonl')) {
-          return file;
+          return path.join(dir, entry.name);
         }
       }
       return null;

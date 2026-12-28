@@ -5,6 +5,9 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { canonicalPath, isUnc } = require('./request-trust');
 const { T } = require('./i18n');
+const zlib = require('node:zlib');
+const { selectorFor } = require('./shared-log');
+const { resourceBudget } = require('./resource-budget');
 
 // A recorded version takes precedence. Only the final fallback inspects the working tree.
 function gitDiff(cwd, absFile, realFile) {
@@ -288,8 +291,37 @@ function createHistoryRoutes({
     return sendList(req, res, rows.length, { now: new Date().toISOString(), sessions: rows });
   }
 
+  // Keep separate slots so an ordinary sidebar poll cannot evict a long
+  // history between clicks. Authorize and select rows on every request.
+  const lists = { entries: {}, sessions: {} };
+  function listBody(data, key) {
+    const slot = lists[key], rows = data[key];
+    const tight = resourceBudget().level === 'low';
+    const limit = (key === 'entries' ? (tight ? 1792 : 3840) : 256) * 1024;
+    if (slot.value && slot.value.bytes.length > limit) {
+      clearTimeout(slot.expiry);
+      slot.value = null;
+    }
+    const recent = slot.value;
+    const indexed = data.entries && cache.select && selectorFor?.(cache.entries) === cache.select;
+    if (indexed && recent?.source?.deref() === cache.entries && recent.rows.length === rows.length &&
+        rows.every((row, i) => row === recent.rows[i])) return recent;
+
+    // Session discovery and older hosts may return mutable rows. Only reuse
+    // their compressed bytes after comparing the entire serialized list.
+    const text = JSON.stringify(rows) + '}';
+    if (text.length > limit || Buffer.byteLength(text) > limit) return { text };
+    const bytes = Buffer.from(text);
+    if (!indexed && recent && bytes.equals(recent.bytes)) return recent;
+    const value = slot.value = { bytes };
+    if (indexed) { value.source = new WeakRef(cache.entries); value.rows = rows; }
+    clearTimeout(slot.expiry);
+    slot.expiry = setTimeout(() => { slot.value = null; }, tight ? 8000 : 15000).unref();
+    return value;
+  }
+
   // Avoid the zlib queue and even parsing Accept-Encoding for the common
-  // empty/one-row poll. Neither a timestamp nor a body is cached here.
+  // empty/one-row poll. Small replies use the original serializer.
   function sendList(req, res, count, data) {
     if (req.method !== 'GET' || count < 10) return json(res, 200, data);
     const encodings = String(req.headers?.['accept-encoding'] || '').split(',');
@@ -297,16 +329,41 @@ function createHistoryRoutes({
       const match = /^\s*gzip\s*(?:;\s*q=(0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?\s*$/i.exec(value);
       return match && (match[1] === undefined || Number(match[1]) > 0);
     });
+    if (count >= (data.sessions ? 96 : 256) && count <= 16384 && (accepts || (data.entries && json.serialized))) {
+      if (res.destroyed || res.writableEnded) return;
+      const { entries, sessions, ...meta } = data;
+      const key = entries ? 'entries' : 'sessions';
+      const prefix = Buffer.from(JSON.stringify(meta).slice(0, -1) + ',"' + key + '":');
+      // An off-page Send partner can contribute a large projection. Never
+      // compress a large, changing header on the main thread.
+      if (accepts && prefix.length > 65535) return sendCompressed(res, data);
+      const body = listBody(data, key);
+      if (accepts) return sendCompressed(res, data, body, prefix);
+      return json.serialized(res, 200, body.text ? prefix + body.text : Buffer.concat([prefix, body.bytes]));
+    }
     if (!accepts) return json(res, 200, data);
     return sendCompressed(res, data);
   }
 
-  async function sendCompressed(res, data) {
-    const body = JSON.stringify(data);
-    // Keep compression off the event loop. No store or validator shared
-    // across requests, and no changes to the JSON schema or current time.
-    const compressed = await new Promise(resolve => {
-      require('node:zlib').gzip(body, { level: 1 }, (err, bytes) => resolve(err ? null : bytes));
+  // One gzip member, so strict decoders also see the entire response.
+  // Z_SYNC_FLUSH ends the changing prefix on a byte boundary. The final
+  // DEFLATE blocks are independent, and the trailer covers both parts.
+  async function encodeList(body, prefix) {
+    body.pending ??= new Promise(resolve => {
+      zlib.deflateRaw(body.bytes, { level: 3 }, (err, bytes) => resolve(err ? null : bytes));
+    });
+    const blocks = await body.pending;
+    if (!blocks) { body.pending = null; return null; }
+    const header = zlib.gzipSync(prefix, { level: 0, finishFlush: zlib.constants.Z_SYNC_FLUSH });
+    const trailer = Buffer.allocUnsafe(8);
+    trailer.writeUInt32LE(zlib.crc32(body.bytes, zlib.crc32(prefix)), 0);
+    trailer.writeUInt32LE(prefix.length + body.bytes.length, 4);
+    return Buffer.concat([header, blocks, trailer]);
+  }
+
+  async function sendCompressed(res, data, body, prefix) {
+    const compressed = body?.bytes ? await encodeList(body, prefix).catch(() => null) : await new Promise(resolve => {
+      zlib.gzip(body ? prefix + body.text : JSON.stringify(data), { level: 1 }, (err, bytes) => resolve(err ? null : bytes));
     });
     if (res.destroyed || res.writableEnded) return;
     if (!compressed) return json(res, 200, data);

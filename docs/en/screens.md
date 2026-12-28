@@ -136,7 +136,7 @@ Once the server has applied the update, choose **⟳ Refresh** to keep your draf
   <img src="../images/en/dark/chat-conv-list.png" alt="Conversation list" width="300">
 </p>
 
-- **＋ New conversation** at the top opens a new conversation instead of continuing this folder's previous session.
+- **＋ New conversation** opens the composer right away. Both new conversation buttons work the same way. The first message waits for the server to confirm a fresh session for this folder. If that step fails, your draft and attachments stay in the composer. Press **Send** to retry. Switching conversations while that confirmation is pending cancels the unsent request and keeps its draft. On smaller screens with limited processing power or memory, the sidebar closes immediately when you start a conversation so you can see the input field.
 - **Find a conversation** searches by title, folder and session id (Ctrl+K).
 - Conversations are grouped into **Pinned**, **Today**, **Yesterday**, **Last 7 days**, **Last 30 days** and **Older**.
 - Each row shows the model tags (Claude, Codex, Antigravity), the name, the role, the first request, the ⌂ folder, the last time, the number of records, **Cross-conversation** (two or more models) and **Made in this window**.

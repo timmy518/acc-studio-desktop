@@ -112,7 +112,7 @@ const options = {
 };
 
 // One cache per handler generation. Script and HTML objects are replaced on
-// language/build changes. A pending compression is shared with the warm-up.
+// language/build changes. Only requested variants are compressed, once per asset.
 function createStaticResponses({ PAGE, pageAssets, i18nScript, live }) {
   const variants = new WeakMap();
   let html;
@@ -144,22 +144,8 @@ function createStaticResponses({ PAGE, pageAssets, i18nScript, live }) {
     return cache[coding];
   }
 
-  // Wait for live-reload to publish the generation before computing its ID.
-  // Limit background work to two streams and leave optional panes on demand.
-  async function warm(coding) {
-    if (live.current?.assets?.pageAssets !== pageAssets) return;
-    await variant(page(), coding);
-    await variant(i18nScript(), coding);
-    for (const [url, asset] of pageAssets) {
-      if (live.current?.assets?.pageAssets !== pageAssets) return;
-      if (PAGE.includes('"' + url + '"')) await variant(asset, coding);
-    }
-  }
-  if (live && 'current' in live) setImmediate(() => {
-    for (const coding of ['br', 'gzip']) warm(coding).catch(() => {}); // optional, retry on request
-  });
-
   async function send(req, res, asset, type, noStore = false, identityOnly = false) {
+    if (res.destroyed || res.writableEnded) return;
     const coding = negotiateEncoding(req.headers['accept-encoding'], identityOnly);
     const vary = String(res.getHeader?.('Vary') || '');
     const varies = /(?:^|,)\s*(?:\*|accept-encoding)\s*(?:,|$)/i.test(vary);
@@ -190,7 +176,7 @@ function createStaticResponses({ PAGE, pageAssets, i18nScript, live }) {
       catch { return send(req, res, asset, type, noStore, true); }
       headers['Content-Encoding'] = coding;
     }
-    if (res.destroyed) return;
+    if (res.destroyed || res.writableEnded) return;
     headers['Content-Type'] = type;
     headers['Content-Length'] = Buffer.byteLength(body);
     res.writeHead(200, headers);

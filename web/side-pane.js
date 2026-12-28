@@ -148,7 +148,6 @@
     strip.addEventListener('wheel', ev => { if (Math.abs(ev.deltaY) > Math.abs(ev.deltaX)) { strip.scrollLeft += ev.deltaY; ev.preventDefault(); } }, { passive: false });
     new MutationObserver(sync).observe(p, { attributes: true, attributeFilter: ['style'] });
     setWide(store.get(WIDE_KEY) === '1', true);
-    paintEmpty();
     return p;
   }
   function sync() {
@@ -169,7 +168,10 @@
     if (typeof sideShow === 'function') sideShow(false); // on a narrow screen the conversation list gives way
     sync();
   }
-  function hide() { const p = panel(); if (p) p.style.display = 'none'; }
+  function hide() {
+    const p = panel();
+    if (p) { p.style.display = 'none'; if (built) sync(); }
+  }
   function setWide(on, quiet) {
     document.body.classList.toggle('sp-wide', !!on);
     if (wideBtn) { wideBtn.textContent = on ? '⤡' : '⤢'; wideBtn.title = on ? T('기본 폭으로 · 대화 영역이 다시 보입니다') : T('넓게 보기 · 대화 영역을 덮습니다'); wideBtn.setAttribute('aria-pressed', String(!!on)); }
@@ -269,7 +271,9 @@
     if (kind.localOnly) api.setLocalOnly(true);
     strip.append(b); body.append(host);
     tabs.push(tab);
-    paintStrip();
+    b.hidden = !inView(tab);
+    if (!b.hidden) strip.hidden = false;
+    else if (tabs.length === 1) strip.hidden = true;
     try { kind.mount(host, api); } catch (e) { console.error(e); host.append(el('div', 'hint', T('이 탭을 그리지 못했습니다: {0}', e.message))); }
     emit('open', { tab: api });
     return tab;
@@ -277,6 +281,8 @@
   function activate(tab) {
     if (!tab || !tabs.includes(tab)) return;
     if (!inView(tab)) { tab.seen = ++seq; persist(); return; } // another conversation's tab: the one picked when that conversation is on screen
+    // A panel switch can hide us before its style observer runs.
+    if (wasShown && !isShown()) sync();
     if (active && active !== tab) {
       active.el.setAttribute('aria-selected', 'false'); active.host.hidden = true;
       const k = kinds.get(active.type); if (k.hide && isShown()) try { k.hide(active.host, active.api); } catch (e) { console.error(e); }
@@ -310,14 +316,15 @@
   function paintStrip() {
     if (!strip) return;
     let any = false;
-    for (const t of tabs) { const here = inView(t); t.el.hidden = !here; if (here) any = true; }
+    for (const t of tabs) { const here = inView(t); if (t.el.hidden === here) t.el.hidden = !here; if (here) any = true; }
     strip.hidden = !any;
   }
   function applyView() {
     const v = currentConv();
     if (!built) { viewOf = v; return; }
-    paintStrip();
     if (viewOf === v) return;
+    if (wasShown && !isShown()) sync();
+    paintStrip();
     viewOf = v;
     if (active && active.conv !== v) {
       const was = active, k = kinds.get(was.type);
@@ -434,7 +441,7 @@
     return b;
   }
   function paintEmpty() {
-    if (!empty) return;
+    if (!empty || !isShown()) return;
     const none = !active;
     empty.hidden = !none;
     if (!none) return;
@@ -447,12 +454,14 @@
     if (!conv) list.append(el('div', 'hint', T('대화를 고르면 그 대화의 턴이 고친 파일이 여기에 나옵니다.')));
     else {
       list.append(el('div', 'hint', T('불러오는 중…')));
-      discussedFiles(conv).then(files => {
-        if (stamp !== paintEmpty.n) return;
+      // open() may pick a tab just after showing the pane.
+      const stale = () => stamp !== paintEmpty.n || active || !isShown() || currentConv() !== conv;
+      Promise.resolve().then(() => stale() ? [] : discussedFiles(conv)).then(files => {
+        if (stale()) return;
         list.textContent = '';
         if (!files.length) list.append(el('div', 'hint', T('이 대화의 턴 기록에 파일이 없습니다(이 창에서 보낸 턴만 기록됩니다).')));
         for (const f of files.slice(0, 200)) list.append(fileRow(f, conv));
-      }).catch(() => { if (stamp === paintEmpty.n) { list.textContent = ''; list.append(el('div', 'hint', T('목록을 불러오지 못했습니다.'))); } });
+      }).catch(() => { if (!stale()) { list.textContent = ''; list.append(el('div', 'hint', T('목록을 불러오지 못했습니다.'))); } });
     }
     empty.append(el('h3', null, T('경로로 열기')));
     const row = el('div', 'row act'), inp = el('input'); inp.type = 'text'; inp.className = 'sp-pathin';
@@ -605,17 +614,20 @@
       let j = null;
       try { const r = await fetch('/api/file?' + q, { cache: 'no-store' }); j = await r.json().catch(() => null); if (!j) j = { ok: false, error: T('서버에서 답을 받지 못했습니다. (HTTP {0})', r.status) }; }
       catch { j = { ok: false, error: T('서버에 연결하지 못했습니다.') }; }
-      if (mine !== st.loading) return;
+      if (mine !== st.loading || st.closed) return;
       st.data = j; st.rendered = '';
       if (j.ok) { tab.setTitle(j.name || baseName(a.path), j.path); paintWhere(j.path); host.dataset.dir = dirName(j.path); }
       if (!st.view) st.view = a.view === 'diff' && a.diff ? 'diff' : j.kind === 'text' && MD_EXT.test(j.name || '') && !a.line ? 'preview' : 'source';
       render();
-      if (again) view.scrollTop = keep;
+      if (again) { if (st.pendingRender) st.keep = keep; else view.scrollTop = keep; }
     }
     st.load = load;
 
     function setNotes(list) { notes.textContent = ''; for (const n of list) if (n) notes.append(n instanceof Node ? n : el('div', 'hint', n)); }
     function render() {
+      if (st.closed || !st.data) return;
+      st.pendingRender = document.hidden || !tab.visible();
+      if (st.pendingRender) return;
       const d = st.data || {}, a = tab.args, text = d.ok && d.kind === 'text';
       const can = { diff: !!a.diff, source: true, preview: text && MD_EXT.test(d.name || '') };
       if (!can[st.view]) st.view = 'source';
@@ -679,11 +691,13 @@
       let lines = null;
       const lang = langOf(d.name);
       if (lang && text.length <= HL_MAX) lines = highlight(text, lang);
-      if (!lines) lines = text.split('\n').map(s => esc(s));
+      const plain = !lines;
+      if (plain) lines = text.split('\n');
       if (lines.length > 1 && lines[lines.length - 1] === '' && text.endsWith('\n')) lines.pop();
       if (lang && text.length > HL_MAX) info.push(T('파일이 커서 색 구분 없이 보여 줍니다.'));
       const total = lines.length;
       if (total > LINE_CAP) { info.push(T('줄이 많아 앞 {0}줄만 보여 줍니다(전체 {1}줄).', LINE_CAP.toLocaleString(), total.toLocaleString())); lines.length = LINE_CAP; }
+      if (plain) lines = lines.map(s => esc(s));
       setNotes(info);
       const parts = [];
       for (let i = 0; i < lines.length; i += BLOCK) {
@@ -706,27 +720,38 @@
       const src = view.querySelector('.sp-src');
       if (!src || !line) return;
       for (const x of src.querySelectorAll('.sp-l.hl')) x.classList.remove('hl');
-      const at = n => { const b = src.querySelectorAll('.sp-blk')[Math.floor((n - 1) / BLOCK)]; return b ? b.children[(n - 1) % BLOCK] : null; };
+      const blocks = src.querySelectorAll('.sp-blk');
+      const at = n => { const b = blocks[Math.floor((n - 1) / BLOCK)]; return b ? b.children[(n - 1) % BLOCK] : null; };
       const first = at(line);
       if (!first) return;
       for (let n = line; n <= Math.max(line, Math.min(end || line, line + 500)); n++) { const x = at(n); if (x) x.classList.add('hl'); }
       /* by the boxes on screen: a block with content-visibility is the line's offsetParent, so offsetTop would be inside the block */
-      const go = () => { view.scrollTop = Math.max(0, view.scrollTop + first.getBoundingClientRect().top - view.getBoundingClientRect().top - Math.round(view.clientHeight / 3)); };
-      go(); requestAnimationFrame(() => { go(); requestAnimationFrame(go); });
+      const go = () => {
+        if (st.closed || !tab.visible() || st.jumped !== line || !first.isConnected) return;
+        view.scrollTop = Math.max(0, view.scrollTop + first.getBoundingClientRect().top - view.getBoundingClientRect().top - Math.round(view.clientHeight / 3));
+      };
       st.jumped = line;
+      go(); requestAnimationFrame(() => { go(); requestAnimationFrame(go); });
     }
     async function renderDiff() {
       const a = tab.args, dd = a.diff || {};
       setNotes([]); view.textContent = '';
       view.append(el('div', 'hint sp-pad', T('변경을 불러오는 중…')));
-      const key = JSON.stringify(dd);
+      const key = JSON.stringify(dd), request = st.diffRequest = {};
       if (!st.diff || st.diffKey !== key) {
         const q = new URLSearchParams();
         if (dd.cwd) q.set('cwd', dd.cwd); if (dd.file) q.set('file', dd.file); if (dd.ver) q.set('version', dd.ver); if (dd.rel) q.set('rel', dd.rel); if (dd.sid) q.set('session', dd.sid);
-        try { const [r] = await Promise.all([fetch('/api/diff?' + q, { cache: 'no-store' }).then(x => x.json()), loadDiffLib()]); st.diff = r; st.diffKey = key; }
-        catch { st.diff = { error: T('변경을 불러오지 못했습니다.') }; st.diffKey = ''; }
+        try {
+          const [r] = await Promise.all([fetch('/api/diff?' + q, { cache: 'no-store' }).then(x => x.json()), loadDiffLib()]);
+          if (st.closed || request !== st.diffRequest) return;
+          st.diff = r; st.diffKey = key;
+        } catch {
+          if (st.closed || request !== st.diffRequest) return;
+          st.diff = { error: T('변경을 불러오지 못했습니다.') }; st.diffKey = '';
+        }
       }
       if (st.view !== 'diff') return;
+      if (document.hidden || !tab.visible()) { st.pendingRender = true; return; }
       const j = st.diff;
       view.textContent = '';
       if (j.note || j.file) setNotes([[j.file, j.note].filter(Boolean).join(' · ')]);
@@ -744,7 +769,14 @@
       if (j.version) { const lk = el('a', 'sm sp-more', T('작업 기록에서 크게 보기 ↗')); lk.href = '/versions#' + encodeURIComponent(j.version); view.append(lk); }
     }
     st.render = render; st.jump = jump;
-    load();
+    st.resume = () => {
+      if (st.closed || document.hidden || !tab.visible()) return;
+      if (!st.loading) return load();
+      if (st.pendingRender) {
+        render();
+        if (st.keep != null) { view.scrollTop = st.keep; delete st.keep; }
+      } else if (tab.args.line && st.rendered === 'source') jump(tab.args.line, tab.args.end);
+    };
   }
 
   register({
@@ -757,14 +789,22 @@
     update(host, tab, args) { // the same file again: a new line to go to, or a turn's change to show
       const st = tab.data, a = tab.args;
       if (args.conv && !a.conv) a.conv = args.conv;
-      if (args.diff) { a.diff = args.diff; st.view = 'diff'; st.diff = null; }
+      if (args.diff) { a.diff = args.diff; st.view = 'diff'; st.diff = null; st.diffRequest = null; }
       a.line = args.line || 0; a.end = args.end || 0;
-      if (a.line && st.view !== 'source' && st.data && st.data.kind === 'text' && !args.diff) st.view = 'source';
-      if (!st.render) return;
+      if (a.line && st.view !== 'source' && (!st.data || st.data.kind === 'text') && !args.diff) st.view = 'source';
+      if (!st.data) return;
       if (args.diff || st.rendered !== st.view) st.render();
       else if (a.line) st.jump(a.line, a.end);
     },
-    show(host, tab) { const st = tab.data; if (st.jump && tab.args.line && st.rendered === 'source') requestAnimationFrame(() => st.jump(tab.args.line, tab.args.end)); }
+    // Wait until restoration has picked its final tab before reading a file.
+    show(host, tab) { if (tab.data.resume) queueMicrotask(tab.data.resume); },
+    unmount(host, tab) { tab.data.closed = true; }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && active?.type === 'file') {
+      const st = active.api.data;
+      if (!st.loading || st.pendingRender) st.resume?.();
+    }
   });
 
   // ⚙ 「옆 패널」: the heading shows while at least one of its rows (.sp-set, shown by the tab kinds that are on) is shown

@@ -28,15 +28,33 @@ function createCliRecords({ versions, turnCtx }) {
     try { versions.event(job.version,type,body); } catch(e) { job.versionError=e.message; }
   }
 
+  const previewLimit = 4000;
+  function toolText(content, studio) {
+    if (typeof content === 'string') return content;
+    if (!Array.isArray(content)) return '';
+    // One extra character distinguishes an exact fit from a truncated preview.
+    const parts = [];
+    let length = 0;
+    for (const part of content) {
+      const value = part?.type === 'text' ? part.text : part?.content?.type === 'text' ? part.content.text : '';
+      if (!value) continue;
+      const text = String(value);
+      if (parts.length) length++;
+      parts.push(studio ? text : text.slice(0, previewLimit + 1 - length));
+      length += text.length;
+      if (!studio && length > previewLimit) break;
+    }
+    return parts.join('\n');
+  }
+
   function versionToolResult(job, toolId, state, content, exitCode) {
     // The turn index always receives the original output. Ordinary version records keep a preview.
     if (turnCtx && job.tc) turnCtx.toolResult(job, toolId == null ? '' : String(toolId), state, content, exitCode);
     if (!job.version) return;
-    const text = typeof content === 'string' ? content : Array.isArray(content) ?
-      content.map(part => part?.type === 'text' ? part.text : part?.content?.type === 'text' ? part.content.text : '').filter(Boolean).join('\n') : '';
+    const text = toolText(content, job.studio);
     versionEvent(job, 'tool.result', {
-      toolId, state, exitCode: exitCode ?? null, output: job.studio ? text : text.slice(0, 4000),
-      truncated: !job.studio && text.length > 4000,
+      toolId, state, exitCode: exitCode ?? null, output: job.studio ? text : text.slice(0, previewLimit),
+      truncated: !job.studio && text.length > previewLimit,
       ...(job.studio && content != null && typeof content !== 'string' ? { reported: content } : {}),
     });
     if (job.studio && versions.active.has(job.version)) {
@@ -122,7 +140,7 @@ function createCliEvents({
       claudeSubs.subMessage(job, par, o);
       for (const c of o.message.content) {
         if (!c) continue;
-        if (c.type === 'text' && String(c.text || '').trim()) subStep(job, par, { kind: 'say', label: c.text.trim().split('\n')[0], detail: c.text.trim() });
+        if (c.type === 'text' && String(c.text || '').trim()) subStep(job, par, { kind: 'say', label: c.text.trim().split('\n', 1)[0], detail: c.text.trim() });
         else if (c.type === 'thinking' && c.thinking) subStep(job, par, { kind: 'think', label: stepFirst(c.thinking.trim()), detail: c.thinking.trim() });
         else if (c.type === 'tool_use') {
           if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(c.name) && c.input && c.id) { const file = c.input.file_path || c.input.notebook_path; addFile(job, file, c.name === 'Write' ? 'write' : 'edit'); rememberToolFile(job, c.id, file); }

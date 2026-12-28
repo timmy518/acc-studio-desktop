@@ -33,10 +33,13 @@
   function shareSelection() {
     const d = document.documentElement.dataset;
     const c = typeof state === 'object' && state && state.sel;
-    d.accChrome = 'v1';
-    d.accConversation = st.info?.chrome && c?.root && c.root !== '*' ? c.root : '';
-    d.accGemini = st.info?.control && c?.root && c.root !== '*' ? c.root : '';
-    d.accTitle = d.accConversation || d.accGemini ? String(c.name || c.title || '').slice(0, 100) : '';
+    const root = c?.root && c.root !== '*' ? c.root : '';
+    const conv = st.info?.chrome ? root : '', gemini = control() ? root : '';
+    const title = conv || gemini ? String(c.name || c.title || '').slice(0, 100) : '';
+    if (d.accChrome !== 'v1') d.accChrome = 'v1';
+    if (d.accConversation !== conv) d.accConversation = conv;
+    if (d.accGemini !== gemini) d.accGemini = gemini;
+    if (d.accTitle !== title) d.accTitle = title;
   }
   window.addEventListener('agentchat:select', shareSelection);
   shareSelection();
@@ -70,7 +73,7 @@
   }
   function one(s) {
     let tab = st.map.get(s.id);
-    if (!tab && s.req) { const t = SidePane.tabs().find(x => x.type === 'browser' && x.data.key === s.req && !x.data.sid); if (t) { adopt(t, s.id); tab = t; } }
+    if (!tab && s.req) { const t = SidePane.tabs().find(x => x.type === 'browser' && x.data.key === s.req && !x.data.sid); if (t) return adopt(t, s); }
     if (!tab) {
       if (st.dismissed.has(s.id) || !st.registered) return null;
       tab = SidePane.open('browser', { id: s.id, title: s.title || '' }, { show: false, focus: false, conv: s.conv || '' });
@@ -78,10 +81,13 @@
     paint(tab, s);
     return tab;
   }
-  function adopt(tab, sid) {
+  function adopt(tab, state) {
     const d = tab.data;
-    d.sid = sid; st.map.set(sid, tab);
+    d.sid = state.id; st.map.set(d.sid, tab);
+    // Use the server dimensions for the very first stream.
+    paint(tab, state);
     if (tab.visible()) start(tab);
+    return tab;
   }
 
   // ---- the kind ----
@@ -106,6 +112,7 @@
       newTab: { label: T('Chrome 탭 연결'), hint: T('로그인한 Chrome 탭 하나를 이 대화에 연결합니다') },
       mount: chromePanel,
       show(_host, tab) { tab.data.refresh?.(); },
+      hide(_host, tab) { tab.data.pause?.(); },
       unmount(_host, tab) { tab.data.dispose?.(); }
     });
   }
@@ -138,7 +145,7 @@
     actions.append(create, copy, stop);
     const info = el('p', 'sb-chrome-info');
     box.append(el('small', '', 'ACC STUDIO  /  CHROME'), el('h2', '', T('Chrome 탭 연결')), intro, download, steps, status, origin, info, field, actions);
-    let current = '', disposed = false, busy = false, timer, queued;
+    let current = '', disposed = false, busy = false, timer, queued, lastStatus;
     function readiness() {
       const d = document.documentElement.dataset;
       const ready = !current && !!st.info?.chrome && d.accReady === 'v1' && d.accConversation === tab.conv;
@@ -156,7 +163,7 @@
       steps.hidden = ready || !!current;
     }
     const readinessObserver = new MutationObserver(readiness);
-    readinessObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-acc-ready', 'data-acc-conversation'] });
+    const visible = () => !disposed && !document.hidden && tab.visible();
     function paint(data) {
       const waiting = data.state === 'waiting', paired = data.state === 'connected';
       if (data.id !== current || !waiting) field.value = '';
@@ -178,7 +185,7 @@
       readiness();
     }
     async function update(op = 'chrome-status') {
-      if (disposed) return;
+      if (disposed || (op === 'chrome-status' && !visible())) return;
       if (busy) {
         if (op !== 'chrome-status') queued = { op, id: current };
         return;
@@ -192,14 +199,18 @@
         if (r.code && r.id && op === 'chrome-pair') post('chrome-close', { conv: tab.conv, id: r.id });
         return;
       }
-      create.disabled = stop.disabled = false;
-      if (r.ok) paint(r);
+      if (op !== 'chrome-status') create.disabled = stop.disabled = false;
+      // Never cache the one-time code. Readiness has a separate observer.
+      const key = r.ok && !r.code && op === 'chrome-status'
+        ? JSON.stringify([r.id, r.state, r.origin, r.pending, r.account, r.managed]) : null;
+      if (r.ok) { if (!key || key !== lastStatus) paint(r); }
       else if (r.code === 'view-only') { field.value = ''; tab.close(); refresh(); return; }
       else status.textContent = r.error || T('서버에 연결하지 못했습니다.');
+      lastStatus = key;
       const action = queued;
       queued = null;
       if (action && action.id === current && r.ok) return update(action.op);
-      timer = setTimeout(() => { if (tab.visible()) update(); }, 2000);
+      if (visible()) timer = setTimeout(() => update(), 2000);
     }
     create.onclick = () => update('chrome-pair');
     stop.onclick = () => update('chrome-close');
@@ -207,16 +218,23 @@
       try { await navigator.clipboard.writeText(field.value); say(T('코드를 복사했습니다.')); }
       catch { field.select(); say(T('선택한 코드를 직접 복사하세요.')); }
     };
-    tab.data.refresh = () => update();
-    tab.data.dispose = () => {
-      disposed = true;
+    tab.data.refresh = () => {
+      if (!visible()) return;
+      readinessObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-acc-ready', 'data-acc-conversation'] });
+      readiness();
+      update();
+    };
+    tab.data.pause = () => {
       readinessObserver.disconnect();
       clearTimeout(timer);
+    };
+    tab.data.dispose = () => {
+      disposed = true;
+      tab.data.pause();
       field.value = '';
       if (current && st.info?.chrome) post('chrome-close', { conv: tab.conv, id: current });
     };
     paint({});
-    update();
   }
   function mount(host, tab) {
     const d = tab.data;
@@ -242,27 +260,36 @@
     url.onkeydown = ev => { if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); go(tab); } else if (ev.key === 'Escape') { url.value = (d.state && d.state.url) || ''; url.blur(); } };
     url.onfocus = () => url.select();
     img.onload = () => { if (!d.drawn && img.src !== BLANK) { d.drawn = true; paintHint(tab); } };
-    img.onerror = () => { if (d.streaming) { d.streaming = false; d.retry = setTimeout(() => { if (tab.visible() && !d.streaming) start(tab); }, 2000); } };
-    pointer(tab); keys(tab);
-    d.ro = new ResizeObserver(() => { clearTimeout(d.rt); d.rt = setTimeout(() => resize(tab), 150); });
-    d.ro.observe(screen);
-    paint(tab, d.state || { id: d.sid, url: '', title: tab.args.title || '' });
+    img.onerror = () => {
+      if (!d.streaming) return;
+      stop(tab);
+      if (tab.visible() && !document.hidden) d.retry = setTimeout(() => start(tab), 2000);
+    };
+    d.state = { id: d.sid, url: '', title: tab.args.title || '' };
     paintControl(tab);
   }
   function unmount(host, tab) {
     const d = tab.data;
     d.closed = true;
     stop(host, tab);
-    clearTimeout(d.rt); clearTimeout(d.moveTimer); clearTimeout(d.wheelTimer);
+    clearTimeout(d.moveTimer); clearTimeout(d.wheelTimer);
     d.img.onload = d.img.onerror = null;
-    if (d.ro) d.ro.disconnect();
     if (d.sid && !d.gone) { st.map.delete(d.sid); if (control()) post('close', { tab: d.sid }); else st.dismissed.add(d.sid); }
   }
 
   // ---- the picture ----
   function start(host, tab) {
     tab = tab || host; const d = tab.data;
-    if (!d.sid || d.streaming || d.closed || document.hidden) return;
+    if (d.streaming || d.closed || document.hidden || !tab.visible()) return;
+    if (!d.ro) {
+      pointer(tab); keys(tab);
+      d.ro = new ResizeObserver(() => {
+        if (!d.streaming || document.hidden || !tab.visible()) return;
+        clearTimeout(d.rt); d.rt = setTimeout(() => resize(tab), 150);
+      });
+    }
+    if (!d.sid) return;
+    d.ro.observe(d.screen);
     clearTimeout(d.retry);
     d.streaming = true;
     const s = d.state || {}; d.streamW = s.w; d.streamH = s.h;
@@ -271,17 +298,20 @@
   }
   function stop(host, tab) {
     tab = tab || host; const d = tab.data;
-    clearTimeout(d.retry);
+    clearTimeout(d.retry); clearTimeout(d.rt);
+    d.ro?.disconnect();
     if (!d.streaming) return;
     d.streaming = false;
     d.img.src = BLANK; // ends the stream; the server stops the screencast when nobody watches
   }
   document.addEventListener('visibilitychange', () => {
-    for (const t of SidePane.tabs()) if (t.type === 'browser') { if (document.hidden) stop(t); else if (t.visible()) start(t); }
+    const t = SidePane.active();
+    if (t?.type === 'browser') { if (document.hidden) stop(t); else start(t); }
+    if (t?.type === 'chrome') { if (document.hidden) t.data.pause?.(); else t.data.refresh?.(); }
   });
   function resize(tab, force) {
     const d = tab.data;
-    if (d.closed || !d.sid || !control() || !tab.visible()) return;
+    if (document.hidden || d.closed || !d.sid || !control() || !tab.visible()) return;
     const r = d.screen.getBoundingClientRect();
     const w = Math.round(r.width), h = Math.round(r.height), dpr = Math.min(2, Math.max(1, Math.round((window.devicePixelRatio || 1) * 100) / 100));
     if (w < 50 || h < 50) return;
@@ -305,14 +335,16 @@
     }
     if (!d.url) return;
     if (document.activeElement !== d.url && d.url.value !== url) d.url.value = url;
-    d.back.disabled = !control() || !s.canBack;
-    d.fwd.disabled = !control() || !s.canForward;
+    const back = !control() || !s.canBack, fwd = !control() || !s.canForward;
+    if (d.back.disabled !== back) d.back.disabled = back;
+    if (d.fwd.disabled !== fwd) d.fwd.disabled = fwd;
     const label = s.loading ? T('멈춤') : T('새로 고침');
     if (d.re.title !== label) {
       d.re.textContent = s.loading ? '✕' : '⟳';
       d.re.title = label; d.re.setAttribute('aria-label', label);
     }
-    d.re.disabled = !control() || !d.sid;
+    const disabled = !control() || !d.sid;
+    if (d.re.disabled !== disabled) d.re.disabled = disabled;
     d.screen.classList.toggle('loading', !!s.loading);
     paintNotes(tab); paintHint(tab);
     // the page's size changed (this window or another one resized it): a browser keeps an <img> stream at its first picture's size
@@ -339,7 +371,12 @@
   }
   function paintNotes(tab) {
     const d = tab.data, s = d.state || {};
-    if (!s.wait && !s.dialog && !s.notice && !d.notes.firstChild) return;
+    // State events also carry unchanged dialogs. Keep the live prompt and its selection.
+    const notice = s.notice && s.notice.at !== d.noticeSeen ? s.notice : null;
+    if (!s.wait && !s.dialog && !notice && !d.notes.firstChild) { d.notesKey = ''; return; }
+    const key = JSON.stringify([control(), s.wait, s.dialog, notice]);
+    if (key === d.notesKey) return;
+    d.notesKey = key;
     d.notes.textContent = '';
     if (s.wait) {
       const n = el('div', 'sb-note wait');
@@ -359,7 +396,7 @@
       }
       d.notes.append(n);
     }
-    if (s.notice && s.notice.at !== d.noticeSeen) {
+    if (notice) {
       const n = el('div', 'sb-note info');
       n.append(el('span', 'tx', s.notice.text));
       const x = button('sm sb-x', '×', T('닫기')); x.onclick = () => { d.noticeSeen = s.notice.at; paintNotes(tab); };
@@ -381,10 +418,10 @@
     const r = await post('open', d.sid ? { tab: d.sid, url: v } : { url: v, req: d.key, conv: tab.conv || '' });
     if (r.ok === false) { say(r.error || T('열지 못했습니다'), 'err'); return; }
     if (d.closed) { if (!d.sid && r.tab?.id && !st.map.has(r.tab.id) && control()) post('close', { tab: r.tab.id }); return; }
-    if (!d.sid && r.tab && r.tab.id) { adopt(tab, r.tab.id); paint(tab, r.tab); }
+    if (!d.sid && r.tab && r.tab.id) adopt(tab, r.tab);
     if (r.error) say(T('페이지를 불러오지 못했습니다: {0}', r.error), 'err');
     d.url.blur();
-    d.ime.focus({ preventScroll: true });
+    if (tab.visible() && !document.hidden) d.ime.focus({ preventScroll: true });
   }
 
   // ---- input ----

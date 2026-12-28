@@ -127,4 +127,8 @@ test('reset clears only the listed models in the requested folder', async () => 
   assert.deepEqual(sessions.byFolder, { 'claude|work': 'b' });
   assert.deepEqual(sessions.links, { member01: 'root0001' });
   assert.equal(seen('save').length, 2);
+  await call('reset', { cwd: 'other', agent: 'codex' });
+  await call('reset', { agents: ['codex', 'codex', 'unknown'] });
+  assert.equal(seen('save').length, 2, 'an empty reset does not rewrite the session file');
+  assert.deepEqual(sessions.byFolder, { 'claude|work': 'b' });
 });

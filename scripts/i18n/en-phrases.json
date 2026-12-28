@@ -1,4 +1,5 @@
 {
+ "새 대화를 준비하지 못했습니다. 입력은 유지됩니다. 다시 시도해 주세요.": "Could not prepare a new chat. Your draft is saved. Please try again.",
  "AI 메모 {0}건": "{0} AI {0|note|notes}",
  "메시지 {0}건": "{0} {0|message|messages}",
  "이전 메시지 {0}건": "{0} earlier {0|message|messages}",

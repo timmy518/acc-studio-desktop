@@ -49,7 +49,8 @@ function createCliProcess({
       child.stdin.end(input);
     } catch { /* The process may already have closed its input. */ }
 
-    let buf = '', stderr = '';
+    const parts = [];
+    let stderr = '';
     job.limitMs = turnTimeoutMs();
     const timer = job.limitMs > 0 ? setTimeout(() => {
       job.timedOut = true;
@@ -59,13 +60,20 @@ function createCliProcess({
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
     child.stdout.on('data', text => {
-      buf += text;
-      let i;
-      while ((i = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, i).trim();
-        buf = buf.slice(i + 1);
+      // Scan each chunk once. Large JSON tool results can span hundreds of reads.
+      let from = 0, i;
+      while ((i = text.indexOf('\n', from)) >= 0) {
+        let line = text.slice(from, i);
+        if (parts.length) {
+          parts.push(line);
+          line = parts.join('');
+          parts.length = 0;
+        }
+        from = i + 1;
+        line = line.trim();
         if (line) handleLine(job, line);
       }
+      if (from < text.length) parts.push(text.slice(from));
     });
     // In print mode agy only reports ignored or unavailable modes on stderr.
     // Wait for the line boundary even when the pipe splits the warning prefix.
@@ -91,7 +99,9 @@ function createCliProcess({
       clearTimeout(timer);
       if (warning) reportWarning(warning);
       // A final line without a newline can itself finish the job.
-      if (buf.trim()) handleLine(job, buf.trim());
+      const tail = parts.join('').trim();
+      parts.length = 0;
+      if (tail) handleLine(job, tail);
       return finishOnClose(job, code, stderr);
     });
   }

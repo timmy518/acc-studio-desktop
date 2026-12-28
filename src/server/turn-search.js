@@ -3,6 +3,7 @@
 const path = require('node:path');
 const { fork } = require('node:child_process');
 const { T } = require('./i18n');
+const budget = require('./resource-budget');
 const { recentTimings } = require('./service-timing');
 
 const owner = Symbol.for('acc.turnSearch.v1');
@@ -36,7 +37,7 @@ function watchDelay(stats, warn = console.warn, period = 500, threshold = 250) {
   return () => clearInterval(timer);
 }
 
-function createSearchPool(file, { start = startReader, timeout = 5000, idle = 60000,
+function createSearchPool(file, { start = startReader, timeout = 5000, idle,
     concurrency = 2, maxQueue = 8, warn = console.warn } = {}) {
   const readers = new Set(), pending = new Map(), waiting = [];
   let next = 0, closed = false;
@@ -55,6 +56,15 @@ function createSearchPool(file, { start = startReader, timeout = 5000, idle = 60
     try { reader.child.kill('SIGKILL'); } catch {}
   }
 
+  // Keep one warm reader between bursts. A second idle process retains a
+  // separate SQLite page cache and rowid map, even on a small machine.
+  function idleDelay(reader) {
+    if (idle !== undefined) return idle;
+    const spare = [...readers].some(r => r !== reader && !r.stopping && !r.task);
+    const low = budget.resourceBudget().level === 'low';
+    return spare ? (low ? 2000 : 10000) : (low ? 15000 : 60000);
+  }
+
   function finish(task, error, rows) {
     if (pending.get(task.key) !== task) return;
     pending.delete(task.key);
@@ -64,7 +74,7 @@ function createSearchPool(file, { start = startReader, timeout = 5000, idle = 60
       r.task = null;
       if (!r.stopping) {
         r.child.channel?.unref();
-        r.idleTimer = setTimeout(() => stop(r), idle);
+        r.idleTimer = setTimeout(() => stop(r), idleDelay(r));
         r.idleTimer.unref();
       }
     } else {

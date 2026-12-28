@@ -10,8 +10,10 @@ const bin = process.env.LLVM_BIN || (process.platform === 'win32'
   ? path.join(process.env.ProgramFiles, 'LLVM', 'bin') : '');
 const compiler = path.join(bin, process.platform === 'win32' ? 'clang.exe' : 'clang');
 const bytes = execFileSync(compiler, [
-  '--target=wasm32', '-std=c11', '-O3', '-nostdlib', '-Wall', '-Wextra', '-Werror',
-  '-Wl,--no-entry,--strip-all,--export=next,--export=data,--export=gear,--export-memory',
+  '--target=wasm32', '-std=c11', '-O3', '-fno-unroll-loops', '-mbulk-memory',
+  '-nostdlib', '-Wall', '-Wextra', '-Werror',
+  '-Wl,--no-entry,--strip-all,--compress-relocations',
+  '-Wl,--export=next,--export=incompressible,--export=data,--export=gear,--export-memory',
   'scripts/chunk/scan.c', '-o', '-'
 ], { cwd: root, windowsHide: true });
 if (!WebAssembly.validate(bytes)) throw Error('Invalid chunk scanner');

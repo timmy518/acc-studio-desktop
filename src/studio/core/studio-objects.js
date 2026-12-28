@@ -57,9 +57,9 @@ function saveParts(db, input, fd) {
       // EOF also flushes a short tail. It has a distinct cache entry when
       // the file ends exactly on a read boundary.
       const token = final ? key : '+' + key;
-      let parts = prefixes.get(token);
-      if (!parts) {
-        parts = identify(scanner, bytes, final, bytes.length === size && key);
+      const cached = prefixes.get(token);
+      const parts = cached || identify(scanner, bytes, final, bytes.length === size && key);
+      if (!cached) {
         if (prefixes.size >= 128) prefixes.delete(prefixes.keys().next().value);
         prefixes.set(token, parts);
       }
@@ -67,7 +67,16 @@ function saveParts(db, input, fd) {
       for (const { end, id } of parts) {
         if (!seen.has(id)) {
           if (!known.get(id)) {
-            const body = zlib.deflateRawSync(bytes.subarray(start, end), { level: 1 });
+            const chunk = bytes.subarray(start, end);
+            // A prefix hit can outlive a rollback or deletion. Reload the
+            // missing chunk before inspecting the reused scanner window.
+            if (input && cached && scanner.next) scanner.buffer.set(chunk, start);
+            // Reserve space for DEFLATE framing to avoid joining output
+            // buffers. Both levels still produce raw DEFLATE streams.
+            const body = zlib.deflateRawSync(chunk, {
+              level: scanner.incompressible(start, end, bytes) ? 0 : 1,
+              chunkSize: chunk.length + 256
+            });
             write.run(id, end - start, body);
           }
           seen.add(id);
@@ -159,7 +168,12 @@ function* blocks(db, key) {
   for (const id of JSON.parse(rec.parts)) {
     const row = q.get(id);
     if (!row) throw Error('누락된 파일 조각');
-    const bytes = zlib.inflateRawSync(row.body, { maxOutputLength: chunkMax });
+    // One extra byte lets zlib finish without a second output buffer.
+    if (!Number.isInteger(row.size) || row.size < 0 || row.size > chunkMax)
+      throw Error('파일 조각 무결성 검사 실패');
+    const bytes = zlib.inflateRawSync(row.body, {
+      chunkSize: Math.max(16384, row.size + 1), maxOutputLength: chunkMax
+    });
     if (bytes.length !== row.size || hash(bytes) !== id) throw Error('파일 조각 무결성 검사 실패');
     sum.update(bytes);
     size += bytes.length;

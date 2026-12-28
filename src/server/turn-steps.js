@@ -70,11 +70,10 @@ function createTurnSteps({
     broadcast('job.step', { jobId: job.id, step });
     return step;
   }
-  function stepSayNow(job) { const said = (job.sayBuf || '').trim(); job.sayBuf = ''; if (said) stepAdd(job, { kind: 'say', label: said.split('\n')[0], detail: said }); }
+  function stepSayNow(job) { const said = (job.sayBuf || '').trim(); job.sayBuf = ''; if (said) stepAdd(job, { kind: 'say', label: said.split('\n', 1)[0], detail: said }); }
   function stepThinkNow(job, text, force) {
     const t = String(text || '').trim(); if (!t) return;
-    const first = t.split('\n').map(x => x.replace(/^[#*>\s-]+/, '').replace(/[*\s]+$/, '')).find(Boolean) || t;
-    stepAdd(job, { kind: 'think', label: first, detail: t }, force);
+    stepAdd(job, { kind: 'think', label: stepFirst(t), detail: t }, force);
   }
   function stepFlush(job) { if (job.thinkBuf) { const t = job.thinkBuf; job.thinkBuf = ''; stepThinkNow(job, t); } stepSayNow(job); }
   // Text the model writes is held back until a tool call shows it was said on the way; what is left at the end is the answer itself.
@@ -100,7 +99,20 @@ function createTurnSteps({
   }
   // A subagent's own step (its message carries parent_tool_use_id): kept under its Agent call; the main loop's held text is left alone.
   function subStep(job, par, s) { return stepAdd(job, { ...s, parent: par }); }
-  const stepFirst = t => String(t || '').split('\n').map(x => x.replace(/^[#*>\s-]+/, '').replace(/[*\s]+$/, '')).find(Boolean) || String(t || '');
+  function stepFirst(value) {
+    const text = String(value || '');
+    for (let start = 0; start < text.length;) {
+      const end = text.indexOf('\n', start);
+      const line = text.slice(start, end < 0 ? text.length : end).replace(/^[#*>\s-]+/, '');
+      // Walk backwards to avoid repeated suffix searches inside long Markdown runs.
+      let n = line.length;
+      while (n && /[*\s]/.test(line[n - 1])) n--;
+      if (n) return line.slice(0, n);
+      if (end < 0) break;
+      start = end + 1;
+    }
+    return text;
+  }
   // The Agent call's step carries what is known of its agent (claude-subagents.js subView); each change goes to the page.
   function subStepSync(job, id) {
     const s = job.subs && job.subs.get(id); if (!s || !job.steps) return;
@@ -148,6 +160,23 @@ function createTurnSteps({
     const bad = it.status === 'failed' || it.status === 'declined' || (it.exit_code != null && it.exit_code !== 0);
     if (!stepEnd(job, it.id, bad ? 'fail' : 'done', it.exit_code ? `(exit ${it.exit_code})` : '')) stepTool(job, { id: it.id, tool: g.name, ...genericStepOf(g.name, g.detail), state: bad ? 'fail' : 'done', input: it });
   }
+  // Collapse only the suffix when it already contains the entire display tail.
+  function answerTail(value) {
+    const text = String(value || '').trimEnd();
+    const suffix = text.slice(-256).replace(/\s+/g, ' ').trimStart();
+    if (text.length <= 256 || suffix.length >= 80) return suffix.slice(-80);
+    return text.replace(/\s+/g, ' ').trimStart().slice(-80);
+  }
+  function appendRecord(session, record) {
+    try { turnStepStore.append(session, record); }
+    catch (error) {
+      // Create or restore the directory only on a failed open. A write
+      // that could already have appended bytes must never be retried.
+      if (error.code !== 'ENOENT' || error.syscall !== 'open') throw error;
+      fs.mkdirSync(STEPS_DIR, { recursive: true });
+      turnStepStore.append(session, record);
+    }
+  }
   function recordTurnSteps(job) {
     if (job.thinkBuf) { const t = job.thinkBuf; job.thinkBuf = ''; stepThinkNow(job, t, true); }
     job.sayBuf = ''; // what was still held back is the answer
@@ -157,14 +186,13 @@ function createTurnSteps({
     const session=job.sessionId || jobRoot(job);
     if (!session) return;
     try {
-      fs.mkdirSync(STEPS_DIR, { recursive: true });
       const safePreview=value=>String(value==null?'':value).slice(0,1200); // kept as written: the CLIs keep the same text in their own session files
       const clip=(value,n)=>String(value==null?'':value).slice(0,n);
       // a turn that did not finish keeps what the window needs to draw it again: the request, why it ended and the text it had received
       const ended=job.ok?{}:{end:job.end||'error',request:clip(job.text,8000),error:clip(job.error,2000),text:clip(job.text_out,20000)};
       const leadership = job.command ? { command: { mode: job.command.mode, count: job.command.workers?.length }, model: job.model, effort: job.effort } :
         job.worker ? { worker: job.worker } : {};
-      turnStepStore.append(session, { ...leadership, promptSource: job.promptSource, ts: job.finishedAt, started: job.startedAt || job.createdAt || null, jobId: job.id, agent: job.agent, session_id: session, root: job.root || null, ok: !!job.ok, ms: job.startedAt ? Math.max(0, new Date(job.finishedAt) - new Date(job.startedAt)) : 0, tail: String(job.text_out || '').replace(/\s+/g, ' ').trim().slice(-80), ...(getVersions()?{request:safePreview(job.text),error:safePreview(job.error),version:job.version||null,journal:job.fileJournal?.id||null}:{}),...ended,stepsComplete:true,steps:job.steps||[] });
+      appendRecord(session, { ...leadership, promptSource: job.promptSource, ts: job.finishedAt, started: job.startedAt || job.createdAt || null, jobId: job.id, agent: job.agent, session_id: session, root: job.root || null, ok: !!job.ok, ms: job.startedAt ? Math.max(0, new Date(job.finishedAt) - new Date(job.startedAt)) : 0, tail: answerTail(job.text_out), ...(getVersions()?{request:safePreview(job.text),error:safePreview(job.error),version:job.version||null,journal:job.fileJournal?.id||null}:{}),...ended,stepsComplete:true,steps:job.steps||[] });
     } catch (e) { /* the list is a convenience: a turn never fails over it */ }
   }
   // what the window draws a stopped or failed turn from (its card after a reload); older records have no end: the page guesses it from the reason

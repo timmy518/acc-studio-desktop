@@ -1,20 +1,49 @@
 'use strict';
 
+const { resourceBudget } = require('../server/resource-budget');
+
+const idleMs = { low: 5000, normal: 15000, high: 30000 };
+
 // Per-store workers with affinity for repeated lookups. A lane executes
 // one message at a time. Idle lanes release both the thread and its heap.
 // A dead worker resolves only its own request with null (use the original
 // caller's fallback), never another lane or a replacement worker's request.
-function createLanes({ spawn, lanes = 2, idle = 90000 }) {
-  const slots = Array.from({ length: lanes }, () => ({ queue: [], worker: null, current: null, last: '' }));
-  let closed = false;
+function createLanes({ spawn, lanes, idle, readOnly = false }) {
+  const makeSlot = () => ({ queue: [], worker: null, current: null, last: '' });
+  const slots = Array.from({ length: lanes ?? 1 }, makeSlot);
+  let closed = false, sequence = 0;
+
+  // Explicit lane counts remain fixed. When both lanes are busy, wait for
+  // one to finish. A queued scan must still cross its beforeScan barrier.
+  function resize() {
+    if (lanes != null) return;
+    const budget = resourceBudget();
+    const count = readOnly ? budget.readLanes : budget.lanes;
+    if (slots.length < count) slots.push(makeSlot());
+    if (slots.length <= count) return;
+    const free = s => !s.current && !s.next;
+    const spare = slots.findLast(s => free(s) && !s.queue.length) || slots.find(free);
+    if (!spare) return;
+    slots.splice(slots.indexOf(spare), 1);
+    clear(spare);
+    if (spare.queue.length) {
+      // The remaining lane is busy. Merge only waiting work in arrival order.
+      slots[0].queue = slots[0].queue.concat(spare.queue).sort((a, b) => a.order - b.order);
+      spare.queue.length = 0;
+    }
+    return spare;
+  }
   function clear(slot) {
     const worker = slot.worker;
     clearTimeout(slot.timer);
+    slot.timer = null;
     clearImmediate(slot.next);
     slot.next = null;
     slot.worker = null;
     slot.last = '';
-    if (worker) worker.terminate().catch(() => {});
+    if (worker) {
+      try { worker.terminate()?.catch(() => {}); } catch { /* already stopped */ }
+    }
   }
   function complete(slot, answer) {
     const task = slot.current;
@@ -32,10 +61,13 @@ function createLanes({ spawn, lanes = 2, idle = 90000 }) {
   }
   function pump(slot) {
     if (closed || slot.current || slot.next) return;
+    if (resize() === slot) return; // this lane was retired
     if (!slot.queue.length) {
       if (slot.worker) {
         slot.worker.unref();
-        slot.timer = setTimeout(() => clear(slot), idle);
+        // Release a burst's second heap first. Never keep the process alive.
+        const delay = idle ?? idleMs[resourceBudget().level] / (slot === slots[0] ? 1 : 2);
+        slot.timer = setTimeout(() => clear(slot), delay);
         slot.timer.unref();
       }
       return;
@@ -46,6 +78,7 @@ function createLanes({ spawn, lanes = 2, idle = 90000 }) {
     if (slot.current.beforeScan) {
       let valid = false;
       try { valid = slot.current.beforeScan(); } catch { /* direct fallback */ }
+      if (closed) return;
       if (!valid) return complete(slot, null);
     }
     try {
@@ -65,17 +98,21 @@ function createLanes({ spawn, lanes = 2, idle = 90000 }) {
       slot.worker.ref();
       slot.worker.postMessage(slot.current.input);
     } catch {
+      // Repeated synchronous failures must not recurse through the backlog.
       clear(slot);
-      complete(slot, null);
+      queueMicrotask(() => complete(slot, null));
     }
   }
   function submit(id, input, beforeScan) {
     if (closed) return Promise.resolve(null);
-    const slot = (id && slots.find(s => s.last === id || s.queue.some(t => t.folder === id))) ||
+    resize();
+    const affinity = id && slots.find(s =>
+      s.last === id || s.current?.folder === id || s.queue.some(t => t.folder === id));
+    const slot = affinity ||
       slots.reduce((a, b) => a.queue.length + !!a.current <= b.queue.length + !!b.current ? a : b);
     return new Promise(resolve => {
       const waiting = slot.current || slot.next || slot.queue.length;
-      slot.queue.push({ folder: id, resolve, input, beforeScan: waiting ? beforeScan : null });
+      slot.queue.push({ order: sequence++, folder: id, resolve, input, beforeScan: waiting ? beforeScan : null });
       pump(slot);
     });
   }

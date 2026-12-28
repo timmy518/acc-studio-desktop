@@ -29,10 +29,10 @@ const { findPersonal } = require('./public-scan');
 const { AGENT_COAUTHORS, formatAgentCommitMessage, commitIdentity, parseOwner, ownerIdentity } = require('./coauthors');
 
 // Match split(/\r?\n/) without allocating an array for the whole Git log.
-function* gitLines(text) {
+function* gitLines(text, separator = '\n') {
   let start = 0, end;
-  while ((end = text.indexOf('\n', start)) !== -1) {
-    yield text.slice(start, end > start && text.charCodeAt(end - 1) === 13 ? end - 1 : end);
+  while ((end = text.indexOf(separator, start)) !== -1) {
+    yield text.slice(start, separator === '\n' && end > start && text.charCodeAt(end - 1) === 13 ? end - 1 : end);
     start = end + 1;
   }
   yield text.slice(start);
@@ -111,7 +111,7 @@ class CatalogManager extends CatalogRegistry {
       }
       batch = []; batchBytes = 0;
     }
-    let temp;
+    let temp, scanBuffer;
     try {
       for (const line of gitLines(metadata)) {
         const [oid, type, size] = line.split(' ');
@@ -129,16 +129,18 @@ class CatalogManager extends CatalogRegistry {
           const fd = fs.openSync(path.join(temp, 'object'), 'w+', 0o600);
           try {
             execFileSync(git, [...GIT_CONFIG, '--no-replace-objects', 'cat-file', type, oid], { ...options, stdio: ['ignore', fd, 'pipe'] });
-            const buf = Buffer.alloc(256 * 1024);
-            let offset = 0, overlap = Buffer.alloc(0);
+            const block = 256 * 1024;
+            const buf = scanBuffer ??= Buffer.allocUnsafe(block + 8193);
+            let offset = 0, carry = 0;
             while (!hit && offset < Number(size)) {
-              const n = fs.readSync(fd, buf, 0, buf.length, offset);
+              const n = fs.readSync(fd, buf, carry, block, offset);
               if (!n) throw Error('Git 객체가 중간에 끊겼습니다.');
-              const window = Buffer.concat([overlap, buf.subarray(0, n)]);
-              hit = detect(window);
+              const end = carry + n;
+              hit = detect(buf.subarray(0, end));
               offset += n;
               // Keep 4096 UTF-16 units, starting on an even byte even after a short read.
-              overlap = window.subarray(-8192 - (offset % 2));
+              carry = Math.min(end, 8192 + (offset % 2));
+              buf.copyWithin(0, end - carry, end);
             }
           } finally { fs.closeSync(fd); }
         }
@@ -201,13 +203,15 @@ class CatalogManager extends CatalogRegistry {
       if (line.startsWith('+++ ')) { file = line.slice(4).replace(/^b\//, ''); continue; }
       if (line.startsWith('+')) add(findPersonal(line.slice(1), rules), file, commit);
     }
-    const records = messages.stdout.split('\0').filter(r => r.trim());
-    for (const rec of records) {
-      if (findings.length >= 50) break;
+    let commits = 0;
+    for (const rec of gitLines(messages.stdout, '\0')) {
+      if (!rec.trim()) continue;
+      commits++;
+      if (findings.length >= 50) continue;
       const [hash, ...who] = rec.split('\x01');
       add(findPersonal(who.join('\n'), rules), '(commit message)', hash.trim());
     }
-    return { ok: !findings.length, base, commits: records.length, findings };
+    return { ok: !findings.length, base, commits, findings };
   }
 
   // Write .agentchat-project.json linking project_id + catalog_version, commit & push to GitHub private repo (or local bare remote)

@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const net = require('node:net');
+const http = require('node:http');
 const {spawn} = require('node:child_process');
 const {once} = require('node:events');
 const {DatabaseSync} = require('node:sqlite');
@@ -80,6 +80,32 @@ async function turn(agent,text,folder=project,fixtureValues={}) {
 }
 const fileVersion=(v,name)=>api('/api/work-versions/'+v.id+'/file?path='+encodeURIComponent(name));
 const fork=(v,point)=>api('/api/work-versions/'+v.id+'/fork',{point});
+// The OS may allocate a loopback port (e.g. 10080) that fetch refuses
+// before connecting. Check with the same client before starting the fixture.
+async function chooseHttpPort() {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const probe = http.createServer((req, res) => {
+      res.writeHead(204, { Connection: 'close' });
+      res.end();
+    });
+    probe.listen(0, '127.0.0.1');
+    await once(probe, 'listening');
+    const candidate = probe.address().port;
+    try {
+      const result = await fetch('http://127.0.0.1:' + candidate, {
+        method: 'HEAD', redirect: 'error', signal: AbortSignal.timeout(3000),
+      });
+      assert.equal(result.status, 204);
+      return candidate;
+    } catch (error) {
+      if (error.cause?.message !== 'bad port') throw error;
+    } finally {
+      await new Promise(resolve => probe.close(resolve));
+    }
+  }
+  throw Error('No temporary loopback port accepted by fetch');
+}
+
 async function main(){
   fs.mkdirSync(path.join(project,'empty'),{recursive:true});
   fs.mkdirSync(path.join(project,'.agents','skills','sample'),{recursive:true});
@@ -90,8 +116,8 @@ async function main(){
   fs.writeFileSync(path.join(project,'binary.dat'),Buffer.from([0,255,13,10]));
   fs.writeFileSync(path.join(project,'.agents/skills/sample/SKILL.md'),'skill A');
   save(path.join(project,'work-context.json'),settings);
-  const probe=net.createServer(); probe.listen(0,'127.0.0.1'); await once(probe,'listening');
-  port=probe.address().port; await new Promise(resolve=>probe.close(resolve));base='http://127.0.0.1:'+port;
+  port=await chooseHttpPort();
+  base='http://127.0.0.1:'+port;
   await start();
   let first,revision,failed,before,after,review;
   await test('main page, version page and empty history',async()=>{

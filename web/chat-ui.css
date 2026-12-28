@@ -147,6 +147,21 @@ body.has-drawer #drawer{display:block}
 .day{display:flex;align-items:center;gap:12px;margin:16px 0 8px;color:var(--muted);font-size:12px}
 .day:before,.day:after{content:"";flex:1;height:1px;background:var(--line)}
 .card{position:relative;background:var(--panel);border:1px solid var(--line);padding:10px 12px;margin:8px 0;max-width:100%}
+/* The browser may skip off-screen layout. Keep the newest turns measured
+   for scroll-to-end, and let an open menu paint beyond the card. */
+@media screen {
+  @supports (overflow-anchor:auto) and (contain-intrinsic-block-size:auto 1px) {
+    #list > .card[data-sid]:nth-last-child(n+15):not(:has(.menuwrap.open)){
+      content-visibility:auto;
+      contain-intrinsic-block-size:auto var(--turn-height,73px)
+    }
+    #list > .card.user{--turn-height:51px}
+    @container mainc (max-width:640px) {
+      #list > .card{--turn-height:130px}
+      #list > .card.user{--turn-height:82px}
+    }
+  }
+}
 .card.claude{border-left:2px solid var(--claude)}
 .card.codex{border-left:2px solid var(--codex)}
 .card.antigravity{border-left:2px solid var(--agy)}
@@ -465,6 +480,7 @@ mark{background:color-mix(in srgb,var(--warn) 35%,transparent);color:var(--brigh
   #layout,body.has-drawer #layout{grid-template-columns:minmax(0,1fr)}
   #side{position:fixed;left:0;top:var(--hh);bottom:0;width:min(88vw,330px);z-index:45;transform:translateX(-102%);transition:transform .18s ease;box-shadow:var(--shadow)}
   #side.open{transform:none}
+  #side.close-now:not(.open){transition:none}
   body.side-open #scrim{display:block}
   #sideToggle{display:inline-flex}
 }

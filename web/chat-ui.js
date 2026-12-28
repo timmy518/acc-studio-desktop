@@ -726,14 +726,18 @@ function showChildLog(conversation, session) {
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 // Markdown, enough of it for answers to read well: headings, lists, tables, quotes, code, bold and links. The text is escaped before anything else.
 function mdInline(t){t=esc(t);t=t.replace(/`([^`\n]+)`/g,'<code>$1</code>');t=t.replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>');t=t.replace(/\[([^\]\n]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');t=t.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g,'<span class="lk" title="$2">$1</span>');return t}
-function md(s){
+function md(s, mark){
   const L=String(s==null?'':s).replace(/\r/g,'').split('\n'),out=[];let i=0;
   const isRow=l=>/^\s*\|.*\|\s*$/.test(l),cells=l=>l.trim().replace(/^\||\|$/g,'').split('|').map(c=>c.trim());
   const isHr=l=>/^\s*([-*_])\s*\1\s*\1[-*_\s]*$/.test(l),LI=/^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
   const blockStart=l=>/^\s*(```|#{1,6}\s|>)/.test(l)||LI.test(l)||isRow(l)||isHr(l);
   while(i<L.length){const l=L[i];let m;
     if(/^\s*```/.test(l)){const buf=[];i++;while(i<L.length&&!/^\s*```/.test(L[i]))buf.push(L[i++]);i++;out.push(T('<div class="pre"><button class="cpy" data-copycode title="이 코드를 복사합니다">복사</button><pre>{0}', esc(buf.join('\n')))+'</pre></div>');continue}
-    if(/^\s*$/.test(l)){i++;continue}
+    if(/^\s*$/.test(l)){
+      i++;
+      if (mark && i < L.length && out.length) { mark.line=i; mark.count=out.length; }
+      continue
+    }
     if((m=/^\s*(#{1,6})\s+(.*)$/.exec(l))){out.push('<div class="h h'+m[1].length+'">'+mdInline(m[2].replace(/\s+#+\s*$/,''))+'</div>');i++;continue}
     if(isHr(l)){out.push('<hr>');i++;continue}
     if(isRow(l)&&i+1<L.length&&/^\s*\|?\s*:?-+\s*:?\s*(\||$)/.test(L[i+1])){const head=cells(l);i+=2;const rows=[];while(i<L.length&&isRow(L[i]))rows.push(cells(L[i++]));
@@ -747,6 +751,10 @@ function md(s){
     if(/^\s*>/.test(l)){const buf=[];while(i<L.length&&/^\s*>/.test(L[i]))buf.push(L[i++].replace(/^\s*>\s?/,''));out.push('<blockquote>'+buf.map(mdInline).join('<br>')+'</blockquote>');continue}
     const buf=[l];i++;while(i<L.length&&!/^\s*$/.test(L[i])&&!blockStart(L[i]))buf.push(L[i++]);
     out.push('<p>'+buf.map(mdInline).join('<br>')+'</p>')}
+  if (mark?.count) {
+    mark.nodes=out.length;mark.end=0;
+    for(let j=0;j<mark.line;j++) mark.end+=L[j].length+1;
+  }
   return out.join('')}
 
 function copyText(t){t=String(t||'');const old=()=>{const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;left:-9999px;top:0';document.body.appendChild(a);a.select();let ok=false;try{ok=document.execCommand('copy')}catch(e){}a.remove();return ok}; // plain http from another device has no clipboard API

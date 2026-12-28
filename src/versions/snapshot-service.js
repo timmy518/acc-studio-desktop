@@ -10,9 +10,9 @@ const { nativeReal } = require('./snapshot-tree');
 const keyOf = folder => process.platform === 'win32' ? folder.toLowerCase() : folder;
 const key = (mode, folder) => mode + '\0' + keyOf(folder);
 
-// Two lazy lanes per store. Same-folder captures stay in arrival order and
+// Up to two lazy lanes per store by default. Same-folder captures stay in arrival order and
 // share a bounded file index. No live Job, prompt or session crosses the port.
-function createSnapshotPool(store, { idle = 90000, start, lanes = 2 } = {}) {
+function createSnapshotPool(store, { idle, start, lanes } = {}) {
   const file = store.db.location?.() || store.db.prepare('PRAGMA database_list').get()?.file;
   if (!file) return null;
   const { dev, ino } = fs.statSync(file, { bigint: true });

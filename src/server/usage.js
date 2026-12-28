@@ -29,17 +29,22 @@ function addCodexCall(totals, model, call) {
 
 // Arithmetic on calendar labels, independent of the browser and host time zones.
 const DAY = 86400000;
-// Ledger rows usually cluster on the same Seoul day. Reuse just the last
-// label within a report. Keep historical offsets and DST on the Intl path.
+// Ledger rows usually cluster on the same Seoul day. Reuse the last
+// label and a bounded set of out-of-order days. Keep historical offsets and DST on the Intl path.
 function reportCalendar() {
   const modern = Date.UTC(1990, 0, 1);
+  const labels = new Map();
   let lastDay, label;
   return ts => {
     const ms = typeof ts === 'string' ? Date.parse(ts) : new Date(ts).getTime();
     if (!(ms >= modern)) return kstDay(ms);
     const day = Math.floor((ms + 9 * 3600000) / DAY);
     if (day !== lastDay) {
-      label = kstCalendar.format(ms);
+      label = labels.get(day);
+      if (!label) {
+        label = kstCalendar.format(ms);
+        if (labels.size < 366) labels.set(day, label);
+      }
       lastDay = day;
     }
     return label;
@@ -100,10 +105,16 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
     if (!u) return null;
     return { input: num(u.input_tokens), cached: num(u.cache_read_tokens), cache_write: 0, output: num(u.output_tokens), cost: 0, api_ms: 0, turns: 1, model: job.modelSeen || job.model || '' };
   }
-  function claudeTokenCost(r) {
-    let name = claudeModelName(r.model);
-    if (name && !/\d/.test(name)) name = claudeModelName(getClaudeIds()[String(r.model || '').toLowerCase()]) || name; // an alias such as "haiku": what it runs now
-    const p = claudeRates[name]; if (!p) return null;
+  function claudePrice(model, prices) {
+    if (prices?.has(model)) return prices.get(model);
+    let name = claudeModelName(model);
+    if (name && !/\d/.test(name)) name = claudeModelName(getClaudeIds()[String(model || '').toLowerCase()]) || name; // an alias such as "haiku": what it runs now
+    const p = claudeRates[name];
+    if (prices && prices.size < 128) prices.set(model, p);
+    return p;
+  }
+  function tokenCost(r, model, prices) {
+    const p = claudePrice(model, prices); if (!p) return null;
     const input = num(r.input), cached = num(r.cached), write = num(r.cache_write), output = num(r.output);
     if (!input && !cached && !write && !output) return null;
     const w5 = Math.min(num(r.cw5m), write);
@@ -114,24 +125,38 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
   // run elsewhere (a session handed over from the app, a fork): it is charged its tokens at list price when its total is clearly more.
   // Until 2026-12-08 the totals themselves were added up, which showed $9,088 for a week that cost about $85.
   // The list price of what a Claude turn used outside its main loop (subagents and the like), from its per-model figures (`sub`).
-  function subTokenCost(r) {
+  function outsideCost(r, prices) {
     const s = r && r.sub; if (!s || !s.models) return null;
     let c = 0, any = false;
-    for (const [m, t] of Object.entries(s.models)) { const x = claudeTokenCost({ model: m, ...t }); if (x !== null) { c += x; any = true; } }
+    for (const [m, t] of Object.entries(s.models)) {
+      const x = modelCost(m, t, prices);
+      if (x !== null) { c += x; any = true; }
+    }
     return any ? c : null;
   }
+  // Match the ledger's { model: key, ...tokens } precedence without
+  // cloning each model's counters on every pass.
+  function modelCost(key, tokens, prices) {
+    const model = tokens && Object.hasOwn(tokens, 'model') ? tokens.model : key;
+    return tokenCost(tokens || {}, model, prices);
+  }
   // a whole Claude turn at list price: its main loop and what it used outside it (the CLI's own total covers both)
-  function claudeEstimate(r) { const a = claudeTokenCost(r), b = subTokenCost(r); return a === null && b === null ? null : (a || 0) + (b || 0); }
-  function claudeTurnCosts(rows = getUsageLog()) {
+  function estimate(r, prices) {
+    const a = tokenCost(r, r.model, prices), b = outsideCost(r, prices);
+    return a === null && b === null ? null : (a || 0) + (b || 0);
+  }
+  // Resolve each model once per aggregation. Never carry alias bindings,
+  // rate tables or row values across requests.
+  function turnCosts(rows, prices) {
     const last = new Map(), costs = new Map();
     for (const r of rows) {
       if (r.agent !== 'claude') continue;
       const total = Number(r.cost), k = r.session_id || '', prev = k ? last.get(k) : undefined;
       let c;
-      if (!(total > 0)) c = claudeEstimate(r); // no total (an error before any call): the tokens, if any
+      if (!(total > 0)) c = estimate(r, prices); // no total (an error before any call): the tokens, if any
       else if (prev !== undefined && total >= prev) { c = total - prev; last.set(k, total); }
       else {
-        const est = claudeEstimate(r);
+        const est = estimate(r, prices);
         c = est !== null && total > est * 1.5 + 0.05 ? est : total;
         if (k) last.set(k, total);
       }
@@ -139,10 +164,15 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
     }
     return costs;
   }
-  function apiEquivalent(r) {
-    if (r.agent === 'claude') return claudeTokenCost(r); // usageReport uses claudeTurnCosts; this is the fallback for a single record
+  function claudeTokenCost(r) { return tokenCost(r, r.model); }
+  function subTokenCost(r) { return outsideCost(r); }
+  function claudeEstimate(r) { return estimate(r); }
+  function claudeTurnCosts(rows = getUsageLog()) { return turnCosts(rows, new Map()); }
+  function apiEquivalent(r) { return equivalent(r); }
+  function equivalent(r, prices) {
+    if (r.agent === 'claude') return tokenCost(r, r.model, prices); // usageReport uses claudeTurnCosts; this is the fallback for a single record
     let model = String(r.model || '').toLowerCase();
-    if (r.agent === 'antigravity' && model.startsWith('claude-')) return claudeTokenCost({ ...r, model: model.replace(/-(minimal|low|medium|high|xhigh)$/, '') }); // Claude through Antigravity: Claude's list price
+    if (r.agent === 'antigravity' && model.startsWith('claude-')) return tokenCost(r, model.replace(/-(minimal|low|medium|high|xhigh)$/, ''), prices); // Claude through Antigravity: Claude's list price
     if (r.agent === 'antigravity' && model.startsWith('gemini-')) {
       model = model.replace(/-(minimal|low|medium|high|xhigh)$/, '');
     } else if (r.agent !== 'codex' || !model.startsWith('gpt-')) return null;
@@ -171,7 +201,7 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
   // Use the same historical pricing and Claude session deltas as the usage
   // panel. Older records have no owner and stay in the original totals only.
   function accountUsage() {
-    const out = Object.create(null), rows = getUsageLog(), costs = claudeTurnCosts(rows);
+    const out = Object.create(null), rows = getUsageLog(), prices = new Map(), costs = turnCosts(rows, prices);
     function add(agent, id, r, cost) {
       if (!id) return;
       const a = out[agent + ':' + id] ||= { tokens: 0, cost: 0, priced: 0, rows: 0 };
@@ -181,7 +211,7 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
     }
     for (const r of rows) {
       if (!r.account) continue;
-      add(r.agent, r.account, r, r.agent === 'claude' ? costs.get(r) : apiEquivalent(r));
+      add(r.agent, r.account, r, r.agent === 'claude' ? costs.get(r) : equivalent(r, prices));
       if (r.agent === 'claude' && r.sub) {
         const a = out['claude:' + r.account];
         a.tokens += num(r.sub.input) + num(r.sub.output) + num(r.sub.cached) + num(r.sub.cache_write);
@@ -202,39 +232,63 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
     const totals = { today: trio(), week: trio(), all: trio(), selected: trio() };
     // Price the full ledger before filtering. A resumed Claude session's first
     // turn in the range may include a balance from before the chosen start.
-    const rows = getUsageLog(), dayOf = reportCalendar();
-    const byDay = new Map(), models = new Map(), claudeCosts = claudeTurnCosts(rows), recent = [];
+    const rows = getUsageLog(), dayOf = reportCalendar(), prices = new Map();
+    const byDay = new Map(), models = new Map(), claudeCosts = turnCosts(rows, prices), recent = [];
     let nextRecent = 0;
     let earliest = today;
     const inRange = d => (!from || d >= from) && d <= to;
+    // Most rows belong to the same calendar day as the preceding row.
+    // Reuse only the bucket pointers, never an amount or a model rate.
+    let priorDay, selectedDay, inWeek;
     function bucket(d, key, fn) {
+      if (d !== priorDay) {
+        priorDay = d;
+        inWeek = d >= weekStart && d <= today;
+        selectedDay = null;
+        if (inRange(d)) {
+          if (d < earliest) earliest = d;
+          selectedDay = byDay.get(d);
+          if (!selectedDay) {
+            selectedDay = { day: d, ...trio() };
+            byDay.set(d, selectedDay);
+          }
+        }
+      }
       fn(totals.all[key]);
-      if (d >= weekStart && d <= today) fn(totals.week[key]);
+      if (inWeek) fn(totals.week[key]);
       if (d === today) fn(totals.today[key]);
-      if (!inRange(d)) return;
-      if (d < earliest) earliest = d;
+      if (!selectedDay) return;
       fn(totals.selected[key]);
-      let row = byDay.get(d);
-      if (!row) { row = { day: d, ...trio() }; byDay.set(d, row); }
-      fn(row[key]);
+      fn(selectedDay[key]);
+    }
+    const lastModels = new Map();
+    function addModel(r, cost) {
+      const raw = r.model || T('(기본)');
+      let hit = lastModels.get(r.agent);
+      if (!hit || hit.raw !== raw) {
+        const level = r.agent === 'antigravity' ? raw.match(/-(minimal|low|medium|high|xhigh)$/)?.[1] : '';
+        const name = level ? raw.slice(0, -level.length - 1) : raw;
+        hit = { raw, level, row: modelRow(r.agent + '|' + name, r.agent, name) };
+        if (lastModels.size < 8 || lastModels.has(r.agent)) lastModels.set(r.agent, hit);
+      }
+      const { row, level } = hit;
+      add(row, r, cost);
+      if (level) row.levels[level] = (row.levels[level] || 0) + 1;
     }
     const modelRow = (mk, agent, model, sub) => { let m = models.get(mk); if (!m) { m = { agent, model, ...(sub ? { sub: true, agents: 0 } : {}), ...blank(), levels: {} }; models.set(mk, m); } return m; };
     for (const r of rows) {
       const d = dayOf(r.ts); const key = r.kind === 'helper' ? 'helper' : asAgent(r.agent);
-      let cost = r.agent === 'claude' ? (claudeCosts.get(r) ?? null) : apiEquivalent(r);
-      const sub = r.agent === 'claude' && r.kind !== 'helper' && r.sub ? r.sub : null, subCost = sub ? subTokenCost(r) : null;
+      let cost = r.agent === 'claude' ? (claudeCosts.get(r) ?? null) : equivalent(r, prices);
+      const sub = r.agent === 'claude' && r.kind !== 'helper' && r.sub ? r.sub : null, subCost = sub ? outsideCost(r, prices) : null;
       if (subCost !== null && cost !== null) cost = Math.max(0, cost - subCost); // the CLI's cost of a turn covers its subagents, which have rows of their own
       bucket(d, key, acc => add(acc, r, cost));
       if (sub) bucket(d, 'claude_sub', acc => addSub(acc, num(sub.n), sub, subCost));
-      if (!inRange(d)) continue;
+      if (!selectedDay) continue;
       recent[nextRecent] = r;
       nextRecent = (nextRecent + 1) % 15;
       // per model over the same days as the chart; an Antigravity model is one row whatever its level, with the levels counted inside
-      const raw = r.model || T('(기본)'), lv = r.agent === 'antigravity' ? (raw.match(/-(minimal|low|medium|high|xhigh)$/) || [])[1] : '';
-      const name = lv ? raw.slice(0, -lv.length - 1) : raw;
-      const m = modelRow(`${r.agent}|${name}`, r.agent, name); add(m, r, cost);
-      if (lv) m.levels[lv] = (m.levels[lv] || 0) + 1;
-      if (sub && sub.models) for (const [mm, t] of Object.entries(sub.models)) addSub(modelRow(`claude|${mm}|sub`, 'claude', mm, true), num(t.n), t, claudeTokenCost({ model: mm, ...t }));
+      addModel(r, cost);
+      if (sub && sub.models) for (const [mm, t] of Object.entries(sub.models)) addSub(modelRow(`claude|${mm}|sub`, 'claude', mm, true), num(t.n), t, modelCost(mm, t, prices));
     }
     // The same thread may have usage on several dates or models. Count it
     // once in each selected group while adding every distinct token increase.
@@ -249,7 +303,7 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
       const d = dayOf(t.ts), rec = { agent: 'codex', model: t.model || '', input: t.input, cached: t.cached, cache_write: t.cache_write, output: t.output };
       const price = apiEquivalent(rec);
       bucket(d, 'codex_sub', acc => threadPart(acc, t, rec, price));
-      if (inRange(d)) threadPart(modelRow('codex|' + (rec.model || T('(기본)')) + '|sub', 'codex', rec.model || T('(기본)'), true), t, rec, price);
+      if (selectedDay) threadPart(modelRow('codex|' + (rec.model || T('(기본)')) + '|sub', 'codex', rec.model || T('(기본)'), true), t, rec, price);
     }
     const start = from || earliest;
     const span = (Date.parse(to) - Date.parse(start)) / DAY + 1;

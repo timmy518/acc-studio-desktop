@@ -27,14 +27,19 @@ function localPath(relative) {
   return relative.split('/');
 }
 
-function fileHash(file) {
-  const hash = crypto.createHash('sha256'), buffer = Buffer.allocUnsafe(1024 * 1024);
-  const fd = fs.openSync(file,'r');
-  try {
-    let n;
-    while ((n = fs.readSync(fd,buffer,0,buffer.length,null)) > 0) hash.update(buffer.subarray(0,n));
-  } finally { fs.closeSync(fd); }
-  return hash.digest('hex');
+// One scratch buffer per synchronous operation, never shared across backups.
+function materialHasher() {
+  let buffer;
+  return file => {
+    buffer ??= Buffer.allocUnsafe(256 * 1024);
+    const hash = crypto.createHash('sha256');
+    const fd = fs.openSync(file,'r');
+    try {
+      let n;
+      while ((n = fs.readSync(fd,buffer,0,buffer.length,null)) > 0) hash.update(buffer.subarray(0,n));
+    } finally { fs.closeSync(fd); }
+    return hash.digest('hex');
+  };
 }
 
 function inside(root, file) {
@@ -49,6 +54,7 @@ function table(db, name) {
 function captureMaterials({stateDir, sqliteFile, catalogDir, libraryDir, areaDir, stageDir, outputFile, addTree, addFile, watch = () => {}}) {
   const db = new DatabaseSync(sqliteFile,{readOnly:true});
   const roots = [], catalogs = new Map(), objects = new Map(), host = os.hostname();
+  const fileHash = materialHasher();
   const manifest = {version:1, library:null, projects:[], catalogs:[], projectInputs:[]};
   // Older inventory callbacks copy every file. For those, register directories
   // from an empty template and pass only public material files to addFile.
@@ -165,7 +171,8 @@ function captureMaterials({stateDir, sqliteFile, catalogDir, libraryDir, areaDir
     const defDir = catalogDir || path.join(stateDir,'nas-catalog');
     if (fs.existsSync(defDir) || catalogDir) addCatalog(defDir,true);
     const rows = table(db,'registered_projects') ? db.prepare('SELECT project_id,folder,materials_dir,nas_catalog_dir FROM registered_projects').all() : [];
-    const projectFolders = new Set();
+    const projectFolders = new Set(), byFolder = new Map();
+    const folderKey = folder => process.platform === 'win32' ? folder.toLowerCase() : folder;
     for (const r of rows) {
       checkProjectId(r.project_id);
       const p = {id:r.project_id};
@@ -173,7 +180,10 @@ function captureMaterials({stateDir, sqliteFile, catalogDir, libraryDir, areaDir
       else if (manifest.library && fs.existsSync(path.join(library,r.project_id))) p.tree = manifest.library + '/' + r.project_id;
       if (r.nas_catalog_dir) p.catalog = addCatalog(r.nas_catalog_dir,false).entry.relative;
       manifest.projects.push(p);
-      projectFolders.add(path.resolve(r.folder));
+      const folder = path.resolve(r.folder);
+      projectFolders.add(folder);
+      const key = folderKey(folder);
+      if (!byFolder.has(key)) byFolder.set(key, r); // First registration wins as in Array.find.
     }
     for (const {entry,registry} of catalogs.values()) {
       for (const [id,p] of Object.entries(registry.projects || {})) {
@@ -196,7 +206,7 @@ function captureMaterials({stateDir, sqliteFile, catalogDir, libraryDir, areaDir
     }
     for (const folder of projectFolders) {
       const source = path.join(folder,'work-context.json');
-      const registered = rows.find(r => path.relative(path.resolve(r.folder),folder) === '');
+      const registered = byFolder.get(folderKey(path.resolve(folder)));
       let conf, root = folder;
       if (fs.existsSync(source)) {
         if (!fs.lstatSync(source).isFile()) throw Error(T('프로젝트 자료 선언 파일이 일반 파일이 아닙니다.'));
@@ -249,6 +259,7 @@ function restoreMaterials({targetDir, destination, manifest}) {
     return path.join(root,...localPath(rel));
   }
   const final = rel=>located(rel,finalDir);
+  const fileHash = materialHasher();
   const host = os.hostname(), checked = new Set();
   for (const c of manifest.catalogs) {
     let registry = {};
@@ -278,12 +289,17 @@ function restoreMaterials({targetDir, destination, manifest}) {
     const db = new DatabaseSync(path.join(targetDir,'work-versions.sqlite'));
     try {
       db.exec('BEGIN');
+      let updateTree, updateCatalog;
       for (const p of manifest.projects) {
         if (p.tree) {
           if (!fs.statSync(located(p.tree)).isDirectory()) throw Error(T('등록 자료 복원 폴더 누락'));
-          db.prepare('UPDATE registered_projects SET materials_dir=? WHERE project_id=?').run(final(p.tree),p.id);
+          updateTree ??= db.prepare('UPDATE registered_projects SET materials_dir=? WHERE project_id=?');
+          updateTree.run(final(p.tree),p.id);
         }
-        if (p.catalog) db.prepare('UPDATE registered_projects SET nas_catalog_dir=? WHERE project_id=?').run(path.dirname(final(p.catalog)),p.id);
+        if (p.catalog) {
+          updateCatalog ??= db.prepare('UPDATE registered_projects SET nas_catalog_dir=? WHERE project_id=?');
+          updateCatalog.run(path.dirname(final(p.catalog)),p.id);
+        }
       }
       db.exec('COMMIT');
     } finally { db.close(); }

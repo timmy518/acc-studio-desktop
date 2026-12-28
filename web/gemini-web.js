@@ -127,6 +127,7 @@
     const box = el('gwReview');
     box.hidden = !show;
     if (!show) {
+      if (s.review === null) return;
       s.review = null;
       el('gwResult').value = el('gwProposal').textContent = el('gwOpening').textContent = '';
       return;
@@ -260,7 +261,7 @@
     poll();
   }
   async function refresh(s) {
-    if (!current(s) || s.reading || s.sending || s.saving) return;
+    if (document.hidden || !current(s) || s.reading || s.sending || s.saving) return;
     const stamp = ++s.stamp;
     s.reading = true;
     try {
@@ -315,9 +316,17 @@
     draw(s, { state: 'checking' });
     dialog.querySelector('.gw-scroll').scrollTop = 0;
     question.focus({ preventScroll: true });
+    watchStatus();
+  }
+  function watchStatus() {
+    const s = session;
+    if (!s) return;
+    clearInterval(s.timer);
+    if (!current(s) || document.hidden) return;
     refresh(s);
     s.timer = setInterval(() => refresh(s), 2000);
   }
+  document.addEventListener('visibilitychange', watchStatus);
   async function submit(manual) {
     const s = session;
     if (!current(s) || el(manual ? 'gwSave' : 'gwSend').disabled) return;

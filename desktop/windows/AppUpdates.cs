@@ -23,10 +23,15 @@ namespace AccStudio
             Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory).TrimEnd('\\'),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "ACC Studio Desktop"),
             StringComparison.OrdinalIgnoreCase);
-        static readonly HttpClient Client = new HttpClient(new HttpClientHandler {
-            UseCookies = false, AllowAutoRedirect = false
-        }) { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 512 * 1024 };
-        static AppUpdates() { Client.DefaultRequestHeaders.UserAgent.ParseAdd("ACC-Studio-Desktop/" + Current); }
+        // The first panel paint needs Installed, even when release checks are off.
+        static readonly Lazy<HttpClient> Client = new Lazy<HttpClient>(() => {
+            var client = new HttpClient(new HttpClientHandler {
+                UseCookies = false, AllowAutoRedirect = false
+            }) { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 512 * 1024 };
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("ACC-Studio-Desktop/" + Current);
+            return client;
+        });
+        internal const int BufferSize = 64 * 1024;
 
         internal sealed class Asset
         {
@@ -72,11 +77,11 @@ namespace AccStudio
         }
         internal static async Task<Offer> Latest(HttpClient client = null)
         {
-            using (var res = await (client ?? Client).GetAsync(Api + "latest"))
+            using (var res = await (client ?? Client.Value).GetAsync(Api + "latest").ConfigureAwait(false))
             {
                 if (res.StatusCode == HttpStatusCode.NotFound) return null;
                 res.EnsureSuccessStatusCode();
-                return Select(Runtime.Parse<Release>(await res.Content.ReadAsStringAsync()), Current, Installed);
+                return Select(Runtime.Parse<Release>(await res.Content.ReadAsStringAsync().ConfigureAwait(false)), Current, Installed);
             }
         }
         internal static bool ValidRedirect(Uri uri) => uri != null && uri.IsAbsoluteUri &&
@@ -89,12 +94,12 @@ namespace AccStudio
             using (var request = new HttpRequestMessage(HttpMethod.Get, Api + "assets/" + asset))
             {
                 request.Headers.Accept.ParseAdd("application/octet-stream");
-                var result = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancel);
+                var result = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false);
                 if (result.StatusCode == HttpStatusCode.OK) return result;
                 var target = result.Headers.Location;
                 using (result)
                     if (result.StatusCode != HttpStatusCode.Found || !ValidRedirect(target)) throw new InvalidDataException();
-                return await client.GetAsync(target, HttpCompletionOption.ResponseHeadersRead, cancel);
+                return await client.GetAsync(target, HttpCompletionOption.ResponseHeadersRead, cancel).ConfigureAwait(false);
             }
         }
 
@@ -109,8 +114,8 @@ namespace AccStudio
 
         internal static async Task<string> Download(Offer selected, IProgress<int> progress, CancellationToken cancel, HttpClient client = null)
         {
-            client = client ?? Client;
-            if (!selected.Same(await Latest(client))) throw new InvalidDataException();
+            client = client ?? Client.Value;
+            if (!selected.Same(await Latest(client).ConfigureAwait(false))) throw new InvalidDataException();
             var asset = selected.Asset;
             var dir = Path.Combine(Runtime.Home, "downloads", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
@@ -120,28 +125,28 @@ namespace AccStudio
                 timeout.CancelAfter(TimeSpan.FromMinutes(15));
                 var token = timeout.Token;
                 try {
-                    using (var response = await Response(client, asset.id, token)) {
+                    using (var response = await Response(client, asset.id, token).ConfigureAwait(false)) {
                         if (response.StatusCode != HttpStatusCode.OK ||
                             response.Content.Headers.ContentLength.HasValue && response.Content.Headers.ContentLength.Value != asset.size)
                             throw new InvalidDataException();
-                        using (var input = await response.Content.ReadAsStreamAsync())
-                        using (var output = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, true))
+                        using (var input = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                        using (var output = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize, true))
                         using (token.Register(() => input.Dispose())) {
-                            byte[] buffer = new byte[131072];
+                            byte[] buffer = new byte[BufferSize];
                             int count, last = -1;
                             long received = 0;
-                            while ((count = await input.ReadAsync(buffer, 0, buffer.Length, token)) > 0) {
+                            while ((count = await input.ReadAsync(buffer, 0, buffer.Length, token).ConfigureAwait(false)) > 0) {
                                 received += count;
                                 if (received > asset.size) throw new InvalidDataException();
-                                await output.WriteAsync(buffer, 0, count, token);
+                                await output.WriteAsync(buffer, 0, count, token).ConfigureAwait(false);
                                 int percent = (int)(received * 100 / asset.size);
                                 if (percent != last) progress.Report(last = percent);
                             }
                         }
                     }
-                    using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 131072,
+                    using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize,
                         FileOptions.SequentialScan))
-                        await Task.Run(() => Verify(stream, asset), token);
+                        await Task.Run(() => Verify(stream, asset), token).ConfigureAwait(false);
                     return file;
                 }
                 catch {

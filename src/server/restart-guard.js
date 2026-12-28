@@ -11,7 +11,7 @@ const CHECKED_MODULES = Object.freeze([
   'codex-limits.js', 'agy-cli.js', 'subscription-limits.js', 'context-monitor.js',
   'approvals.js', 'user-prompts.js', 'job-queue.js', 'agent-command.js', 'window-settings.js',
   'conversation-purge.js', 'server-listeners.js', 'snapshot-git.js', 'file-scope.js',
-  'work-stores.js', 'codex-adapter.js', 'cli-runtime.js', 'session-state.js',
+  'work-stores.js', 'codex-adapter.js', 'cli-runtime.js', 'session-state.js', 'resource-budget.js',
   'turn-runner.js', 'cli-process.js', 'turn-recording.js', 'remote-turn.js',
   'turn-completion.js', 'usage-log.js', 'page-assets.js', 'window-http.js',
   'conversation-routes.js', 'project-routes.js', 'collaboration-routes.js', 'job-routes.js',

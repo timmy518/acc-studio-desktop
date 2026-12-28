@@ -65,11 +65,28 @@ function createClusterRoutes({
       if (op === 'heartbeat') {
         const w = cluster.heartbeat(String(b.workerId || ''), b);
         if (!w) return json(res, 404, { error: '미등록 워커입니다. 다시 register 하세요.' });
+        // Only a worker explicitly opting in can omit the repeated catalog.
+        if (req.headers?.prefer === 'return=minimal') return json(res, 200, { ok: true });
         return json(res, 200, { ok: true, worker: w });
       }
       if (op === 'unregister') return json(res, 200, cluster.unregisterWorker(String(b.workerId || '')));
       if (op === 'poll') {
-        const task = await cluster.pollTask(String(b.workerId || ''), b.waitMs);
+        const id = String(b.workerId || '');
+        if (res.destroyed) return;
+        const controller = res.once && res.removeListener && new AbortController();
+        const closed = () => controller.abort();
+        let task;
+        try {
+          if (controller) {
+            res.once('close', closed);
+            task = await cluster.pollTask(id, b.waitMs, controller.signal);
+          } else {
+            task = await cluster.pollTask(id, b.waitMs);
+          }
+        } finally {
+          if (controller) res.removeListener('close', closed);
+        }
+        if (controller?.signal.aborted) return;
         return json(res, 200, { ok: true, task });
       }
       // Older stream and approval messages omit the worker ID. Completion always needs it.
@@ -83,7 +100,8 @@ function createClusterRoutes({
         const job = remoteTaskJobs.get(String(b.taskId || ''));
         if (job && job.status !== 'done' && Array.isArray(b.lines)) {
           for (const ln of b.lines) {
-            if (typeof ln === 'string' && ln.trim()) handleLine(job, ln.trim(), { deferFinish: true });
+            const line = typeof ln === 'string' && ln.trim();
+            if (line) handleLine(job, line, { deferFinish: true });
           }
         }
         return json(res, 200, { ok: true });
@@ -161,13 +179,23 @@ function createClusterRoutes({
     return res.end(fs.readFileSync(path.join(WEB_DIR, 'cluster.html')));
   }
 
+  // Version checks may launch six processes. Never cache a response or a token.
+  let versionsUntil = 0, toolVersions;
+  function statusCapabilities() {
+    if (performance.now() >= versionsUntil) {
+      toolVersions = capabilities();
+      versionsUntil = performance.now() + 5000;
+    }
+    return toolVersions;
+  }
+
   async function manage(req, res, url) {
     if (!workRemoteOk(req)) return json(res, 403, { error: T('접근 권한이 없습니다') });
     try {
       if (req.method === 'GET' && url.pathname === '/api/cluster/status') {
         return json(res, 200, {
           ...cluster.snapshot(),
-          capabilities: capabilities(),
+          capabilities: statusCapabilities(),
           clusterTokenConfigured: !!cluster.tokenConfigured,
           ...(isLoopback(req) ? { clusterTokenHint: cluster.token } : {}) // the join command with the real token, only in a window opened on this PC
         });

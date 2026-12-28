@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('node:fs/promises');
 const os = require('node:os');
+const {hash} = require('node:crypto');
 const path = require('node:path');
 const {execFile} = require('node:child_process');
 const {promisify} = require('node:util');
@@ -70,14 +71,26 @@ function readSide(query, key, skipped, metadata) {
   const data=row.body!=null?Buffer.from(row.body.buffer,row.body.byteOffset,row.body.byteLength):query.read(key);
   if (data.includes(0) || !isUtf8(data)) return {...meta,format:'binary'};
   if (!metadata) return {...meta,format:'text',data};
-  let lf=false,crlf=false;
-  for(let i=0;i<data.length;i++) {
-    if(data[i]!==10) continue;
-    if(data[i-1]===13) crlf=true;else lf=true;
-    if(lf && crlf) break;
-  }
-  const eol=lf?(crlf?'혼합':'LF'):crlf?'CRLF':data.includes(13)?'CR':null;
+  const eol=lineEnding(data);
   return {...meta,format:'text',data,eol,bom:data[0]===239 && data[1]===187 && data[2]===191};
+}
+
+function lineEnding(data) {
+  const first=data.indexOf(10);
+  if(first<0) return data.includes(13)?'CR':null;
+  if(data[first-1]!==13) return data.includes('\r\n',first+1)?'혼합':'LF';
+  // Native search skips long lines. Avoid a native call per LF on dense input.
+  for(let i=first+1;i<data.length;) {
+    const next=data.indexOf(10,i);
+    if(next<0) break;
+    if(data[next-1]!==13) return '혼합';
+    if(next-i<32) {
+      for(let j=next+1;j<data.length;j++) if(data[j]===10 && data[j-1]!==13) return '혼합';
+      break;
+    }
+    i=next+1;
+  }
+  return 'CRLF';
 }
 
 function publicSide(side, source) {
@@ -91,12 +104,27 @@ function publicSide(side, source) {
 function lines(side) {
   const text=side.format==='text' && side.data ? side.data.toString('utf8') : '';
   let length=0;
-  for(let i=0;i<text.length;i++) if(text.charCodeAt(i)===10) length++;
+  const first=text.indexOf('\n');
+  if(first>=16) {
+    for(let i=first;i>=0;i=text.indexOf('\n',i+1)) length++;
+  } else if(first>=0) {
+    for(let i=0;i<text.length;i++) if(text.charCodeAt(i)===10) length++;
+  }
   if(text && !text.endsWith('\n')) length++;
+  return {text,length,offsets:null};
+}
+
+// Whole-file additions, deletions and obvious cutoff cases do not need offsets.
+function lineOffsets({text,length}) {
   const offsets=new Uint32Array(length+1);
-  for(let i=1;i<length;i++) offsets[i]=text.indexOf('\n',offsets[i-1])+1;
+  if(text.length<=8*length) {
+    // Dense files would otherwise need a separate native search for every few characters.
+    for(let i=0,line=1;i<text.length;i++) if(text.charCodeAt(i)===10) offsets[line++]=i+1;
+  } else {
+    for(let i=1;i<length;i++) offsets[i]=text.indexOf('\n',offsets[i-1])+1;
+  }
   offsets[length]=text.length;
-  return {text,length,offsets};
+  return offsets;
 }
 
 function sameLine(a,i,b,j) {
@@ -111,29 +139,35 @@ function sameLine(a,i,b,j) {
 function myers(a,b,stats) {
   const n=a.length,m=b.length,maxD=Math.min(n+m,4096);
   if(!n || !m || Math.abs(n-m)>maxD) return {added:m,removed:n};
-  const offset=maxD+1, v=new Int32Array(2*maxD+3), trace=[];
+  a.offsets=lineOffsets(a);b.offsets=lineOffsets(b);
+  // Row d has d+1 reachable diagonals. Slot i represents k=2*i-d,
+  // so its predecessors in the previous row are exactly i-1 and i.
+  const Row=n+maxD<=65535?Uint16Array:Uint32Array;
+  const trace=stats?null:[];
+  let prev=new Row(stats?maxD+1:1), row=stats?new Row(maxD+1):null;
   for(let d=0;d<=maxD;d++) {
-    if(!stats && d) trace[d]=v.slice(offset-d+1,offset+d);
-    for(let k=-d;k<=d;k+=2) {
-      const p=offset+k;
-      let x=k===-d || (k!==d && v[p-1]<v[p+1]) ? v[p+1] : v[p-1]+1;
+    if(trace) trace[d]=row=new Row(d+1);
+    for(let i=0;i<=d;i++) {
+      const k=2*i-d;
+      let x=!i || (i!==d && prev[i-1]<prev[i]) ? prev[i] : prev[i-1]+1;
       let y=x-k;
       while(x<n && y<m && sameLine(a,x,b,y)) { x++;y++; }
-      v[p]=x;
+      row[i]=x;
       if(x<n || y<m) continue;
       const result={added:(d+m-n)/2,removed:(d+n-m)/2};
       if(stats || !d) return result;
       // Store just the edit coordinates. Long unchanged runs need no entries.
       const edits=result.edits=new Array(d);
       for(let step=d;step>0;step--) {
-        const prev=trace[step], diag=x-y, index=diag+step-1;
-        const insert=diag===-step || (diag!==step && prev[index-1]<prev[index+1]);
-        const prevK=insert?diag+1:diag-1;
-        x=prev[prevK+step-1];y=x-prevK;
+        const prior=trace[step-1], diag=x-y, slot=(diag+step)/2;
+        const insert=!slot || (slot!==step && prior[slot-1]<prior[slot]);
+        x=prior[insert?slot:slot-1];
+        y=x-(insert?diag+1:diag-1);
         edits[step-1]={x,y,insert};
       }
       return result;
     }
+    const old=prev;prev=row;row=old;
   }
   return {added:m,removed:n};
 }
@@ -152,7 +186,7 @@ function jsDiffFile(file) {
   }
   function emit(sign,side,start,end) {
     if(start===end) return;
-    const text=side.text.slice(side.offsets[start],side.offsets[end]);
+    const text=side.offsets?side.text.slice(side.offsets[start],side.offsets[end]):side.text;
     const nl=text.endsWith('\n');
     chunks.push(sign,(nl?text.slice(0,-1):text).replace(/\n/g,'\n'+sign),'\n');
     if(!nl) chunks.push('\\ No newline at end of file\n');
@@ -205,7 +239,7 @@ function jsDiffStats(files) {
 
 // Git sees only generated names and saved bytes. It never opens a project working tree.
 // When the git binary is not installed, pure-JS Myers unified diff computes exact stats and hunks from SQLite snapshots.
-async function gitDiff(files, stats) {
+async function runGitDiff(files, stats) {
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'agentchat-diff-'));
   try {
     await fs.mkdir(path.join(dir,'before'));
@@ -243,6 +277,44 @@ function lineCounts(output, files) {
     f.added=Number(match[1]);f.removed=Number(match[2]);
   }
   if (files.some(f=>f.added==null)) throw Error('일부 파일의 줄 통계를 확인하지 못했습니다.');
+}
+
+// Check permissions, paths and object integrity on every request. Reuse only
+// Git's stdout, keyed by the ordered bytes Git actually sees (including absent
+// sides), never by an unverified object ID. Concurrent readers share one run.
+const gitResults=new WeakMap();
+const {resourceBudget}=require('../server/resource-budget');
+async function gitDiff(db, files, stats) {
+  const key=JSON.stringify([stats,process.env.PATH,process.env.PATHEXT,os.tmpdir(),
+    files.map(f=>[f.before,f.after].map(s=>s.data?hash('sha256',s.data):null))]);
+  let cache=gitResults.get(db);
+  if(!cache) gitResults.set(db,cache=new Map());
+  const budget=resourceBudget();
+  const capacity=budget.readLanes===1?1:budget.level==='low'?3:8;
+  let entry=cache.get(key);
+  if(entry) cache.delete(key);
+  while(cache.size>=capacity) cache.delete(cache.keys().next().value);
+  if(!entry) {
+    entry={output:runGitDiff(files,stats)};
+  }
+  cache.set(key,entry);
+  try {
+    const output=await entry.output;
+    let patch;
+    if(stats) lineCounts(output,files);
+    else {
+      const first=output.search(/^@@ /m);
+      if(first<0 && (files[0].before.bytes || files[0].after.bytes)) throw Error('저장된 텍스트의 변경 줄을 읽지 못했습니다.');
+      patch=first<0?'':output.slice(first);
+    }
+    // Retain at most 8 x 64 Ki UTF-16 code units per live database.
+    if(output.length<=65536) entry.output=output;
+    else if(cache.get(key)===entry) cache.delete(key);
+    return patch;
+  } catch(e) {
+    if(cache.get(key)===entry) cache.delete(key);
+    throw e;
+  }
 }
 
 function reportedEditors(db, version, changes) {
@@ -300,7 +372,7 @@ async function workDiff(db, version, params, pair=null, options=null) {
       if (options?.engine === 'js') {
         jsDiffStats(textFiles);
       } else {
-        try { lineCounts(await gitDiff(textFiles,true),textFiles); }
+        try { await gitDiff(db,textFiles,true); }
         catch(e) {
           if (e.code === 'ENOENT') jsDiffStats(textFiles);
           else warning=e.message;
@@ -323,10 +395,7 @@ async function workDiff(db, version, params, pair=null, options=null) {
       result.patch = jsDiffFile(file).patch;
     } else {
       try {
-        const output=await gitDiff([file],false);
-        const first=output.search(/^@@ /m);
-        if(first<0 && (file.before.bytes || file.after.bytes)) throw Error('저장된 텍스트의 변경 줄을 읽지 못했습니다.');
-        result.patch=first<0?'':output.slice(first);
+        result.patch=await gitDiff(db,[file],false);
       } catch (e) {
         if (e.code === 'ENOENT') result.patch = jsDiffFile(file).patch;
         else throw e;

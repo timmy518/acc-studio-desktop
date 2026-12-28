@@ -115,8 +115,15 @@ function createConversationRoutes({
   // A new conversation only clears the selected models’ saved sessions for this folder.
   function reset(res, b) {
     const list = Array.isArray(b.agents) && b.agents.length ? b.agents.filter(a => AGENTS.includes(a)) : [asAgent(b.agent)];
-    for (const agent of list) delete sessions.byFolder[skey(agent, String(b.cwd || defaultCwd()))];
-    saveSessions();
+    const cwd = String(b.cwd || defaultCwd());
+    let changed = false;
+    for (const agent of list) {
+      const key = skey(agent, cwd);
+      if (!Object.hasOwn(sessions.byFolder, key)) continue;
+      delete sessions.byFolder[key];
+      changed = true;
+    }
+    if (changed || saveSessions.pending) saveSessions();
     return json(res, 200, { ok: true });
   }
 

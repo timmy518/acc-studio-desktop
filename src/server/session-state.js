@@ -61,7 +61,8 @@ function createSessionState(stateDir) {
       const tmp = file + '.tmp-' + crypto.randomUUID().slice(0, 8);
       fs.writeFileSync(tmp, JSON.stringify(sessions, null, 1));
       fs.renameSync(tmp, file);
-    } catch (e) { /* memory only */ }
+      saveSessions.pending = false;
+    } catch (e) { saveSessions.pending = true; /* memory only until a later save */ }
   }
 
   function rootOf(id) {

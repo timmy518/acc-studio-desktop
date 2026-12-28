@@ -4,8 +4,17 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
 const { createLanes } = require('./worker-lanes');
+const { resourceBudget } = require('../server/resource-budget');
 const { current } = require('../server/i18n');
 const { record } = require('../server/service-timing');
+
+// Bound both the number and serialized size of small, reusable pages.
+// An active list can stay hot after its read worker has gone away.
+const limits = {
+  low: { pages: 1, chars: 128 * 1024, idle: 10000 },
+  normal: { pages: 2, chars: 256 * 1024, idle: 30000 },
+  high: { pages: 4, chars: 512 * 1024, idle: 60000 },
+};
 
 const methods = new Set(['list', 'historySummary', 'record', 'file', 'definition', 'material', 'compareFiles']);
 const labels = { list: 'history.list', historySummary: 'history.summary', record: 'history.detail',
@@ -13,7 +22,7 @@ const labels = { list: 'history.list', historySummary: 'history.summary', record
 
 // Version routes already performed the caller and file checks. Never send a
 // request object, session credentials, live jobs or the writable store.
-function createHistoryReader(store, { idle = 60000, start } = {}) {
+function createHistoryReader(store, { idle, start } = {}) {
   const db = store.db;
   const file = db.location?.() || db.prepare('PRAGMA database_list').get()?.file;
   if (!file) return null;
@@ -21,12 +30,36 @@ function createHistoryReader(store, { idle = 60000, start } = {}) {
   const spawn = start || (() => new Worker(path.join(__dirname, 'history-worker.js'), {
     name: 'acc-read', execArgv: [], workerData: { kind: 'acc-read', file, dev, ino },
   }));
-  const pool = createLanes({ spawn, idle });
+  const pool = createLanes({ spawn, idle, readOnly: true });
   const version = db.prepare('PRAGMA data_version');
   const changes = db.prepare('SELECT total_changes() AS n');
   const pending = new Map();
   const cache = new Map();
-  let last = '';
+  let last = '', timer, policy;
+  function reset() {
+    clearTimeout(timer);
+    timer = undefined;
+    cache.clear();
+    last = '';
+  }
+  function cachePolicy() {
+    const next = limits[resourceBudget().level];
+    if (next !== policy) {
+      if (policy && next.pages < policy.pages) cache.clear();
+      clearTimeout(timer);
+      timer = undefined;
+      policy = next;
+      if (cache.size) touch();
+    }
+    return policy;
+  }
+  function touch() {
+    if (timer) timer.refresh();
+    else {
+      timer = setTimeout(reset, policy.idle);
+      timer.unref();
+    }
+  }
   function stamp() {
     // total_changes tracks this connection. data_version tracks other
     // connections, including legacy writers, corrections and imports.
@@ -61,9 +94,11 @@ function createHistoryReader(store, { idle = 60000, start } = {}) {
       const value = response.value;
       // Cache only a few small list pages. Never cache file bytes, requests
       // with search terms, individual turn detail or large diffs.
-      if (JSON.stringify(value).length <= 512 * 1024) {
-        if (cache.size >= 4) cache.delete(cache.keys().next().value);
+      const { chars, pages } = cachePolicy();
+      if (key.length + JSON.stringify(value).length <= chars) {
+        if (cache.size >= pages) cache.delete(cache.keys().next().value);
         cache.set(key, value);
+        touch();
       }
     }
     return response.value;
@@ -75,19 +110,26 @@ function createHistoryReader(store, { idle = 60000, start } = {}) {
     try {
       if (!db.isOpen || db.isTransaction) return store[method](...args);
       const cacheable = method === 'historySummary' || (method === 'list' && !args[0]);
+      cachePolicy();
       if (!cacheable) return await dispatch(method, args);
       const revision = stamp();
-      if (revision !== last) { last = revision; cache.clear(); }
+      if (revision !== last) { reset(); last = revision; }
       const key = JSON.stringify([method, args]);
-      if (cache.has(key)) return copy(method, cache.get(key));
+      if (cache.has(key)) {
+        touch();
+        return copy(method, cache.get(key));
+      }
       const group = revision + key;
       if (!pending.has(group)) {
-        pending.set(group, dispatch(method, args, key, revision).finally(() => pending.delete(group)));
+        pending.set(group, dispatch(method, args, key, revision).finally(() => {
+          pending.delete(group);
+          if (!pending.size && !cache.size) last = '';
+        }));
       }
       return copy(method, await pending.get(group));
     } finally { record(labels[method], performance.now() - begin); }
   }
-  return { query, close() { pool.close(); cache.clear(); last = ''; } };
+  return { query, close() { pool.close(); reset(); } };
 }
 
 module.exports = { createHistoryReader };

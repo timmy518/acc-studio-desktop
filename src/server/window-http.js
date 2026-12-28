@@ -9,10 +9,20 @@ const { createStaticResponses } = require('./page-assets');
 // These POSTs only save state and cannot start a turn while the server is shutting down.
 const STATE_ONLY = /^\/api\/(logout|setting|flag|name|reset)$/;
 
-function json(res, code, obj) {
+function jsonHead(res, code) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+}
+
+function json(res, code, obj) {
+  jsonHead(res, code);
   res.end(JSON.stringify(obj));
 }
+
+// Allow a route to send already encoded JSON with exactly the same policy.
+json.serialized = (res, code, body) => {
+  jsonHead(res, code);
+  res.end(body);
+};
 
 function sameOrigin(req) {
   const origin = req.headers.origin;

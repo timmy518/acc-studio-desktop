@@ -31,44 +31,72 @@ function decodeFrame(data) {
   return { jpeg: storage.subarray(0, length), packet: storage.subarray(0, length + NEXT_PART.length) };
 }
 
+// A stalled tab retains at most the latest packet. Use the same drain
+// deadline as window events, including a blocked multipart header.
+function waitForDrain(viewer) {
+  viewer.blocked = true;
+  viewer.deadline ??= setTimeout(() => abortStream(viewer), 60000).unref();
+}
+
+function abortStream(viewer) {
+  viewer.close();
+  try { viewer.res.destroy(); } catch { /* already closed */ }
+}
+
 function pushFrame(viewer, packet) {
   if (!viewer.authorized()) return;
   const res = viewer.res;
   if (viewer.blocked || res.writableLength > SLOW_BYTES) {
     viewer.pending = packet;
+    waitForDrain(viewer);
     return;
   }
   viewer.pending = null;
-  viewer.blocked = res.write(packet) === false;
+  try {
+    if (res.write(packet) === false && !res.destroyed && !res.writableEnded) waitForDrain(viewer);
+  } catch { abortStream(viewer); }
 }
 
 function openStream(req, res, tab, options, disconnected) {
   res.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=' + BOUNDARY, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Accel-Buffering': 'no', Connection: 'keep-alive' });
-  const v = { res, pending: null, blocked: res.write(HEADER) === false, close: bye, authorized };
+  const v = { res, pending: null, blocked: false, close: bye, authorized };
   function authorized() {
-    if (res.writableEnded || res.destroyed || !tab.viewers.has(v)) { bye(); return false; }
+    if (req.aborted || res.writableEnded || res.destroyed || !tab.viewers.has(v)) { bye(); return false; }
     try { if (!options.authed || options.authed(req)) return true; } catch { /* revoked */ }
     bye();
-    res.end();
+    try { res.end(); } catch { abortStream(v); }
     return false;
   }
   function drain() {
+    clearTimeout(v.deadline);
+    v.deadline = null;
     v.blocked = false;
     if (v.pending) pushFrame(v, v.pending);
   }
   function bye() {
     if (!tab.viewers.delete(v)) return;
     clearInterval(v.ping);
+    clearTimeout(v.deadline);
+    v.deadline = null;
     v.pending = null;
     res.removeListener('drain', drain);
     req.removeListener('close', bye);
     res.removeListener('close', bye);
+    res.removeListener('finish', bye);
+    res.removeListener('error', bye);
+    req.removeListener('aborted', bye);
     disconnected();
   }
   tab.viewers.add(v);
   res.on('drain', drain);
   req.on('close', bye);
   res.on('close', bye);
+  res.on('finish', bye);
+  res.on('error', bye);
+  req.on('aborted', bye);
+  try {
+    if (res.write(HEADER) === false && tab.viewers.has(v)) waitForDrain(v);
+  } catch { abortStream(v); return null; }
   if (!authorized()) return null;
   // A still page may go indefinitely without another frame.
   if (options.authed) v.ping = setInterval(authorized, 15000).unref();
