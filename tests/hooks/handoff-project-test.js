@@ -128,6 +128,12 @@ test('the prompt hook stores the server sender even when the same text is also a
     // turn/steer also invokes the prompt hook. These are already recorded by the server.
     hook('prompt',{prompt:'[지휘 모델의 추가 지시 #542 · Codex] keep the scope'});
     hook('prompt',{prompt:'[User instruction relayed #543 · Claude] pass it on'});
+    hook('prompt',{prompt:'[AI 메모 #544 · Claude] 메모'});
+    hook('prompt',{prompt:'[AI note #545 · Codex] a note'});
+    hook('prompt',{prompt:'[선택 응답 #2 · 진행 중인 질문] [{"answers":["요약"]}]'});
+    hook('prompt',{prompt:'[Choice reply #2 · pending question] [{"answers":["summary"]}]'});
+    hook('prompt',{prompt:"[알림 · '대화'의 Codex(GPT)] 참고\n(참고만 하고 하던 일을 이어서 하라. 이 메시지에는 답하지 않는다.)"});
+    hook('prompt',{prompt:"[Note · Claude in 'Chat'] info\n(For reference only: carry on with what you were doing. Do not answer this message.)"});
     hook('stop',{last_assistant_message:'finished'});
     const saved=fs.readFileSync(LOG,'utf8').trim().split('\n').map(l=>JSON.parse(l)).filter(e=>e.session_id===session_id);
     assert.deepStrictEqual(saved.map(e=>e.promptSource),[source,{kind:'peer'},undefined]);

@@ -22,7 +22,7 @@ const AGY_NUDGES = 2;
 const AGENTCHAT_READ = /^mcp_agentchat_(list_conversations|conversation_status|read_conversation|delegate_status)$/;
 const AGENTCHAT_TOOL = /^mcp_agentchat_(list_conversations|conversation_status|read_conversation|delegate_status|send_to_conversation|leave_note|stop_conversation)$/; // exact names: a server merely named agentchat… does not count
 // the window's tools that ask for themselves (each change, command or new site) and refuse those in read-only and plan turns, as for Claude
-const AGENTCHAT_SELF = /^mcp_agentchat_(settings|terminal|browser)$/;
+const AGENTCHAT_SELF = /^mcp_agentchat_(settings|terminal|browser|notify_user|ask_user)$/;
 const AGY_CREDITS_MSG = 'Antigravity 설정에 「AI 크레딧 사용(Use AI Credits)」이 켜져 있어 실행하지 않았습니다. 이 창은 구독 한도만 쓰도록 되어 있습니다. agy의 /config 또는 Antigravity 앱 설정에서 끈 뒤 다시 보내 주세요.';
 
 // Command selection needs the print policy before the ACP client can receive the MCP server list.

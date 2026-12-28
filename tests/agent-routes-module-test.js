@@ -297,3 +297,107 @@ test('a model cannot author or redirect a user instruction using a flag, stale h
   assert.equal(seen('note').length, 0);
   assert.equal(seen('relay').length, 0);
 });
+
+const { createUserPrompts } = require('../src/server/user-prompts');
+
+test('a prompt belongs to its sending job across host updates, decision races and job cancellation', async () => {
+  const { me, other, jobs, deps, call, seen } = fixture();
+  const ui = { 'x-agent-key': undefined };
+  const prompts = deps.userPrompts = createUserPrompts(deps);
+  let release;
+  const replies = [];
+  prompts.asynchronous(me, { questions:[{ title:'Color', options:['green','blue'] }] }, a => {
+    replies.push(a);
+    return new Promise(r => { release = r; });
+  });
+  deps.userPrompts = createUserPrompts(deps);
+  const [card] = deps.userPrompts.list(jobs);
+  assert.equal(card.kind, 'question');
+  assert.equal(card.waiting, false);
+  assert.equal(JSON.stringify(me).includes('userPrompts'), false);
+  const route = '/api/user-prompts/answer';
+  const data = { id:card.id, answers:[{ indices:[1] }] };
+  assert.equal((await call(route, data)).status, 403);
+  assert.equal((await call(route, { ...data, jobId:other.id }, ui)).status, 410);
+  for (const invalid of [null, [], [{}], [{ indices:[1,0] }], [{ indices:['0'] }], [{ indices:[1], text:'ignored' }]]) {
+    assert.equal((await call(route, { ...data, answers:invalid }, ui)).status, 400);
+  }
+  const first = call(route, data, ui);
+  assert.equal((await call(route, data, ui)).status, 409);
+  assert.equal((await call(route, { id:card.id, dismiss:true }, ui)).status, 409);
+  release({ ok:true });
+  assert.deepEqual((await first).data, { ok:true, state:'answered' });
+  assert.equal((await call(route, data, ui)).status, 410);
+  assert.deepEqual(replies, [[['blue']]]);
+  assert.deepEqual(seen('card'), []);
+  assert.deepEqual(seen('ask'), []);
+  assert.equal(seen('event').filter(e => e[1] === 'user.prompt.done').length, 1);
+});
+
+test('notices return immediately, are bounded and do not resolve or replace a question', async () => {
+  const { me, deps, call, jobs } = fixture();
+  const prompts = deps.userPrompts = createUserPrompts(deps);
+  const question = prompts.ask(me, [{ title:'Name?' }]);
+  const [{ id }] = prompts.list(jobs);
+  for (let i = 0; i < 30; i++) assert.equal((await call('notify_user', { message:'Progress ' + i })).data.ok, true);
+  assert.equal(prompts.list(jobs).length, 16);
+  assert.equal(prompts.list(jobs)[0].id, id);
+  assert.equal((await prompts.decide(me, {id, answers:[{ text:'a name' }]})).status, 200);
+  assert.deepEqual(await question, [['a name']]);
+  assert.equal(prompts.list(jobs).every(p => p.kind === 'notice'), true);
+  assert.equal((await call('notify_user', { message:'x', promptSource:{kind:'user'} })).status, 403);
+  me.worker = { lead:'boss', number:1 };
+  assert.equal((await call('notify_user', { message:'x' })).status, 403);
+  prompts.cancel(me);
+  assert.equal(prompts.list(jobs).length, 0);
+});
+
+test('Claude AskUserQuestion in automatic or bypass mode requires actual choices and preserves the input', async () => {
+  const { me, jobs, deps, call, seen } = fixture();
+  const prompts = deps.userPrompts = createUserPrompts(deps);
+  me.agent = 'claude';
+  me.allowTools = new Set(['AskUserQuestion']);
+  const input = { questions:[{ header:'OS', question:'Platforms?', multiSelect:true,
+    options:[{label:'Desktop',description:'Wide'}, {label:'Phone'}] }], answers:{ 'Platforms?':'fake' } };
+  for (const mode of ['auto','bypass','plan']) {
+    me.mode = mode;
+    const request = call('/api/approval/ask', { tool_name:'AskUserQuestion', input });
+    await Promise.resolve();
+    const [card] = prompts.list(jobs);
+    assert.equal(card.waiting, true);
+    assert.equal(card.questions[0].options[0].description, 'Wide');
+    assert.ok(!JSON.stringify(card).includes('fake'));
+    assert.equal((await prompts.decide(me, { id:card.id, answers:[{ indices:[0,0] }] })).status, 400);
+    assert.equal((await prompts.decide(me, { id:card.id, answers:[{ indices:[0,1] }] })).status, 200);
+    assert.deepEqual((await request).data, { behavior:'allow', updatedInput:{...input, answers:{ 'Platforms?':'Desktop, Phone' }} });
+  }
+  assert.deepEqual(seen('ask'), []);
+  assert.deepEqual(seen('card'), []);
+});
+
+test('no submission for an expired, withdrawn, closed or confidential question', async t => {
+  t.mock.timers.enable({ apis:['setTimeout'] });
+  const { me, deps, jobs } = fixture();
+  const prompts = createUserPrompts(deps);
+  const q = { title:'Example', options:['One'] };
+  for (const bad of [null, [], [{}], [{ ...q,isSecret:true }], [{ title:' ', options:['a'] }], [{ ...q, options:[''] }]]) {
+    assert.equal(await prompts.ask(me, bad), null);
+  }
+  const a = prompts.ask(me, [q], { requestId:0 });
+  assert.equal(prompts.asynchronous(me, { questions:[{...q, isSecret:true}], text:'private' }, () => {}), null);
+  const b = prompts.ask(me, [q], { timeout:100 });
+  prompts.cancel(me, 0);
+  assert.equal(await a, null);
+  assert.equal(prompts.list(jobs).length, 1);
+  t.mock.timers.tick(101);
+  assert.equal(await b, null);
+  const { id } = prompts.asynchronous(me, {questions:[q]}, () => Promise.resolve({ok:false}));
+  assert.equal((await prompts.decide(me, {id, answers:[{indices:[0]}]})).status, 502);
+  assert.equal((await prompts.decide(me, {id, answers:[{indices:[0]}]})).status, 410);
+  const c = prompts.ask(me, [q]);
+  const [card] = prompts.list(jobs);
+  me.stopped = true;
+  assert.equal((await prompts.decide(me, { id:card.id, answers:[{indices:[0]}] })).status, 410);
+  prompts.cancel(me);
+  assert.equal(await c, null);
+});

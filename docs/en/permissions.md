@@ -113,14 +113,14 @@ Requests Codex asks about, and how they are handled:
 | Extra permissions (file system, network) | Card **Extra permissions** | Allowed for that turn only, notice |
 | Approval for an MCP server's tool use (for example computer use "may I use this app?") | Card (goes ahead without asking if allowed earlier **for this conversation** or **always**) | Allowed at once, nothing remembered |
 | A link an MCP server wants opened | Card **OK** / **Decline** | Card (shows under Bypass too) |
-| A multiple-choice question from the model to the user | Card **Question from Codex** | Card (shows under Bypass too) |
+| A question asking for a choice or text | [Question for you](screens.md#notices-and-questions-for-you) | The user answers even under Bypass |
 
 Under Auto, Codex's automatic review judges these requests first, so most of them never reach this window.
 
 Good to know:
 
 - A request that does not say what it would run or change is declined even under Bypass.
-- An MCP request that wants an input form filled in is declined, because this window cannot fill one in. A question asking for free text or a secret gets an empty answer.
+- Answering leaves tool permissions unchanged. Read-only and Plan only also support choices and typed input. Secret questions receive an empty answer. Separate MCP requests to fill out forms are declined.
 - If an approval request arrives in a Read-only or Plan only turn, the notice **Codex asked for approval; declined without asking because this is a Read-only / Plan only turn** is left, and nothing allowed earlier is applied.
 - Bypass runs commands without a sandbox, with this PC's user rights.
 - The window tools (agentchat) are attached with `default_tools_approval_mode="approve"`. Codex does not ask about these tools; the server applies its own permission rules ([section 8](#8-permissions-of-the-window-tools-settings-tool-and-work-branch-tool)).
@@ -195,7 +195,7 @@ The card is always visible whatever conversation is selected. Even if a turn of 
 | **Extra permissions** | Codex Safe turns (under Auto only what the automatic review hands on) | **Allow for this turn** **Decline** |
 | **MCP server …** (tool use approval, computer use app approval and the like) | Codex Safe and Auto turns | **Allow once** **Allow for this conversation** (or **Allow the same request for this conversation**) **Always allow** (or **Always allow the same request**) **Decline**. The last two buttons only show when the MCP server permits. |
 | **MCP server …** (opening a link) | Every Codex turn that may write | **OK** **Decline** |
-| **Question from Codex** | Every Codex turn that may write | One button per option (up to 6), **Don't answer** |
+| **Question for you** | A model such as Codex or Claude requests input | Tap or click an option, type an answer or choose **Skip**. No approval is saved. |
 | **Change setting** | When a model tries to change a value with the settings tool (Safe, and some keys under Auto, see §8 for remote control) | **Allow** **Keep allowing this tool for this task** **Decline** |
 | **Merge branch** | When a model tries to merge a branch into the folder with `work_branch` (Safe, and Auto for required human review or changes to protected files) | **Allow** **Keep allowing this tool for this task** **Decline** |
 | **Run in terminal** | When the model of a Safe or Auto turn tries to run a command (`run`) in a terminal of the side pane with `terminal`, type into one (`write`) or end one (`kill`). The card shows the command and the folder (or the text to type, the terminal to end) | **Allow** **Keep allowing this tool for this task** **Decline** |

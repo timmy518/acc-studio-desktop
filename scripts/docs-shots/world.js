@@ -491,6 +491,8 @@ function world(lang) {
   const L = lang === 'en' ? english() : korean();
   const { ui } = require('./ui')(lang === 'en' ? 'en' : 'ko');
   const { REQ, S, D } = L;
+  REQ.userChoice = lang === 'en' ? 'Check the cart totals and prepare a test report.' : '장바구니 합계를 점검하고 테스트 보고서를 만들어 주세요.';
+  REQ.sendTip = lang === 'en' ? 'Tell the cart reviewer about the coupon test.' : '장바구니 검토자에게 쿠폰 테스트 결과를 알려 주세요.';
   REQ.command = lang === 'en' ? 'Review the coupon rules and rounding before release.' : '출시 전에 쿠폰 규칙과 반올림 처리를 검토해 줘.';
   const workers = [
     { agent: 'codex', model: 'gpt-6.3-astra', effort: 'high', difficulty: 'complex',
@@ -564,6 +566,15 @@ ul{list-style:none;margin:0;padding:0;background:#fff;border:1px solid #e3e6ec;b
     const mergeCard = [ui('{0} 분기 \'{1}\'을 이 폴더에 합칩니다: {2}', 'Codex', S.merge.branch, project), ui('바뀌는 파일 {0}개: {1}', 2, 'src/cart.js, test/coupon.test.js'),
       ui('시험·보안·설정 파일 포함: {0}', 'test/coupon.test.js'), ui('허용하면 구문·보안 검사와 (있으면) 시험을 거친 뒤 파일을 씁니다.')].join('\n');
     return [
+      { match: REQ.userChoice, agent: 'codex', model: 'gpt-6.3-astra', steps: [
+        { notice: lang === 'en' ? 'The totals match. I’m checking refunds while you choose a report format.' : '합계가 일치합니다. 보고서 형식을 고르시는 동안 환불 내역을 확인하겠습니다.' },
+        { questions: [{ title: lang === 'en' ? 'How should I organize the report?' : '보고서를 어떻게 정리할까요?',
+          options: lang === 'en' ? ['Summarize by test case', 'List each order'] : ['테스트 항목별로 요약', '주문별로 상세히 기록'] }] },
+        { exec: 'npm test', out: '12 passed' }, { hold: 'user-choice' }
+      ], answer: lang === 'en' ? 'The report is ready.' : '보고서를 만들었습니다.' },
+      { match: REQ.sendTip, agent: 'claude', steps: [{ conversation: D.names.fix,
+        note: lang === 'en' ? 'The coupon test passed for all 12 orders.' : '주문 12건 모두 쿠폰 적용 검사를 통과했습니다.' }],
+        answer: lang === 'en' ? 'I sent the result.' : '검사 결과를 전했습니다.' },
       { match: REQ.command, agent: 'claude', steps: [{ workers }], answer: lang === 'en' ? 'Both checks passed.' : '두 항목을 확인했습니다.' },
       ...workers.map(w => ({ match: w.instruction, agent: w.agent, steps: [{ hold: 'lead-demo' }], answer: lang === 'en' ? 'Checked.' : '확인했습니다.' })),
       { match: REQ.fix, agent: 'claude', steps: [

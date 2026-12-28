@@ -163,6 +163,9 @@ if (who === 'codex' && args[0] === 'app-server') {
     const tid = 'U' + (++n), started = new Date().toISOString();
     reply(m.id, { turn: { id: tid, status: 'inProgress', items: [] } });
     out({ method: 'turn/started', params: { threadId: thread, turn: { id: tid, status: 'inProgress', items: [] } } });
+    for (const item of cfg.codexInteractions || []) {
+      out({ method: 'item/completed', params: { threadId: thread, turnId: tid, item: { type:'agentMessage', ...item } } });
+    }
     // fake.json "codexCommand" {command, chunks: [text…], exitCode, holdMs}: the turn first runs one command whose output comes in
     // pieces (item/commandExecution/outputDelta) and finishes holdMs later (the side pane's 「실행 출력」)
     const cc = cfg.codexCommand, cmdId = 'cmd' + n;

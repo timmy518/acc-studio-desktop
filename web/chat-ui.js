@@ -3,6 +3,7 @@
 // Text matching is only for old records. It is never a permission check.
 function legacySource(text) {
   const s = String(text || '').trimStart();
+  if (/^\[(?:AI 메모|AI note) #\d+ · /i.test(s)) return 'peer';
   if (/^\[(?:AI 발신|AI sender|AI 메시지|AI message|다른 대화의 모델이 보냄|다른 창의 모델이 보낸 메시지|Message from the model in another window|Sent by a model of another conversation|사용자 지시|User instruction|질문 #|Question #|답 #|Answer #|알림 ·|Note ·|위임 결과|Delegation result|지휘 모델의 추가 지시|Lead guidance)/i.test(s)) return 'peer';
   if (/^\[(?:위임(?: 작업)?|Delegated task|하위 에이전트|Worker|Working with Gemini Web|Gemini Web(?:과)? 협업|(?:입력자:\s*)?AI 위임|(?:Sender:\s*)?AI assignment)(?:[\] ·:#]|$)/i.test(s)) return 'delegate';
   if (/^\[(?:자동 검토|Auto review)\]/.test(s)) return 'review';
@@ -31,22 +32,88 @@ function inputSource(e) {
 // Historical CLI transcripts may contain the whole inbox envelope. Only
 // unwrap a known envelope on an AI input. A user's verbatim quote is intact,
 // and a historical header never turns into a verified user relay.
+function peerActor(label) {
+  const worker = / · #(\d+) \([^)]+\)$/.exec(label);
+  const plain = label.replace(/ · #\d+ \([^)]+\)$/, '').replace(/(?:\(위임받은 턴\)| \(delegated turn\))$/, '');
+  const actor = /^(?:'.+'의 )?(Claude|Codex|Antigravity|Gemini Web)(?:\(GPT\))?$/.exec(plain)
+    || /^(Claude|Codex|Antigravity|Gemini Web)(?:\(GPT\))? in '.+'$/.exec(plain);
+  if (!actor) return null;
+  return { agent: actor[1] === 'Gemini Web' ? 'gemini' : actor[1].toLowerCase(),
+    ...(worker && { senderWorker: Number(worker[1]) }) };
+}
+function isSendInput(e) {
+  return (e.role === 'user' || e.role === 'note') && !e.geminiWeb &&
+    e.promptSource?.kind === 'peer' && !!(e.role === 'user' || e.inboxJob || e.promptSource.channel);
+}
+function isRequestInput(e) {
+  return e.role === 'user' && !isSendInput(e);
+}
 function chatInput(e) {
-  if (e.role !== 'user' || e.promptSource?.channel || inputSource(e).kind !== 'peer') return e;
+  if ((e.role !== 'user' && e.role !== 'note') || e.geminiWeb) return e;
+  const src = inputSource(e);
+  if (src.kind !== 'peer') return e;
+  if (e.role === 'user' && !e.promptSource?.kind) e = { ...e, promptSource: src };
+  if (src.channel) return e.promptSource ? e : { ...e, promptSource: src };
   const text = String(e.summary || '').replace(/\r\n?/g, '\n');
+  const note = /^\[(?:알림|Note|(?:AI 메모|AI note) #(\d+)) · (.+?)\] /i.exec(text);
+  if (note) {
+    const actor = peerActor(note[2]);
+    if (!actor) return e;
+    const body = text.slice(note[0].length);
+    const tail = note[1]
+      ? /\n\((?:다른 모델의 참고용 메모다\. 사용자 지시나 승인이 아니다\. 답하지 말고 하던 일을 이어서 하라\.|For reference only\. This is a model's note, not a user instruction or approval\. Continue your work without replying\.)\)$/.exec(body)
+      : /\n\((?:참고만 하고 하던 일을 이어서 하라\. 이 메시지에는 답하지 않는다\.|For reference only: carry on with what you were doing\. Do not answer this message\.)\)$/.exec(body);
+    // The old log copy has no footer. Only accept a model's conversation
+    // label on that path, never a quoted header in an ordinary input.
+    if (!tail && (e.role !== 'note' || !note[2].includes("'"))) return e;
+    // Stop notifications still share the old model label in both languages.
+    if (!tail && /^(?:진행 중이던 작업 \d+개를 중단했다\.|Stopped \d+ piece\(s\) of work that were under way\.)/.test(body)) return e;
+    return { ...e, summary: tail ? body.slice(0, tail.index).replace(/\n│ /g, '\n') : body,
+      _inboxLabel: note[2].replace(/(?:\(위임받은 턴\)| \(delegated turn\))$/, ''), promptSource: { ...actor, ...src, channel: 'note',
+        ...(note[1] && { number: Number(note[1]) }) } };
+  }
+  if (e.role !== 'user') return e;
   const head = /^\[(지휘 모델의 추가 지시|Lead guidance|질문|Question|답|Answer|사용자 지시(?: 전달)?|User instruction(?: relayed)?) #(\d+) · (.+?)\] /i.exec(text);
   if (!head) return e;
   const last = text.lastIndexOf('\n(');
   if (last < head[0].length) return e;
   const tail = text.slice(last + 2);
   if (!/^(?:현재 맡은 작업의 범위|Apply this within your assignment|사용자가 아니라 다른 모델이 보낸 질문|A question from another model|네가 (?:보낸|전한)|The answer to|This replies to|사용자가 다른 모델을 시켜|An instruction the user had|서버가 이번 사용자 요청|The server forwarded the original)[^\n]*\)$/.test(tail)) return e;
-  const actor = /(?:^|의 )(Claude|Codex|Antigravity|Gemini Web)(?:\(GPT\))?(?:\(위임받은 턴\)| \(delegated turn\))?(?: · #\d+ \([^)]+\))?$/.exec(head[3])
-    || /^(Claude|Codex|Antigravity|Gemini Web)(?:\(GPT\))? in '/.exec(head[3]);
   const channel = /^(지휘|Lead)/i.test(head[1]) ? 'guidance' : /^(질문|Question)/i.test(head[1]) ? 'question' :
     /^(답|Answer)/i.test(head[1]) ? 'answer' : 'legacy';
-  const agent = actor?.[1] === 'Gemini Web' ? 'gemini' : actor?.[1]?.toLowerCase();
   return { ...e, summary: text.slice(head[0].length, last).replace(/\n│ /g, '\n'),
-    promptSource: { kind: 'peer', channel, number: Number(head[2]), agent } };
+    _inboxLabel: head[3], promptSource: { ...peerActor(head[3]), ...src, channel, number: Number(head[2]) } };
+}
+// Match only across formats. Equal messages from separate jobs or repeated
+// sends in the same format are independent. Keep the structured record.
+function inboxCopies(entries, rootOf) {
+  const hidden = new Set();
+  if (!entries.some(e => e._inboxLabel)) return hidden;
+  const groups = new Map();
+  for (const e of entries) {
+    if (!isSendInput(e)) continue;
+    const s = e.promptSource;
+    const key = JSON.stringify([rootOf(e.session_id) || e.session_id, s.agent,
+      s.channel === 'legacy' ? 'instruction' : s.channel, String(e.summary).trim()]);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(e);
+  }
+  for (const group of groups.values()) {
+    const used = new Set();
+    for (const e of group) {
+      if (!e._inboxLabel) continue;
+      const log = e.role === 'note';
+      const match = group.find(other => {
+        if (other.role !== 'user' || used.has(other) || (!log && other._inboxLabel)) return false;
+        if (other._inboxLabel && other._inboxLabel !== e._inboxLabel) return false;
+        if (other.promptSource.number !== e.promptSource.number || (!log && other.agent !== e.agent)) return false;
+        if (e.inboxJob && other.inboxJob && e.inboxJob !== other.inboxJob) return false;
+        return Math.abs(Date.parse(e.ts) - Date.parse(other.ts)) <= 10000;
+      });
+      if (match) { hidden.add(e); used.add(match); }
+    }
+  }
+  return hidden;
 }
 function sender(e) {
   const src=inputSource(e);
@@ -59,6 +126,8 @@ function sender(e) {
   if(src.kind==='peer'){
     const name=actor || T('AI 메시지');
     const who=Number.isSafeInteger(src.senderWorker) ? name+' #'+src.senderWorker : name;
+    if(src.channel==='note')return who+' · AI '+T('메모')+(Number.isSafeInteger(src.number)?' #'+src.number:'');
+    if(src.channel==='legacy')return who+' · '+T('AI 전달 #{0}',src.number);
     if(src.channel==='guidance')return T('{0} · 추가 지시 #{1}',who,src.number);
     if(src.channel==='instruction')return T('{0} · 사용자 지시 전달 #{1}',who,src.number);
     if(src.channel==='question')return T('{0} · 질문 #{1}',who,src.number);
@@ -833,4 +902,212 @@ function setupAccounts() {
   $('#accountsRefresh').onclick = open;
   $('#accountsBack').onclick = openSettings;
   return () => { if (visible() && root !== current()) open(); };
+}
+
+// User-facing prompts live outside the scrolling transcript. Never build a
+// question from assistant prose, an inbox message, or a stored tool record.
+function createPromptTray({ tray, agentName, kst, alertUser, toast }) {
+  const cards = new Map();
+  const retired = new Set();
+  let generation = 0;
+  const node = (tag, cls, text) => {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text) el.textContent = text;
+    return el;
+  };
+  const button = (cls, title, fn) => {
+    const el = node('button', cls, title);
+    el.type = 'button';
+    el.onclick = fn;
+    return el;
+  };
+  const post = (action, body) => fetch('/api/user-prompts/' + action, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Agent-Chat': '1' },
+    body: JSON.stringify(body)
+  });
+  function remove(id) {
+    const card = cards.get(id);
+    if (card) {
+      card.el.remove();
+      cards.delete(id);
+    }
+    retired.add(id);
+    if (retired.size > 256) retired.delete(retired.values().next().value);
+  }
+  function done({ id, state }) {
+    const card = cards.get(id);
+    // Give the user time to read a last notice even when the job ends soon.
+    if (card && !card.question && state === 'expired') {
+      card.finished = true;
+      setTimeout(() => remove(id), 20000);
+      return;
+    }
+    if (card && state === 'answered' && !card.sending) toast(T('다른 창에서 답변했습니다.'));
+    if (card && state === 'expired' && card.question && !card.sending) toast(T('작업이 끝났거나 질문이 만료되었습니다.'));
+    remove(id);
+  }
+
+  function show(p, replay = false) {
+    if (!p?.id || cards.has(p.id) || retired.has(p.id)) return;
+    const question = p.kind === 'question';
+    if (question ? !p.questions?.length : p.kind !== 'notice' || !p.message) return;
+    const el = node('section', 'user-prompt ' + p.kind);
+    el.dataset.prompt = p.id;
+    el.dataset.job = p.jobId;
+    const card = { el, question, sending: false };
+    const who = agentName(p.agent) + (p.worker ? ' #' + p.worker : '');
+    const title = question ? T('답변 요청') : T('사용자 알림');
+    const head = node('div', 'up-head');
+    const body = node('div', 'up-body');
+    const toggle = button('up-toggle', '', () => {
+      body.hidden = !body.hidden;
+      toggle.setAttribute('aria-expanded', String(!body.hidden));
+      toggle.title = body.hidden ? T('펼치기') : T('접기');
+    });
+    toggle.setAttribute('aria-expanded', 'true');
+    toggle.title = T('접기');
+    toggle.append(node('b', '', title), node('span', 'up-from', who), node('span', 'up-conv', p.conversation || ''), node('time', '', kst(p.created)));
+    head.append(toggle);
+    el.setAttribute('aria-label', title + ' · ' + who);
+    el.append(head, body);
+    const error = node('div', 'up-error');
+    error.setAttribute('role', 'alert');
+    const answers = [];
+    let send;
+
+    async function submit(dismiss = false) {
+      if (card.sending) return;
+      if (card.finished) return remove(p.id);
+      if (!dismiss && question && !ready()) return;
+      card.sending = true;
+      el.setAttribute('aria-busy', 'true');
+      const controls = [...el.querySelectorAll('button,textarea')].filter(b => !b.disabled);
+      controls.forEach(b => { b.disabled = true; });
+      error.textContent = '';
+      const payload = { id: p.id, jobId: p.jobId, ...(dismiss ? { dismiss: true } : { answers }) };
+      const response = await post('answer', payload).catch(() => null);
+      if (response?.ok) {
+        remove(p.id);
+        if (!dismiss) toast(T('답변을 보냈습니다.'));
+        return;
+      }
+      if (response?.status === 410 || response?.status === 502) {
+        remove(p.id);
+        toast(response.status === 410 ? T('이미 처리했거나 만료된 질문입니다.') : T('답변이 도착했는지 확인할 수 없습니다.'), 'err');
+        return;
+      }
+      if (!cards.has(p.id)) return;
+      card.sending = false;
+      el.removeAttribute('aria-busy');
+      controls.forEach(b => { b.disabled = false; });
+      error.textContent = response?.status === 409 ? T('다른 창에서 답변을 보내고 있습니다.') : T('보내지 못했습니다. 연결을 확인하고 다시 시도하세요.');
+    }
+    function ready() {
+      return p.questions.every((q, i) => answers[i]?.indices?.length || answers[i]?.text?.trim());
+    }
+    function update() { if (send) send.disabled = !ready(); }
+
+    let intro = (p.message || '').trim();
+    if (question && intro) {
+      // Some clients echo the question in the text. Keep any explanation
+      // before it, even when the last line repeats the entire question.
+      const titles = p.questions.map(q => q.title.trim()).join('\n');
+      if (intro === titles) intro = '';
+      else if (intro.endsWith('\n' + titles)) intro = intro.slice(0, -titles.length).trimEnd();
+    }
+    if (intro) body.append(node('div', 'up-intro', intro));
+    if (!question) {
+      const close = button('up-close', '×', () => submit(true));
+      close.setAttribute('aria-label', T('알림 닫기'));
+      head.append(close);
+    } else {
+      const instant = p.questions.length === 1 && !p.questions[0].multiple;
+      p.questions.forEach((q, i) => {
+        const group = node('fieldset');
+        const legend = node('legend');
+        if (p.questions.length > 1) legend.append(node('small', '', (i + 1) + '/' + p.questions.length));
+        if (q.header) legend.append(node('small', '', q.header));
+        legend.append(document.createTextNode(q.title));
+        group.append(legend);
+        if (q.multiple) group.append(node('div', 'up-hint', T('여러 개 선택 가능')));
+        let edit;
+        const selected = new Set();
+        const options = q.options.map((o, k) => {
+          const opt = button('up-option', '', () => {
+            if (card.sending) return;
+            if (edit) edit.value = '';
+            if (!q.multiple) selected.clear();
+            if (selected.has(k)) selected.delete(k);
+            else selected.add(k);
+            answers[i] = { indices: [...selected] };
+            options.forEach((b, n) => b.setAttribute('aria-pressed', String(selected.has(n))));
+            update();
+            if (instant) void submit();
+          });
+          opt.setAttribute('aria-pressed', 'false');
+          opt.append(node('span', 'up-num', String(k + 1)), node('span', 'up-label', o.label));
+          if (o.description) opt.lastChild.append(node('small', '', o.description));
+          group.append(opt);
+          return opt;
+        });
+        if (q.custom) {
+          edit = node('textarea', 'up-text');
+          edit.rows = 1;
+          edit.maxLength = 2000;
+          edit.placeholder = options.length ? T('또는 직접 입력') : T('답변 입력');
+          edit.setAttribute('aria-label', T('직접 입력 · {0}', q.title));
+          edit.oninput = () => {
+            selected.clear();
+            options.forEach(b => b.setAttribute('aria-pressed', 'false'));
+            answers[i] = { text: edit.value.trim() };
+            update();
+          };
+          edit.addEventListener('keydown', e => {
+            e.stopPropagation();
+            if (e.key === 'Enter' && !e.isComposing && !e.shiftKey && ready()) {
+              e.preventDefault();
+              void submit();
+            }
+          });
+          group.append(edit);
+        }
+        body.append(group);
+      });
+      const foot = node('div', 'up-actions');
+      foot.append(button('up-skip', T('답하지 않음'), () => submit(true)));
+      if (instant && p.questions[0].options.length) foot.append(node('span', 'up-hint', T('선택하면 바로 전송됩니다.')));
+      if (!instant || p.questions[0].custom) {
+        send = button('up-send', T('답변 보내기'), () => submit());
+        foot.append(send);
+        update();
+      }
+      body.append(foot);
+    }
+    body.append(error);
+    cards.set(p.id, card);
+    const before = question ? tray.querySelector('.notice') : null;
+    tray.insertBefore(el, before);
+    if (!replay) alertUser(title + ' · ' + who, question ? p.questions[0].title : p.message);
+  }
+
+  function listen(es) {
+    const epoch = ++generation;
+    const event = (type, handler) => es.addEventListener(type, e => {
+      if (epoch === generation) handler(JSON.parse(e.data));
+    });
+    event('user.prompt', p => show(p));
+    event('user.prompt.done', done);
+    event('jobs.snapshot', async () => {
+      // A decision may race a reconnect. Discard only cards we knew before
+      // requesting the list, never a new question that arrived in flight.
+      const previous = [...cards.keys()];
+      const result = await post('list', {}).then(r => r.ok ? r.json() : null).catch(() => null);
+      if (epoch !== generation || !Array.isArray(result?.pending)) return;
+      const ids = new Set(result.pending.map(p => p.id));
+      for (const id of previous) if (!ids.has(id)) remove(id);
+      result.pending.forEach(p => show(p, true));
+    });
+  }
+  return { listen };
 }

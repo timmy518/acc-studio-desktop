@@ -72,10 +72,10 @@ async function testMcpSchema() {
   ok(byName.list_conversations.annotations.readOnlyHint === true && byName.read_conversation.annotations.readOnlyHint === true && byName.conversation_status.annotations.readOnlyHint === true, 'readOnlyHint annotations preserved on all 3 read tools');
   const raw = JSON.stringify(tools);
   ok(raw.length < 3600, `agentchat-mcp schema trimmed (${raw.length} chars < 3600)`);
-  // with the settings, terminal and browser tools on, they come after the 7 and leave the 7 (and their cap) as they were
+  // with settings, terminal, browser and user prompt tools on, they come after the 7 and leave the 7 (and their cap) as they were
   const on = await mcpTools({ AGENT_CHAT_SETTINGS: '1', AGENT_CHAT_TERMINAL: '1', AGENT_CHAT_BROWSER: '1' });
   const extra = on.slice(tools.length);
-  ok(JSON.stringify(on.slice(0, tools.length)) === raw && JSON.stringify(extra.map(t => t.name)) === JSON.stringify(['settings', 'terminal', 'browser']), 'settings, terminal and browser come after the 7 tools, which stay the same (' + on.map(t => t.name).join(',') + ')');
+  ok(JSON.stringify(on.slice(0, tools.length)) === raw && JSON.stringify(extra.map(t => t.name)) === JSON.stringify(['settings', 'terminal', 'browser', 'notify_user', 'ask_user']), 'settings, terminal, browser and user prompts come after the 7 tools, which stay the same (' + on.map(t => t.name).join(',') + ')');
   ok(extra.every(t => JSON.stringify(t).length < 700), `each of them stays small (${extra.map(t => t.name + ' ' + JSON.stringify(t).length).join(', ')} chars < 700)`);
 }
 

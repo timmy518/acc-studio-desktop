@@ -86,6 +86,7 @@ const SUITES = [
   ['page/attachment-upload', 'browser', s('tests/page/attachment-upload-test.cjs'), { needs: ['chrome'] }],
   ['page/conversation-routing', 'browser', s('tests/page/conversation-routing-test.cjs'), { needs: ['chrome'] }],
   ['page/studio-layout', 'browser', t('tests/page/studio-layout-test.js'), { needs: ['chrome'] }],
+  ['page/user-prompts', 'browser', s('tests/page/user-prompts-test.cjs'), { needs: ['chrome'] }],
   ['page/live-cards', 'browser', s('tests/page/live-cards-test.cjs'), { needs: ['chrome'] }],
   ['page/composer-bar', 'browser', s('tests/page/composer-bar-test.cjs'), { needs: ['chrome'] }],
   ['page/context-usage', 'browser', s('tests/page/context-usage-page-test.cjs'), { needs: ['chrome'] }],

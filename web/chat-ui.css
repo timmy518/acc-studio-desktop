@@ -164,7 +164,7 @@ body.has-drawer #drawer{display:block}
 .meta{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:12px;color:var(--muted);margin-bottom:4px;align-items:center;min-height:24px}
 .meta>.menuwrap{margin-left:auto}
 .meta>span:not(.menuwrap){min-width:0;overflow-wrap:anywhere}
-body.has-sel #list .meta .ctx,body.has-sel #live [data-inbox-job] .meta .ctx{display:none}
+body.has-sel #list .meta .ctx{display:none}
 body.has-sel #list .menu button[data-pick]{display:none}
 .who{font-weight:700;font-size:12px}.who.claude{color:var(--claude)}.who.codex{color:var(--codex)}.who.antigravity{color:var(--agy)}.who.multi{color:var(--bright)}
 button.more{width:28px;height:24px;border:0;background:transparent;color:var(--muted);font-size:17px;line-height:1;display:inline-flex;align-items:center;justify-content:center;padding:0 0 6px}
@@ -199,6 +199,13 @@ button.sm.showall{margin-top:6px}
 .tools{font-size:12px;color:var(--muted);margin-top:6px;border-top:1px dashed var(--line);padding-top:6px}
 .tools:empty{display:none}
 .tools div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.send-row,.tools .send-row{font-size:12px;line-height:1.55;color:var(--muted);white-space:normal;overflow-wrap:anywhere;padding:3px 0}
+#list>.send-row{margin:0 12px}
+.send-row .send-tag{font-weight:700;color:var(--accent);margin-right:4px}
+.send-row .who{color:var(--bright);margin-right:5px}
+.send-row .send-text{color:var(--text);white-space:pre-wrap;margin-left:5px}
+.send-row .send-expand{font-size:12px;padding:3px 5px;touch-action:manipulation}
+@media(pointer:coarse){.send-row .send-expand{min-height:36px;padding:5px 8px}}
 .card.hassteps .tools .tl{display:none}
 .endtag{font-weight:700;white-space:nowrap}
 .endtag.stopped{color:var(--muted)}
@@ -689,4 +696,53 @@ mark{background:color-mix(in srgb,var(--warn) 35%,transparent);color:var(--brigh
   #gwProposal strong { max-width: none }
   #gwDialog #gwReview .gw-actions { gap: 6px }
   #gwReview .gw-space { display: none }
+}
+
+/* Keep a live question within reach above the composer, even while reading
+   earlier turns. It never takes focus or covers the send/stop controls. */
+#promptTray{flex:0 1 auto;min-height:0;max-height:min(55dvh,560px);width:min(100%,var(--read));align-self:center;overflow:auto;overscroll-behavior:contain;padding:6px 12px 8px}
+#promptTray:empty{display:none}
+.user-prompt{--tint:var(--accent);background:var(--panel);color:var(--text);border:1px solid var(--line2);border-left:2px solid var(--tint);overflow-wrap:anywhere;font-size:13px}
+.user-prompt.notice{--tint:var(--codex)}
+.user-prompt+.user-prompt{margin-top:6px}
+.up-head,.up-toggle,.up-actions{display:flex;align-items:center;gap:9px}
+.up-head{position:sticky;top:-6px;z-index:1;background:var(--panel2);padding:0 8px}
+.user-prompt button{background:transparent;border:1px solid transparent;min-height:36px;color:var(--text);touch-action:manipulation}
+.user-prompt button:not(:disabled):hover{background:var(--hover);color:var(--bright)}
+.user-prompt .up-toggle{min-width:0;flex:1 1 0;font-size:12px;text-align:left;padding:3px}
+.up-toggle:before{content:'▾';color:var(--muted)}
+.up-toggle[aria-expanded=false]:before{content:'▸'}
+.up-toggle b{color:var(--tint);white-space:nowrap}
+.up-toggle .up-from{font-weight:bold;white-space:nowrap}
+.up-toggle .up-conv{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.up-toggle time,.up-hint{font-size:12px;color:var(--muted)}
+.user-prompt .up-close{font-size:19px;min-width:36px}
+.up-body{padding:10px 14px}
+.up-intro,.user-prompt legend,.up-label{white-space:pre-wrap;overflow-wrap:anywhere}
+.user-prompt fieldset{margin:0;padding:0;border:none;min-width:0}
+.user-prompt fieldset+fieldset,.up-intro+fieldset{margin-top:14px}
+.user-prompt legend{max-width:100%;padding:0;font-size:14px;font-weight:700;color:var(--bright)}
+.user-prompt legend small{color:var(--tint);margin-right:8px}
+.user-prompt .up-option{display:flex;align-items:center;width:100%;min-height:44px;gap:10px;background:var(--panel2);border-color:var(--line);margin-top:6px;padding:7px 10px;text-align:left}
+.user-prompt .up-option[aria-pressed=true],.user-prompt .up-option:hover:not(:disabled){border-color:var(--accent);background:var(--sel)}
+.up-num{font-size:12px;color:var(--muted);border:1px solid var(--line2);min-width:23px;text-align:center;padding:1px 3px}
+.up-option[aria-pressed=true] .up-num{background:var(--accent);color:var(--on-accent);font-weight:700}
+.up-label{min-width:0;font-weight:600}
+.up-label small{display:block;color:var(--muted);font-weight:400;font-size:12px}
+.user-prompt .up-text{resize:vertical;display:block;min-height:40px;margin-top:7px;width:100%;background:var(--bg);padding:8px}
+.up-actions{flex-wrap:wrap;justify-content:flex-end;margin-top:8px}
+.user-prompt .up-skip{color:var(--muted);padding:5px 8px;margin-right:auto}
+.user-prompt .up-send,.user-prompt .up-send:not(:disabled):hover{background:var(--accent);color:var(--on-accent);padding:6px 14px;font-weight:700}
+.user-prompt .up-send:disabled{background:var(--panel2);color:var(--muted);opacity:1;border-color:var(--line)}
+.up-error:not(:empty){color:var(--danger);margin-top:6px}
+@media(max-width:640px),(pointer:coarse){
+  #promptTray{padding:4px 8px 6px;max-height:56dvh}
+  .up-head{top:-4px;padding:0 4px;gap:4px}
+  .up-body{padding:9px}
+  .up-toggle{gap:6px}
+  .user-prompt button,.user-prompt .up-text{min-height:44px}
+  .user-prompt .up-close{min-width:44px}
+  .user-prompt .up-text{font-size:16px}
+  .up-actions{gap:4px}
+  .up-actions .up-hint{flex:1 1 84px;font-size:11px}
 }

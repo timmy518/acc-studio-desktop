@@ -353,19 +353,19 @@ The server keeps stopped and failed turns in its turn record, so after a reload,
 
 When a turn ends, the browser notification's title also says **Claude Done**, **Claude Stopped** or **Claude Failed** ([features.md](features.md#132-browser-notifications)).
 
-**Note group**
+**Send messages between models**
 
 <p align="center">
-  <img src="../images/en/dark/chat-notes.png" alt="Note group" width="100%">
+  <img src="../images/en/dark/chat-notes.png" alt="Two AI notes alongside the original request and replies" width="100%">
 </p>
 
-Notes left during work by another model using the same conversation appear as **Note** cards, and consecutive ones fold into one **N notes** row. Click it to expand. Notes are left with an internal tool the models use (leave_note). See [agent-tools.md](agent-tools.md).
+Look at the bottom of the receiving turn for small **Send** rows. They show questions and answers between models, relayed requests, lead guidance and AI notes. Each row identifies the sender, message type, number and recipient. The message still appears once when you reopen the conversation or the turn ends. Choose **Show full text** to expand a long message.
 
 <p align="center">
-  <img src="../images/en/dark/chat-note-received.png" alt="A note from another conversation" width="100%">
+  <img src="../images/en/dark/chat-note-received.png" alt="An AI note left by Claude in another conversation" width="100%">
 </p>
 
-A note left by the model of another conversation also arrives in the receiving conversation as a **Note** card. The body starts with `[Note · <model> in '<sending conversation>']`.
+If no turn receives an [AI note](agent-tools.md#leave_note), the conversation keeps one copy for the next turn. The row shows the conversation name as the destination.
 
 **Answers from several models**
 
@@ -381,7 +381,7 @@ When you send one request to several models, there is one request card (**User �
   <img src="../images/en/dark/chat-delegation.png" alt="Delegation request and result" width="100%">
 </p>
 
-| Entry point | Sender on the card |
+| Entry point | Sender on the card or Send row |
 |---|---|
 | Select Codex in the composer and send | **User → Codex** |
 | Forward directly to a conversation in the window | **User forward → Claude** |
@@ -389,12 +389,12 @@ When you send one request to several models, there is one request card (**User �
 | Antigravity relays the user’s words to Claude, the lead | **Antigravity · User request relayed #13 → Claude** |
 | The lead sends guidance to worker 1 | **Claude · Lead guidance #14 → Codex #1** |
 | Worker 1 replies | **Codex #1 · Answer #14 → Claude** |
-| Reference material left with `leave_note` | **Note** |
+| Reference material left with `leave_note` | **Claude · AI Note → README install guide** |
 
-Direct input and model messages use the same chat layout. The header identifies the sender and recipient. The body shows just the message. Identical text from different senders stays separate. For older records with no known sender, the window shows the available information, such as **AI assignment → Codex**.
+Direct requests and new assignments have request cards. Messages to running models use **Send** rows with just the message body. Identical text from different senders stays separate. Older records can show a partial label such as **AI assignment → Codex** when the sender is unknown.
 
 <p align="center">
-  <img src="../images/en/dark/chat-relay.png" alt="A relayed user request, guidance from the lead and the worker’s answer" width="678">
+  <img src="../images/en/dark/chat-relay.png" alt="A relayed user request, guidance from the lead and the worker’s answer" width="100%">
 </p>
 
 **Automatic review**
@@ -404,6 +404,22 @@ Direct input and model messages use the same chat layout. The header identifies 
 </p>
 
 In a conversation with Auto review on, a **Auto review → (reviewer)** request and the review answer are attached each time an answer finishes. The review prompt and the reviewer are set in the [review settings panel](#drawer-panels).
+
+### Notices and questions for you
+
+<p align="center">
+  <img src="../images/en/dark/chat-user-choice.png" alt="A Send row in the running turn, a question with choices and a notice above the composer" width="100%">
+</p>
+
+**Notice** shows an update while work continues. Close it with × at any time. For **Question for you**, check the model and conversation at the top. Click the heading to collapse it.
+
+<p align="center">
+  <img src="../images/en/dark/chat-user-choice-mobile.png" alt="Two touch targets and a text field on a phone" width="390">
+</p>
+
+- For one single-choice question, tap or click an option to send it immediately.
+- For several questions or a multiple-selection question, choose your answers and press **Send answer**. You can type a custom response when a text box is available.
+- Choose **Skip** to leave a question unanswered. Refreshing restores open questions. Once another window has answered or the turn ends, the question closes. Answers leave tool permissions unchanged.
 
 ### Approval cards
 

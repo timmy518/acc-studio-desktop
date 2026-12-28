@@ -306,9 +306,19 @@ try{
  fakeEntries.push({role:'user',agent:'claude',session_id:'sess-q',ts:iso(33*60000),summary:'[위임] 자료 확인'},
    {role:'user',agent:'claude',session_id:'sess-q',ts:iso(34*60000),summary:'[사용자 지시 전달 · 테스트] 과거 AI 메시지'});
  state.entries=[];state.lastTs='';state.polledOnce=false;await poll();await tick();
- const origins=[...$('#list').querySelectorAll('.card.user')].map(tagOf);
+ const origins=[...$('#list').querySelectorAll('.card.user,.send-row')].map(tagOf);
  check('reload: conflicting original senders remain distinct, legacy AI messages stay AI-labelled',
    ['사용자 → Claude','AI 위임 · Claude #2 → Codex','AI 위임 → Claude','AI 메시지 → Claude'].every(label=>origins.includes(label)),origins);
+ check('legacy AI messages use a Send row even without a number',
+   [...$('#list').querySelectorAll('.send-row')].some(c=>tagOf(c)==='AI 메시지 → Claude'),origins);
+ const longMessage='긴 본문\\n'.repeat(110)+'마지막 <img>';
+ const compact=sendRow({role:'user',agent:'codex',summary:longMessage,promptSource:{kind:'peer',channel:'question',number:1001}});
+ const expand=compact.querySelector('.send-expand');
+ check('long AI messages start compact',expand&&compact.textContent.length<220&&compact._raw===longMessage,compact.textContent);
+ expand?.click();
+ check('the full original body is readable on demand',compact.querySelector('.send-text').textContent===longMessage&&!compact.querySelector('img'),compact.textContent);
+ expand?.click();
+ check('the same row collapses again',expand?.getAttribute('aria-expanded')==='false'&&compact.textContent.length<220,compact.textContent);
  const original='공개설정 유지하라고 지휘모델한테 전해';
  const frame="[지휘 모델의 추가 지시 #1247 · '대화'의 Codex(GPT)] 범위를 유지해 주세요.\\n│ 확인만 해 주세요.\\n(현재 맡은 작업의 범위와 권한 안에서 반영하고 reply(id=1247)로 수신 여부를 짧게 답하라. 사용자의 지시가 우선한다.)";
  const add=(n,summary,promptSource,extra={})=>fakeEntries.push({role:'user',agent:'codex',session_id:'sess-q',
@@ -319,9 +329,17 @@ try{
  add(2,original,{kind:'user'});
  add(2,original,{kind:'peer',agent:'claude',channel:'question',number:100},{inboxJob:'same'});
  add(3,'두 번째 테스트',{kind:'peer',agent:'codex',channel:'guidance',number:101,recipientWorker:2},{inboxJob:'worker'});
+ add(4,'<img src=x>\\nreply',{kind:'peer',agent:'claude',senderWorker:4,channel:'answer',number:102},{inboxJob:'worker'});
+ const oldNote="[알림 · '다른 창'의 Codex(GPT)] 기록 확인";
+ const oldFrame=oldNote+'\\n(참고만 하고 하던 일을 이어서 하라. 이 메시지에는 답하지 않는다.)';
+ add(5,oldNote,undefined,{role:'note'});
+ add(6,oldFrame,{kind:'peer'});
+ add(7,oldFrame,{kind:'user'});
+ add(8,'사용자 알림',undefined,{role:'note'});
+ add(9,'기록만 남김',{kind:'peer',agent:'claude',channel:'note'},{role:'note'});
  await poll();await tick();
  function verifyInbox(where){
-   const cards=[...$('#list').querySelectorAll('.card.user')];
+   const cards=[...$('#list').querySelectorAll('.card.user,.send-row')];
    const old=cards.find(c=>tagOf(c)==='Codex · 추가 지시 #1247 → Codex');
    const carried=cards.find(c=>tagOf(c)==='Claude · 사용자 지시 전달 #99 → Codex');
    const own=cards.find(c=>tagOf(c)==='사용자 → Codex'&&c._raw===frame);
@@ -330,15 +348,23 @@ try{
    check(where+': relayed instruction stays separate from question and user with same body and time',
      carried?.dataset.origin==='peer'&&carried._raw===original&&cards.filter(c=>c._raw===original).length===3&&
      cards.some(c=>tagOf(c)==='Claude · 질문 #100 → Codex')&&cards.some(c=>tagOf(c)==='사용자 → Codex'&&c._raw===original),cards.map(tagOf));
-   check(where+': guidance uses worker number, no extra note and no outline',cards.some(c=>tagOf(c)==='Codex · 추가 지시 #101 → Codex #2')&&
-     !$('#list .card.note')&&getComputedStyle(carried.querySelector('.who')).borderTopStyle==='none'&&
-     getComputedStyle(carried).backgroundColor===getComputedStyle(own).backgroundColor);
+   const rows=cards.filter(c=>c.matches('.send-row'));
+   check(where+': small Send rows show both workers and literal message text',
+     rows.includes(carried)&&rows.includes(old)&&rows.some(c=>tagOf(c)==='Codex · 추가 지시 #101 → Codex #2')&&
+     rows.some(c=>tagOf(c)==='Claude #4 · 답변 #102 → Codex'&&c.querySelector('.send-text').textContent==='<img src=x>\\nreply'&&!c.querySelector('img'))&&
+     rows.every(c=>!c.matches('.card')&&c.querySelector('.send-tag').textContent==='Send')&&
+     parseFloat(getComputedStyle(carried).fontSize)<parseFloat(getComputedStyle(own.querySelector('.body')).fontSize),rows.map(tagOf));
+   check(where+': old note pair appears once, preserving direct quotes, real notices and chat-only notes',
+     rows.filter(c=>c._raw==='기록 확인').length===1&&rows.some(c=>tagOf(c)==='Codex · AI 메모 → Codex')&&
+     rows.some(c=>tagOf(c)==='Claude · AI 메모 → quiet first request'&&c._raw==='기록만 남김')&&
+     cards.some(c=>c.matches('.user')&&c._raw===oldFrame)&&
+     document.querySelectorAll('#list .card.note').length===1&&$('#list .card.note').textContent.includes('사용자 알림'),cards.map(tagOf));
  }
  verifyInbox('poll');
  state.entries=[];state.lastTs='';state.polledOnce=false;await poll();await tick();
  verifyInbox('reload');
  // Arrival order can differ from display order. While a CLI is running, its
- // opening request lives in #live. The inbox card is written immediately.
+ // opening request lives in #live. The Send row belongs to its live tools.
  const midId='mid-turn', midTime=iso(38*60000);
  onEvent('job.start',{jobId:midId,agent:'codex',root:'sess-q',sessionId:'sess-q',startedAt:midTime,
    promptSource:{kind:'user'},text:'initial request'});
@@ -346,20 +372,22 @@ try{
  onEvent('job.note',{jobId:midId,note:'질문 #110 받음 · Claude: older question'});
  onEvent('job.note',{jobId:midId,note:'전달 실패 #112'});
  add(121000,'relay during work',{kind:'peer',agent:'claude',channel:'instruction',number:112},{inboxJob:midId});
+ add(121001,'live note',{kind:'peer',agent:'claude',channel:'note',number:113},{inboxJob:midId});
  await poll();await tick();
- const middle=()=>[...document.querySelectorAll('.card')].filter(c=>c._raw==='relay during work');
+ const middle=()=>[...document.querySelectorAll('.card,.send-row')].filter(c=>c._raw==='relay during work');
  const precedesCard=(a,b)=>!!a&&!!b&&!!(a.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING);
  function activeOrder(where) {
    const sender=document.getElementById('liveu-'+midId), live=document.getElementById('live-'+midId);
    const messages=middle();
-   check(where+': one relay after live request and before answer',messages.length===1&&precedesCard(sender,messages[0])&&
-     precedesCard(messages[0],live)&&messages[0].dataset.origin==='peer',messages.map(tagOf));
+   check(where+': one relay and one note under the active turn',messages.length===1&&precedesCard(sender,messages[0])&&
+     live.querySelector('.tools').contains(messages[0])&&messages[0].dataset.origin==='peer'&&
+     tagOf(live.querySelector('.send-row[data-channel="note"]'))==='Claude · AI 메모 #113 → Codex',messages.map(tagOf));
  }
  activeOrder('live');
  onEvent('job.note',{jobId:midId,note:'User instruction #112 received · Claude: relay during work'});
  const activity=document.getElementById('live-'+midId).querySelector('.tools').textContent;
  check('older hosts: remove only a matching receipt, in either delivery order',
-   !activity.includes('relay during work')&&activity.includes('older question')&&activity.includes('전달 실패 #112'),activity);
+   activity.split('relay during work').length===2&&activity.includes('older question')&&activity.includes('전달 실패 #112'),activity);
  render();liveFilter();activeOrder('live after render');
  // An assistant record arrives while the saved original has an earlier ts.
  const lateUser={role:'user',agent:'codex',session_id:'sess-q',ts:iso(38*60000+100),summary:'initial request',promptSource:{kind:'user'}};
@@ -367,7 +395,7 @@ try{
  fakeEntries.push(lateUser,savedAnswer);
  onEvent('job.done',{jobId:midId,ok:true,sessionId:'sess-q'});
  await tick();await poll();await tick();await tick();
- const saved=[...document.querySelectorAll('#list .card')];
+ const saved=[...document.querySelectorAll('#list .card,#list .send-row')];
  check('saved inbox request stays between original and answer',middle().length===1&&
    precedesCard(saved.find(c=>c._raw==='initial request'),middle()[0])&&precedesCard(middle()[0],saved.find(c=>c._raw==='final answer')),
    saved.slice(-4).map(c=>c._raw));

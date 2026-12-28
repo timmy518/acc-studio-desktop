@@ -493,6 +493,7 @@ function buildGeneration(require, assets, live, initial) {
     broadcast, claudeSubs, claudeModelName, claudeSubFiles, jobRoot, toolSummary, versionToolResult, T,
   });
   const { stepsFile, recordTurnSteps } = turnSteps;
+  const userPrompts = require('./user-prompts').createUserPrompts({ broadcast, steps: turnSteps, jobRoot, findConversation });
   const { createAgyPolicy, createAgyAcp, AGY_CREDITS_MSG } = require('./agy-acp');
   const { agyPrintFor, agyCreditsOn } = createAgyPolicy({ HOME, AGY_PRINT });
 
@@ -510,7 +511,7 @@ function buildGeneration(require, assets, live, initial) {
     refreshModels: refreshLeadModels, applyDefaults,
   });
   const { finishJob } = require('./turn-completion').createTurnCompletion({
-    accounts, command,
+    accounts, command, userPrompts,
     sessions, skey, stripContext, markBranchSession, toolsHeadVer, linkSession, saveSessions,
     approvalsOf, approvalDecide, versions, AUTO_EXCLUDES, fileJournal, jobRoot,
     recordTurnFiles, recordTurnSteps, recordUsage, ctxFinish, turnCtx, tcToolOn,
@@ -537,7 +538,7 @@ function buildGeneration(require, assets, live, initial) {
     files: turnFiles, steps: turnSteps,
   });
   const { handleLine, codexTool, claudeFinal } = createCliEvents({
-    broadcast, finishJob, linkSession, timeoutLabel, ctxLive, claudeSubs, claudeNoteModel, agyUpdate,
+    userPrompts, broadcast, finishJob, linkSession, timeoutLabel, ctxLive, claudeSubs, claudeNoteModel, agyUpdate,
     records: cliRecords, steps: turnSteps, files: turnFiles, fileJournal,
     usage: { claudeUsage, agyUsage, codexUsage },
     limits: { agyLimitsRefresh, noteCodexLive, noteLimits, normalizeClaudeLimits, limitLine },
@@ -553,7 +554,7 @@ function buildGeneration(require, assets, live, initial) {
     launch: { CODEX_BIN, PORT, IMAGE_TYPES, turnTimeoutMs, codexToolArgs, cleanChildOverrides, jobKey, projEnv },
     broadcast, linkSession, shouldVersion, codexTool, ctxCodex, noteCodexLive, finishJob,
     onMissingRollout: (job, prompt) => recoverCodexResume(job, prompt),
-    records: cliRecords, steps: turnSteps, files: turnFiles, fileJournal, terminals, approvals,
+    records: cliRecords, steps: turnSteps, files: turnFiles, fileJournal, terminals, approvals, userPrompts,
   });
   let codexRunner = null;
   try {
@@ -584,7 +585,7 @@ function buildGeneration(require, assets, live, initial) {
   const { usageReport, accountUsage } = createUsage({ ...usageInputs, rates: require('./usage-rates').createRates() });
   const clusterRoutes = require('./cluster-routes').createClusterRoutes({
     cluster, versions, remoteTaskJobs, WEB_DIR, isLoopback, workRemoteOk, json, readBody,
-    handleLine: live.handleLine, broadcast, approvalAsk, approvalSummary, askTool,
+    handleLine: live.handleLine, broadcast, approvalAsk, approvalSummary, askTool, userPrompts,
   });
 
   const versionRoutes = require('./version-routes').createVersionRoutes({
@@ -615,7 +616,7 @@ function buildGeneration(require, assets, live, initial) {
     command, geminiWeb, blockedDirs,
     json, readBody, safeEq, isLoopback, validAttachment, broadcast, versions, workBranch, turnQuery,
     jobs, queues, nextJobId, enqueue, finishJob: live.finishJob, refresh, findConversation, conversationList,
-    approvals, messaging,
+    approvals, messaging, userPrompts,
     models: { AGENTS, NAME, EFFORT_RE, availability, modelsSummary, hasAgentAvailable, refreshCodexModels },
     tools: { termToolOn, terminals, agentSettings, browserToolOn, browserPane },
   });

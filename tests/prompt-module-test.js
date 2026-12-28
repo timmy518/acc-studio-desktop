@@ -222,6 +222,7 @@ test('window-authored English stays English across relay, permissions and module
   assert.equal(ultraLine(), ULTRA_LINES[1]);
   i18n.setLang('ko');
   assert.match(toolsHead(), /^\[창 도구\]/);
+  assert.match(toolsHead(), /질문 도구.*사용자 알림/);
   assert.equal(ultraLine(), ULTRA_LINES[0]);
 }));
 

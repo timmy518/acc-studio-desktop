@@ -13,6 +13,7 @@ function prune(map, stamp, keep = 500) {
 }
 
 function createTurnCompletion({
+  userPrompts,
   accounts,
   command,
   sessions, skey, stripContext, markBranchSession, toolsHeadVer, linkSession, saveSessions,
@@ -171,6 +172,7 @@ function createTurnCompletion({
   function finishJob(job, { ok, error, finalText, usage }) {
     // Both a result event and a process exit may arrive for this job.
     if (job.status === 'done') return;
+    userPrompts?.cancel(job);
     if (job.claudeHoldTimer) clearTimeout(job.claudeHoldTimer);
     const wasQueued = job.status === 'queued' || job.status === 'new';
     job.status = 'done';

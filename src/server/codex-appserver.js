@@ -8,7 +8,8 @@
 //   item/permissions/requestApproval        extra file-system / network permissions
 //   mcpServer/elicitation/request           an MCP server asking the user — e.g. computer use: "Allow Codex to use <app>?"
 //   item/tool/requestUserInput              a multiple-choice question from the model
-// Each of these is handed to deps.ask(job, card), which shows an approval card in the chat page and resolves with the
+//   agentMessage.delivery === 'async'       a notice or optional questions while work continues (0.177.3)
+// Questions go to the window's input UI. Permission requests go to deps.ask(job, card), which shows an approval card in the chat page and resolves with the
 // key of the button the user pressed. Nothing is approved without that answer, except under 자동 (auto), where the approvals
 // are given here at once and written on the turn's card (see policyFor).
 //
@@ -18,6 +19,7 @@ const { treeKillOn } = require('./kill-tree');
 const { cliCommand } = require('./cli-command');
 const { addCodexCall } = require('./usage');
 const { T } = require('./i18n');
+const { byLang } = require('./prompts');
 const { deniedAssignment } = require('./agent-command');
 const path = require('path');
 
@@ -101,6 +103,8 @@ function createCodexAppServer(deps) {
   //   onSession(job, threadId, thread)   the thread this turn runs in is known
   //   onText(job, text, phase)           an assistant message finished
   //   onTool(job, {name, detail, started})
+  //   onAsync(job, item, submit)         no pending server request, answer using the active turn only
+  //   requestInput(job, questions, opts) -> Promise<string[][] | null>  one RPC response for all questions
   //   onNote(job, text)
   //   onExecOutput(job, itemId, text)    a piece of the output of a command Codex runs (item/commandExecution/outputDelta), as it comes (optional)
   //   onFile(job, absolutePath, kind)    a file change was applied
@@ -118,6 +122,8 @@ function createCodexAppServer(deps) {
     const st = { nextId: 1, pending: new Map(), threadId: null, turnId: null, turnRequested: false, done: false, parts: [], stderr: '', model: '', calls: 0, lastError: '',
       usage: { input: 0, cached: 0, cache_write: 0, output: 0 }, items: new Map(), killTimer: null };
     const pol = policyFor(job.mode);
+    const asyncIds = new Set(), inputRequests = new Set();
+    const isCurrentGen = () => job.child === killer && !job.stopped && !job.timedOut;
     let child;
     try {
       const env = { ...process.env, ...(deps.spawnEnv ? deps.spawnEnv(job) : {}) };
@@ -157,10 +163,11 @@ function createCodexAppServer(deps) {
       // Codex reads at its next step. expectedTurnId makes Codex refuse it once that turn is over instead of starting another.
       steer(text) {
         if (st.done || !st.threadId || !st.turnId) return Promise.resolve({ ok: false, error: '진행 중인 Codex 턴이 없다' });
-        const t = new Promise(r => setTimeout(() => r({ ok: false, error: 'Codex가 메시지를 받았는지 확인하지 못했다(10초)' }), 10000));
+        let timeout;
+        const t = new Promise(r => { timeout = setTimeout(() => r({ ok: false, error: 'Codex가 메시지를 받았는지 확인하지 못했다(10초)' }), 10000); });
         const p = request('turn/steer', { threadId: st.threadId, input: [{ type: 'text', text: String(text), text_elements: [] }], expectedTurnId: st.turnId })
           .then(() => ({ ok: true, via: 'steer' }), e => ({ ok: false, error: 'Codex가 메시지를 받지 않았다: ' + String((e && e.message) || e).slice(0, 200) }));
-        return Promise.race([p, t]);
+        return Promise.race([p, t]).finally(() => clearTimeout(timeout));
       },
     };
     job.child = killer;
@@ -207,6 +214,24 @@ function createCodexAppServer(deps) {
         if (it.id && it.type === 'fileChange') st.items.set(it.id, it); // kept for the patch approval card, which names the item only by id
         const sub = !!(p.threadId && st.threadId && p.threadId !== st.threadId); // a sub-agent's thread: its tools are shown, its messages are not this turn's answer
         if (sub && it.type === 'agentMessage') return;
+        if (it.type === 'agentMessage' && deps.onAsync && (it.delivery === 'async' || (Array.isArray(it.questions) && it.questions.length))) {
+          // Completed structured items only. Never treat tool output, quoted text,
+          // ordinary commentary or messages from a different turn as a prompt.
+          if (method !== 'item/completed' || !st.turnRequested || !st.threadId || p.threadId !== st.threadId ||
+              !p.turnId || (st.turnId && p.turnId !== st.turnId) || !it.id || asyncIds.has(it.id) || it.moderation?.moderated) return;
+          asyncIds.add(it.id);
+          const turn = p.turnId, number = asyncIds.size;
+          deps.onAsync(job, it, (answers, selected) => {
+            if (st.done || !isCurrentGen() || st.turnId !== turn)
+              return Promise.resolve({ ok: false });
+            // Keep model-proposed labels quoted and distinct from typed replies.
+            const items = answers.map((values, i) => ({ question: i + 1, title: it.questions[i].title,
+              ...(selected?.[i]?.indices && { options: selected[i].indices.map(k => k + 1) }), answers: values }));
+            const prefix = byLang('[선택 응답 #' + number + ' · 진행 중인 질문]', '[Choice reply #' + number + ' · pending question]');
+            return killer.steer(prefix + ' ' + JSON.stringify(items));
+          });
+          return;
+        }
         if (it.type === 'agentMessage') {
           if (method === 'item/completed' && it.text) { job.text_out = (job.text_out ? job.text_out + '\n\n' : '') + it.text; deps.onText(job, it.text, it.phase || null); }
           return;
@@ -230,7 +255,7 @@ function createCodexAppServer(deps) {
         return deps.onTool(job, { ...s, id: it.id || '', failed, exitCode:it.exitCode, output:it.aggregatedOutput || it.result?.content, input: it });
       }
       if (method === 'item/commandExecution/outputDelta') { if (deps.onExecOutput && p.itemId) { try { deps.onExecOutput(job, p.itemId, String(p.delta || '')); } catch (e) { /* display only */ } } return; }
-      if (method === 'serverRequest/resolved') { if (deps.cancelAsk && p.requestId !== undefined) deps.cancelAsk(job, p.requestId); return; }
+      if (method === 'serverRequest/resolved') { inputRequests.delete(p.requestId); if (deps.cancelAsk && p.requestId !== undefined) deps.cancelAsk(job, p.requestId); return; }
       if (method === 'thread/tokenUsage/updated') {
         // one update per model call; `last` is that call. On resume the previous turn's last update is replayed: not this turn's usage.
         if (p.threadId === st.threadId ? !(st.turnId && p.turnId === st.turnId) : !st.turnRequested) return;
@@ -293,6 +318,21 @@ function createCodexAppServer(deps) {
       const ask = card => (st.done ? Promise.resolve('decline') : deps.ask(job, { ...card, requestId: m.id }));
       // item/tool/call, account/chatgptAuthTokens/refresh, attestation/generate …: this client does not provide them
       if (!/^(item\/(commandExecution|fileChange|permissions)\/requestApproval|mcpServer\/elicitation\/request|item\/tool\/requestUserInput|execCommandApproval|applyPatchApproval)$/.test(m.method)) return respondError(m.id, `not supported by this client: ${m.method}`);
+      if (m.method === 'item/tool/requestUserInput' && deps.requestInput) {
+        // A preference is not a grant. Only the exact active turn may ask.
+        if (st.done || !st.turnRequested || !isCurrentGen() || (p.threadId && p.threadId !== st.threadId) ||
+            (st.turnId && p.turnId && p.turnId !== st.turnId) || !Array.isArray(p.questions) ||
+            p.questions.length > 12 || p.questions.some(q => typeof q?.id !== 'string' || !q.id) ||
+            new Set(p.questions.map(q => q.id)).size !== p.questions.length) return respond(m.id, { answers: {} });
+        if (inputRequests.has(m.id)) return;
+        const visible = p.questions.filter(q => !q.isSecret);
+        inputRequests.add(m.id);
+        const values = visible.length ? await deps.requestInput(job, visible, { requestId: m.id }) : null;
+        if (!inputRequests.delete(m.id) || st.done || !isCurrentGen()) return;
+        let i = 0;
+        const answers = Object.fromEntries(p.questions.map(q => [q.id, { answers: q.isSecret ? [] : values?.[i++] || [] }]));
+        return respond(m.id, { answers });
+      }
       if (pol.askNothing) { // read-only / plan turn: nothing is asked, and nothing the user kept earlier is applied
         deps.onNote(job, T('Codex가 승인을 요청했지만 읽기만·계획만 턴이라 묻지 않고 거부했습니다'));
         return respond(m.id, refusal(m.method));

@@ -577,6 +577,18 @@ function createWorker(opts = {}) {
                 onNote: (j, note) => { emitLine(JSON.stringify({ _cx: 'note', note })); },
                 onFile: (j, file, kind) => { emitLine(JSON.stringify({ _cx: 'file', file, kind })); },
                 onLimits: lim => { emitLine(JSON.stringify({ _cx: 'limits', lim })); },
+                requestInput: async (j, questions, { requestId }) => {
+                  await flushStream();
+                  const r = await api('/api/cluster/approval', { taskId: task.taskId, workerId,
+                    kind: 'codex-input', questions, requestId }).catch(() => null);
+                  return r?.answers || null;
+                },
+                onAsync: (j, item, submit) => {
+                  if (!item.questions?.length) return emitLine(JSON.stringify({ _cx: 'notice', text: item.text }));
+                  // Keep the worker processing output while the user decides.
+                  void api('/api/cluster/approval', { taskId: task.taskId, workerId, kind: 'codex-input',
+                    asynchronous: true, questions: item.questions }).then(r => r?.answers && submit(r.answers)).catch(() => {});
+                },
                 ask: async (j, card) => {
                   await flushStream();
                   const r = await api('/api/cluster/approval', { taskId: task.taskId, workerId, kind: 'codex-card', card }).catch(() => ({ choice: 'decline' }));

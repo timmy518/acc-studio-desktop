@@ -69,8 +69,10 @@ Work history separates requests from different senders even if the same model re
 
 Tell another model “Tell the lead to keep the project public” to [relay your original request](agent-tools.md#send_to_conversation). The lead’s guidance and the worker’s reply share a message number. In the example below, **#14** identifies the message and **Codex #1** identifies the worker.
 
+The relayed request, guidance and reply appear in small **Send** rows under each receiving turn. Answer [questions addressed to you](screens.md#notices-and-questions-for-you) above the composer.
+
 <p align="center">
-  <img src="../images/en/dark/chat-relay.png" alt="A relayed user request, guidance from the lead and the worker’s answer" width="678">
+  <img src="../images/en/dark/chat-relay.png" alt="A relayed user request, guidance from the lead and the worker’s answer" width="100%">
 </p>
 - **Stop** on a worker card stops that job. **Stop** on the lead card also cancels its running and queued workers. Files already written remain in place.
 - If the lead skips required assignments or finishes before collecting every result, the window marks the turn as failed and stops outstanding workers. A collected result can report a failure. Check the final answer and verification results for how the lead handled it.

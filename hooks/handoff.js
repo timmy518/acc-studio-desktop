@@ -196,7 +196,11 @@ function pushPending(sessionId, text) {
         // The server already logs each delivered inbox message once, with
         // its sender and clean body. Codex can also fire UserPromptSubmit
         // for turn/steer. Never suppress a matching *initial* user prompt.
-        if (/^\[(?:질문|Question|사용자 지시(?: 전달)?|User instruction(?: relayed)?|답|Answer|지휘 모델의 추가 지시|Lead guidance) #\d+ · /.test(text)) return;
+        if (/^\[(?:질문|Question|사용자 지시(?: 전달)?|User instruction(?: relayed)?|답|Answer|지휘 모델의 추가 지시|Lead guidance|AI 메모|AI note|선택 응답|Choice reply) #\d+ · /.test(text)) return;
+        // The previous host sent unnumbered notes. Both the envelope and
+        // the exact model-only footer must be present on an additional input.
+        if ((text.startsWith('[알림 · ') && text.endsWith('\n(참고만 하고 하던 일을 이어서 하라. 이 메시지에는 답하지 않는다.)')) ||
+            (text.startsWith('[Note · ') && text.endsWith('\n(For reference only: carry on with what you were doing. Do not answer this message.)'))) return;
         source = { kind: 'peer' };
       }
     }

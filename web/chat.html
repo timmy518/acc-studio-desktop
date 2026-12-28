@@ -78,6 +78,7 @@
     </main>
     <button id="jump">새 항목 ↓</button>
   </div>
+  <div id="promptTray" aria-live="polite" aria-relevant="additions" data-i18n="skip"></div>
   <div id="composer"><div class="in">
     <div class="debate" id="debatePanel" style="display:none">
       <span><b>토론 모드</b> · 아래 입력칸의 글이 주제가 됩니다.</span>
@@ -382,7 +383,7 @@ function kday(ts){return dateText(dayFormat, ts)}
 function shortId(id){return id?String(id).slice(0,8):'?'}
 function sessionRef(e){return T('{0} 세션 {1}', NAME[e.agent]||NAME.claude, e.session_id)} // what 「세션 ID 복사」 copies: the tool and the id, nothing after it
 function inSel(e){return state.sel&&state.sel.members&&state.sel.members.includes(e.session_id)}
-function passes(e){const f=state.f;if(state.sel&&!inSel(e))return false;if(e.agent==='claude'&&!f.claude)return false;if(e.agent==='codex'&&!f.codex)return false;if(e.agent==='antigravity'&&!f.antigravity)return false;if(e.role==='user'&&!f.user)return false;if(!state.sel&&f.project&&(e.project||'?')!==f.project)return false;if(!state.sel&&f.host&&(e.host||'?')!==f.host)return false;if(f.text&&!(String(e.summary||'')+' '+(e.project||'')+' '+(e.session_id||'')).toLowerCase().includes(f.text))return false;return true}
+function passes(e){const f=state.f;if(state.sel&&!inSel(e))return false;if(e.agent==='claude'&&!f.claude)return false;if(e.agent==='codex'&&!f.codex)return false;if(e.agent==='antigravity'&&!f.antigravity)return false;if(isRequestInput(e)&&!f.user)return false;if(!state.sel&&f.project&&(e.project||'?')!==f.project)return false;if(!state.sel&&f.host&&(e.host||'?')!==f.host)return false;if(f.text&&!(String(e.summary||'')+' '+(e.project||'')+' '+(e.session_id||'')).toLowerCase().includes(f.text))return false;return true}
 function readFilters(){state.f={claude:$('#fClaude').checked,codex:$('#fCodex').checked,antigravity:$('#fAgy').checked,user:$('#fUser').checked,project:$('#fProject').value,host:$('#fHost').value,text:$('#fText').value.trim().toLowerCase()};const n=[!state.f.claude,!state.f.codex,!state.f.antigravity,!state.f.user,!!state.f.project,!!state.f.host].filter(Boolean).length;const fb=$('#filterBtn');fb.textContent=T('필터{0}', (n?' · '+n:''));fb.classList.toggle('on',n>0)}
 // ---- one request sent to several models at once is shown once: the first card stays and takes the other models' names ----
 // The marks the server writes for the models are in the window's language when they are written (src/server/live-view.js byLang), and a
@@ -400,19 +401,65 @@ function inputKey(e) {
 }
 // several notes in a row fold into one line that opens
 function noteCount(g){g.querySelector('summary').textContent=T('알림 {0}개', g.querySelectorAll('.card.note').length)}
+function sendRow(e) {
+  const src = e.promptSource, worker = src.recipientWorker;
+  const row = document.createElement('div');
+  row.className = 'send-row';
+  row.dataset.origin = 'peer';
+  row.dataset.channel = src.channel || '';
+  row.dataset.ts = e.ts || '';
+  row.dataset.sid = e.session_id || '';
+  if (e.inboxJob) row.dataset.inboxJob = e.inboxJob;
+  const target = e.role === 'note' && !e.inboxJob
+    ? state.convs.find(c => c.members?.includes(e.session_id))?.name || T('이 대화')
+    : agentName(e.agent) + (Number.isSafeInteger(worker) ? ' #'+worker : '');
+  const tag = document.createElement('span'), who = document.createElement('span');
+  tag.className = 'send-tag';
+  tag.textContent = T('Send');
+  who.className = 'who';
+  who.textContent = sender(e) + ' → ' + target;
+  if (e._inboxLabel) who.title = e._inboxLabel;
+  const body = document.createElement('span');
+  body.className = 'send-text';
+  body.dataset.i18n = 'skip';
+  body.textContent = row._raw = String(e.summary || '');
+  row.append(tag, ' ', who, e.ts ? ' '+kst(e.ts)+'  ' : '  ', body);
+  // Preserve the full body for search and copying without letting a long
+  // pasted log take over the running turn. Expand only on explicit action.
+  if (row._raw.length > 220 || /\n[^\n]*\n[^\n]*\n/.test(row._raw)) {
+    const preview = Array.from(row._raw.replace(/\s+/g, ' ')).slice(0, 150).join('') + '…';
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'link send-expand';
+    const expand = open => {
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.textContent = open ? T('접기') : T('전문 보기');
+      body.textContent = open ? row._raw : preview;
+    };
+    toggle.onclick = () => expand(toggle.getAttribute('aria-expanded') !== 'true');
+    expand(false);
+    row.append(' ', toggle);
+  }
+  row._receipt = receiptKey(e);
+  return row;
+}
+function receiptKey(e) {
+  const s = e.promptSource;
+  if (Number.isSafeInteger(s.number)) return s.channel + ':' + s.number;
+}
+function putLiveSend(live, row) {
+  const feed = live.querySelector('.tools');
+  for (const old of feed.querySelectorAll('[data-inbox-receipt]')) {
+    if (old.dataset.inboxReceipt === row._receipt) old.remove();
+  }
+  feed.appendChild(row);
+}
 function putCard(list,c,e){
-  // A running CLI commits its initial request only on stop. Until then
-  // keep deliveries between that live request and its live response.
-  if(c.dataset.inboxJob){
-    const live=document.getElementById('live-'+c.dataset.inboxJob);
-    if(live){
-      // During a live upgrade an older host may also report the same
-      // delivery as an activity row. Keep errors and unrelated notices.
-      for(const row of live.querySelectorAll('[data-inbox-receipt]')){
-        if(row.dataset.inboxReceipt===String(e.promptSource.number))row.remove();
-      }
-      live.before(c);return
-    }
+  if(isSendInput(e)){
+    const live=c.dataset.inboxJob && document.getElementById('live-'+c.dataset.inboxJob);
+    if(live)putLiveSend(live,c);
+    else list.appendChild(c);
+    return;
   }
   if(e.role==='note'&&!e.geminiWeb){const last=list.lastElementChild;if(last&&last.classList.contains('notes')){last.appendChild(c);noteCount(last);return}
     if(last&&last.classList.contains('note')){const g=document.createElement('details');g.className='notes';g.innerHTML='<summary></summary>';list.replaceChild(g,last);g.appendChild(last);g.appendChild(c);noteCount(g);return}}
@@ -427,6 +474,7 @@ function foldLiveUser(e,div){const k=inputKey(e),t=new Date(e.ts).getTime(),r=pa
     for(const a of (u.dataset.uagents||'').split(',').filter(Boolean))whoLabel(div,a);u.style.display='none'}}
 function card(e){
   e=chatInput(e);
+  if(isSendInput(e))return sendRow(e);
   if(e.role==='note'&&e.geminiWeb){
     if(window.GeminiWeb)return window.GeminiWeb.card(e);
     // The first history request can finish before the deferred composer script.
@@ -451,15 +499,7 @@ function card(e){
   {const rq=document.createElement('button');rq.className='sm';rq.textContent=e.role==='user'?T('입력칸에 다시 넣기'):T('같은 요청 다시 넣기');rq.title=e.role==='user'?T('이 글을 입력칸에 넣습니다. 고쳐서 다시 보낼 수 있습니다'):T('이 답을 받은 요청 글을 입력칸에 넣습니다. 보내면 같은 대화에 새 턴으로 들어갑니다');div.querySelector('.meta').appendChild(rq);rq.onclick=()=>reuseText(e)}
   {const wk=document.createElement('button');wk.className='sm';wk.textContent=T('작업 기록');wk.title=T('이 대화의 작업 기록과 턴별 변경 이력을 엽니다');div.querySelector('.meta').appendChild(wk);wk.onclick=()=>{const convRoot=(state.convs.find(x=>x.members.includes(e.session_id))||{}).root||e.session_id;location.href='/versions#c='+encodeURIComponent(convRoot);}}
   if(e.role!=='user'&&state.sel)attachSteps(div,e); // the recorded steps of this turn, when it was sent from this window
-  if(e.role==='user'){
-    ultraChip(div,e);
-    const src=inputSource(e);
-    if(src.channel){
-      div.dataset.channel=src.channel;
-      if(e.inboxJob)div.dataset.inboxJob=e.inboxJob;
-      if(src.channel==='legacy'&&Number.isSafeInteger(src.number))div.querySelector('.who').title=who+' · #'+src.number;
-    }
-  }
+  if(e.role==='user')ultraChip(div,e);
   div._raw=e.role==='user'?userText(e.summary):String(e.summary||'');
   tidyCard(div);
   return div;
@@ -518,7 +558,8 @@ function render() {
   const list = $('#list');
   if (!routeViewReady()) { list.innerHTML = T('<div class="empty">선택한 대화를 확인하는 중입니다. 대화 목록에서 다시 선택해 주세요.</div>'); return; }
   if (state.fresh && !state.sel) { freshView(list); return; }
-  const entries = state.entries.filter(passes);
+  const copies = inboxCopies(state.entries, pageRoot);
+  const entries = state.entries.filter(e => !copies.has(e) && passes(e));
   const count = state.historyShown || 60;
   const first = state.sel && !state.f.text ? Math.max(0, entries.length - count) : 0;
   const scroller = $('#scroll'), keepTop = state.atBottom ? null : scroller.scrollTop;
@@ -534,7 +575,7 @@ function render() {
   let day = '';
   for (let i = first; i < entries.length; i++) {
     const e = entries[i];
-    if (e.role === 'user') {
+    if (isRequestInput(e)) {
       if (endedReq(e)) continue;
       const existing = sameSend(e);
       if (existing) { whoLabel(existing, e.agent); ultraChip(existing, e); continue; }
@@ -547,7 +588,7 @@ function render() {
     }
     const c = card(e);
     putCard(list, c, e);
-    if (e.role === 'user') { noteUser(e, c); foldLiveUser(e, c); }
+    if (isRequestInput(e)) { noteUser(e, c); foldLiveUser(e, c); }
   }
   if (!entries.length) list.innerHTML = '<div class="empty">' + (state.sel ? T('이 대화에는 아직 공유 기록이 없습니다. 아래에서 이어서 보내면 여기에 쌓입니다.') : T('표시할 기록이 없습니다.')) + '</div>';
   groupAnswers(); markHits();
@@ -564,7 +605,28 @@ function showEarlierHistory() {
   scroller.scrollTop = top + scroller.scrollHeight - height;
   state.previousScrollTop = scroller.scrollTop;
 }
-function append(newOnes){if(!routeViewReady())return;const list=$('#list');if(state.fresh&&!state.sel){renderConvs();return}let added=0;for(const e of newOnes){if(!passes(e))continue;if(e.role==='user'){if(endedReq(e))continue;const u=sameSend(e);if(u){whoLabel(u,e.agent);ultraChip(u,e);foldLiveUser(e,u);continue}}if(list.querySelector('.empty'))list.innerHTML='';const last=[...list.querySelectorAll('.day')].pop();const d=kday(e.ts);if(!last||last.textContent!==d){const h=document.createElement('div');h.className='day';h.textContent=d;list.appendChild(h)}const c=card(e);putCard(list,c,e);if(e.role==='user'){noteUser(e,c);foldLiveUser(e,c)}added++}if(added){groupAnswers();if(state.atBottom)scrollBottom();else{state.unseen+=added;$('#jump').textContent=T('새 항목 {0}개 ↓', state.unseen);$('#jump').classList.remove('quiet');$('#jump').style.display='block'}}
+function append(newOnes){
+  if(!routeViewReady())return;
+  const list=$('#list');
+  if(state.fresh&&!state.sel){renderConvs();return}
+  // A late transcript can replace a previously drawn log copy or vice versa.
+  const sends=new Set(newOnes.filter(isSendInput).map(e=>String(e.summary).trim()));
+  if(sends.size && state.entries.some(e=>e._inboxLabel && sends.has(String(e.summary).trim()))){
+    render();return;
+  }
+  let added=0;
+  for(const e of newOnes){
+    if(!passes(e))continue;
+    const request=isRequestInput(e);
+    if(request){if(endedReq(e))continue;const u=sameSend(e);if(u){whoLabel(u,e.agent);ultraChip(u,e);foldLiveUser(e,u);continue}}
+    if(list.querySelector('.empty'))list.innerHTML='';
+    const last=[...list.querySelectorAll('.day')].pop(),d=kday(e.ts);
+    if(!last||last.textContent!==d){const h=document.createElement('div');h.className='day';h.textContent=d;list.appendChild(h)}
+    const c=card(e);putCard(list,c,e);
+    if(request){noteUser(e,c);foldLiveUser(e,c)}
+    added++;
+  }
+  if(added){groupAnswers();if(state.atBottom)scrollBottom();else{state.unseen+=added;$('#jump').textContent=T('새 항목 {0}개 ↓', state.unseen);$('#jump').classList.remove('quiet');$('#jump').style.display='block'}}
   if(!document.hidden&&state.atBottom){for(const e of newOnes)if(passes(e))markSeen(rootOfEntry(e),e.ts)}else renderConvs()}
 function scrollBottom(){const m=$('#scroll');m.scrollTop=m.scrollHeight}
 // ---- following the newest line: only the reader's own scrolling (wheel, touch, keys, the scroll bar) stops or resumes it ----
@@ -585,6 +647,11 @@ function stepsKeep(rows,change){const end=!rows._away,top=rows.scrollTop;change(
 function addOptions(sel,set,current){const vals=[...set].sort((a,b)=>a.localeCompare(b));sel.innerHTML=T('<option value="">전체</option>{0}', vals.map(v=>'<option'+(v===current?' selected':'')+'>'+esc(v)+'</option>').join(''))}
 function entryKey(e){
   const s=e.promptSource;
+  if(isSendInput(e)){
+    const id=[e.agent,s.agent,s.channel,s.number,s.senderWorker,s.recipientWorker,e.inboxJob];
+    if(e.inboxJob&&Number.isSafeInteger(s.number))return JSON.stringify(id);
+    return JSON.stringify([...id,e.ts,e.session_id,e.role,e._inboxLabel,e.summary]);
+  }
   return JSON.stringify([e.ts,e.agent,e.session_id,e.role,s?.kind,s?.agent,s?.channel,s?.number,e.inboxJob]);
 }
 function mergeEntries(fresh){const added=[];const have=new Set(state.entries.map(entryKey));for(const raw of fresh){const e=chatInput(raw),k=entryKey(e);if(have.has(k))continue;have.add(k);state.entries.push(e);added.push(e);if(e.project)state.projects.add(e.project);if(e.host)state.hosts.add(e.host);if(String(e.ts)>state.lastTs)state.lastTs=String(e.ts)}if(added.length)state.entries.sort((a,b)=>String(a.ts).localeCompare(String(b.ts)));return added} /* the records that were not here yet: only these may become new cards */
@@ -1546,12 +1613,30 @@ function paintPendingLive(j, card) {
     j.bodyDirty = false;
   }
 }
+// Older hosts announced receipt in job.note. Only recognize a complete
+// receipt, leaving unrelated notifications and delivery failures alone.
+function oldReceipt(note, j) {
+  const m=/^(질문|사용자 지시(?: 전달)?|답|지휘 모델의 추가 지시|AI 메모|Question|User instruction(?: relayed)?|User request relayed|Answer|Lead guidance|AI note) #(\d+) (?:받음|received) · (.+?): (.*)$/.exec(note);
+  if(!m)return;
+  const actor=peerActor(m[3]);
+  if(!actor)return;
+  const channel=/^(질문|Question)/.test(m[1])?'question':/^(답|Answer)/.test(m[1])?'answer':
+    /^(지휘|Lead)/.test(m[1])?'guidance':/^AI /.test(m[1])?'note':'instruction';
+  return {role:'user',agent:j.agent,summary:m[4],inboxJob:j.jobId,
+    promptSource:{kind:'peer',...actor,channel,number:Number(m[2]),recipientWorker:j.worker?.number}};
+}
 function drawActivity(feed, event) {
-  const row = document.createElement('div');
   if(event.receipt){
-    if(state.entries.some(e=>e.inboxJob===event.jobId&&e.promptSource?.number===event.receipt))return;
-    row.dataset.inboxReceipt=String(event.receipt);
+    const key=receiptKey(event.receipt);
+    if(state.entries.some(e=>e.inboxJob===event.receipt.inboxJob&&isSendInput(e)&&receiptKey(e)===key))return;
+    if([...feed.querySelectorAll('[data-inbox-receipt]')].some(row=>row.dataset.inboxReceipt===key))return;
+    const row=sendRow(event.receipt);
+    delete row.dataset.inboxJob;
+    row.dataset.inboxReceipt=key;
+    feed.appendChild(row);
+    return;
   }
+  const row = document.createElement('div');
   let activity = feed.querySelector('.live-activity');
   if (!activity) {
     activity = document.createElement('div');
@@ -1676,7 +1761,7 @@ function liveCard(j){
       u.id='liveu-'+j.jobId;u.dataset.jobs=j.jobId;u.dataset.uagents=j.agent;u.dataset.tkey=inputKey(j);u.dataset.uts=String(new Date(j.startedAt||Date.now()).getTime());if(j.group)u.dataset.group=j.group;$('#live').appendChild(u)}
     $('#live').appendChild(div);
     // Event replay may follow the history response on page load.
-    for(const c of document.querySelectorAll('#list [data-inbox-job]'))if(c.dataset.inboxJob===j.jobId)div.before(c);
+    for(const c of document.querySelectorAll('#list [data-inbox-job]'))if(c.dataset.inboxJob===j.jobId)putLiveSend(div,c);
     if(state.atBottom&&liveJobVisible(j))scrollBottom()}
   return div;
 }
@@ -1754,10 +1839,7 @@ function onEvent(type,d){
   if(type==='job.tool' || type==='job.note') {
     const tool = type === 'job.tool';
     const event = {tool, text: tool ? '⚙ '+d.name+(d.detail?' · '+d.detail:'')+(d.started?' …':'') : 'ℹ '+d.note};
-    if(!tool){
-      const match=/^(?:질문|사용자 지시(?: 전달)?|답|지휘 모델의 추가 지시|Question|User instruction|User request relayed|Answer|Lead guidance) #(\d+) (?:받음|received) · /.exec(d.note);
-      if(match){event.receipt=Number(match[1]);event.jobId=j.jobId}
-    }
+    if(!tool)event.receipt=oldReceipt(d.note,j);
     if (liveJobVisible(j)) {
       drawActivity(liveCard(j).querySelector('.tools'), event);
       if (tool && state.atBottom) scrollBottom();
@@ -2411,6 +2493,20 @@ function announce(agent,end,text){ /* end: ok | stopped | failed (endClass) */
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){notify.badge=0;updateTitle()}});
 $('#notify').addEventListener('change',()=>setNotify($('#notify').checked,true));
 setNotify(lsGet('agentchat.notify')==='1',false);
+const promptTray = createPromptTray({
+  tray: $('#promptTray'), agentName, kst, toast,
+  alertUser(title, text) {
+    if (!notify.on) return;
+    beep();
+    if (!document.hidden) return;
+    notify.badge++;
+    updateTitle();
+    try {
+      if (window.Notification && Notification.permission === 'granted')
+        new Notification(title, { body: String(text || '').slice(0, 100), silent: true });
+    } catch { /* the in-page card is always available */ }
+  }
+});
 // ---- approval cards ----
 // The cards the server raises itself carry Korean tool names ('설정 변경', '분기 합치기', '맥락 기록 변경', '작업 버전 · <op>') that it
 // compares and stores as they are; only the label on the card is translated (scripts/i18n/extra-keys.txt lists them).
@@ -2437,6 +2533,7 @@ fetch('/api/approval/list').then(r=>r.json()).then(j=>(j.pending||[]).forEach(ap
 function connectEvents(reconnecting){
   const oldJobs = Object.keys(state.jobs);
   const es=new EventSource('/api/events');
+  promptTray.listen(es);
   es.addEventListener('jobs.snapshot', ev => {
     const active = new Set(JSON.parse(ev.data).active);
     for (const id of oldJobs) {
@@ -2593,7 +2690,7 @@ function settleDone(){settleLive(state.entries);drawEnded()}
 setInterval(()=>{for(const id of Object.keys(state.jobs)){const j=state.jobs[id];if(j.status!=='running'||!j.startedAt)continue;const c=document.getElementById('live-'+id),w=c&&c.querySelector('.who');if(w)w.textContent=T('{0} · 진행 중 {1}', agentName(j.agent), fmtMs(Date.now()-new Date(j.startedAt).getTime()))}},1000);
 // the words searched for stand out in the records; a long answer whose first hit lies under the fold opens
 function markHits(){const q=state.f&&state.f.text;if(!q)return;const list=$('#list');let n=0;
-  for(const b of list.querySelectorAll('.body,.gw-text')){const w=document.createTreeWalker(b,NodeFilter.SHOW_TEXT),nodes=[];while(w.nextNode())nodes.push(w.currentNode);
+  for(const b of list.querySelectorAll('.body,.gw-text,.send-text')){const w=document.createTreeWalker(b,NodeFilter.SHOW_TEXT),nodes=[];while(w.nextNode())nodes.push(w.currentNode);
     for(const t of nodes){const s=t.nodeValue,low=s.toLowerCase();let i=low.indexOf(q);if(i<0||n>3000)continue;const f=document.createDocumentFragment();let p=0;
       while(i>=0){f.appendChild(document.createTextNode(s.slice(p,i)));const m=document.createElement('mark');m.textContent=s.slice(i,i+q.length);f.appendChild(m);n++;p=i+q.length;i=low.indexOf(q,p)}
       f.appendChild(document.createTextNode(s.slice(p)));t.parentNode.replaceChild(f,t)}}
@@ -2654,7 +2751,7 @@ function askBox(o){return new Promise(res=>{const bg=document.createElement('div
 function askText(text,value){return askBox({text,value,input:true})}
 function askYes(text,o){return askBox(Object.assign({text,ok:T('계속')},o||{}))} // o: { ok: the button's text, danger: a red button, with cancel focused and picked by Enter }
 // a request back into the box: the user's own text of that card, or for an answer the request it answered
-function reuseText(e){let src=e;if(e.role!=='user'){src=null;for(let i=state.entries.length-1;i>=0;i--){const x=state.entries[i];if(x.role==='user'&&!x.promptSource?.channel&&x.session_id===e.session_id&&String(x.ts)<=String(e.ts)){src=x;break}}}
+function reuseText(e){let src=e;if(e.role!=='user'){src=null;for(let i=state.entries.length-1;i>=0;i--){const x=state.entries[i];if(isRequestInput(x)&&x.session_id===e.session_id&&String(x.ts)<=String(e.ts)){src=x;break}}}
   if(!src){toast(T('이 답을 받은 요청 글을 찾지 못했습니다'),'err');return}
   const t=$('#text');t.value=userText(src.summary).replace(/\n\n\[(첨부 파일|Attached files)\]\n[\s\S]*$/,'');fitText();draftSave();t.focus();toast(T('입력칸에 넣었습니다. 고친 뒤 보내면 됩니다'))}
 // answers to one request that went to several models sit in one group; on a wide enough window the group lays them side by side

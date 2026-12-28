@@ -179,7 +179,7 @@ The window has several conversations, and one conversation can have several mode
 | “Tell the lead to keep the project public.” | Send the current request to the running lead. | **Claude · User request relayed #13 → Codex** | Direct input except read-only and plan turns |
 | “Continue the work from that conversation.” | Read the record and continue here. | History lookup | Read access |
 | “Split this between two models.” | The lead can assign work only if you started this request in Lead mode. | Lead and worker number | Lead mode only |
-| "Leave that window a note not to touch this file" | Only leaves a note. The other model's turn does not run | `[Note · …]` in the other conversation | None (works in Read-only too) |
+| “Leave a note in that window to keep this file intact.” | The note reaches running models or stays in the conversation for the next turn. | **AI Note** in a **Send** row | Also available in Read-only |
 | "Stop that window's work" | Stops all running and waiting work of that conversation and leaves a stop note | The other conversation's turn stops, with a note | Not in Read-only or Plan only |
 
 - When you ask to pass on instructions, the [messaging tool](agent-tools.md#send_to_conversation) forwards your original words. If the recipient is idle, it leaves the conversation untouched.
@@ -187,10 +187,10 @@ The window has several conversations, and one conversation can have several mode
 - To send to another conversation yourself, use **⇢** in the composer or **Forward** in the conversation banner ([Features and how to use them](features.md)).
 
 <p align="center">
-  <img src="../images/en/dark/chat-note-received.png" alt="A note left by Claude in another conversation, arriving in the receiving conversation as a Note card" width="100%">
+  <img src="../images/en/dark/chat-note-received.png" alt="A Send row with an AI note from Claude in another conversation" width="100%">
 </p>
 
-*An informational note is labeled “Note”. A relayed request appears on a chat card with the name of the model that sent it.*
+*The Send row names the sending model and labels the message “AI Note” or “User request relayed”.*
 
 ### Handing work to another company's model
 

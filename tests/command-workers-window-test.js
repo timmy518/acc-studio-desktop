@@ -370,6 +370,17 @@ async function run() {
     assert.ok((await api('/api/agent/reply', { jobId:leader, id:sent.messageId, message:'설정 유지 확인' })).ok);
     await until(() => lines('handoff').some(e => e.inboxJob === from && e.promptSource?.channel === 'answer' &&
       e.promptSource.agent === 'codex' && e.promptSource.number === sent.messageId && e.summary === '설정 유지 확인'));
+    const info = '두 검사 중 한 건을 마쳤습니다.';
+    const noted = await api('/api/agent/note', { jobId:from, conversation, message:info });
+    assert.ok(noted.ok && noted.delivered_live?.length === 1, JSON.stringify(noted));
+    const copies = lines('handoff').filter(e => e.summary.includes(info));
+    assert.equal(copies.length, 1);
+    assert.equal(copies[0].inboxJob, leader);
+    assert.equal(copies[0].promptSource.channel, 'note');
+    assert.equal(copies[0].promptSource.agent, 'claude');
+    assert.equal(copies[0].summary, info);
+    assert.equal(lines('fake-steers').filter(x => x.job === leader && x.text.includes(info)).length, 1);
+    assert.ok(!lines('fake-inbox').some(x => x.job === child && x.text.includes(info)));
     for (const jobId of [leader,from]) { await api('/api/stop', { jobId }); await finished(jobId); }
     console.log('PASS Claude relays the original to the exact running Codex lead and receives the acknowledgement');
   } catch (e) {

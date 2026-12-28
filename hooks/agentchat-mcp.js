@@ -38,7 +38,7 @@ const TOOLS = [
     inputSchema: { type: 'object', additionalProperties: false, properties: { conversation: { type: 'string' }, message: { type: 'string' },
       as_user_instruction: { type: 'boolean', description: '사용자가 전달을 요청한 경우에만 true. message에 이번 요청 원문을 그대로 넣는다. 서버가 사용자 원문과 실제 발신 모델을 보낸다.' },
       wait: { type: 'boolean' }, timeout_sec: { type: 'number' }, agent: { type: 'string', enum: ['claude', 'codex', 'antigravity', 'lead'], description: '작업 중인 대상 모델. lead는 지휘 모델만 선택' } }, required: ['conversation', 'message'] } },
-  { name: 'leave_note', description: '참고용 메모(턴·한도 미소모). 상대가 작업 중이면 [알림]으로 바로, 아니면 다음 턴에 보인다. 예: 인계·파일 충돌 주의.',
+  { name: 'leave_note', description: '참고용 메모(턴·한도 미소모). 작업 중인 AI에는 작은 Send 메시지로 바로, 아니면 다음 턴에 보인다. 예: 인계·파일 충돌 주의.',
     inputSchema: { type: 'object', properties: { conversation: { type: 'string' }, message: { type: 'string' } }, required: ['conversation', 'message'] } },
   { name: 'stop_conversation', description: '다른 대화의 진행·대기 작업 중단(사용자가 명시 지시한 경우만). 중단 메모 자동 기록.',
     inputSchema: { type: 'object', properties: { conversation: { type: 'string' }, reason: { type: 'string' } }, required: ['conversation'] } },
@@ -72,6 +72,17 @@ if (process.env.AGENT_CHAT_TERMINAL === '1') TOOLS.push({ name: 'terminal', desc
 // has Chrome or Chromium. The user selects one personal tab. ACC checks its permissions for this turn.
 if (process.env.AGENT_CHAT_BROWSER === '1') TOOLS.push({ name: 'browser', description: '옆 패널 전용 Chrome. open(url) · read(주소·제목·글) · screenshot(PNG 경로) · wait_user(message로 로그인 등 요청 후 대기). tab 생략 시 이 대화의 마지막 탭. 사용자가 확장으로 연결한 탭은 이번 턴의 권한에 따라 chrome_read(글·조작 ref) · chrome_click(ref) · chrome_fill(ref,text로 빈 칸 입력). ref는 같은 턴에 한 번만. 비밀값을 요구·입력하지 마라. 읽기 전용은 read·screenshot·chrome_read만, 안전은 사이트별 승인. 연결한 탭은 자동·권한 무시에서 바로 실행하고 안전에서는 확장의 허용 범위를 따른다.',
   inputSchema: { type: 'object', properties: { op: { type: 'string', enum: ['open', 'read', 'screenshot', 'wait_user', 'chrome_read', 'chrome_click', 'chrome_fill'] }, ref: { type: 'string' }, text: { type: 'string' }, url: { type: 'string' }, tab: { type: 'string' }, message: { type: 'string' } }, required: ['op'] } });
+
+// Direct conversation only. A notice never waits for a response. A question
+// returns data, never permission to invoke a tool or to launch a new turn.
+if (process.env.AGENT_CHAT_SETTINGS === '1' && process.env.AGENT_CHAT_COMMAND !== 'worker') TOOLS.push(
+  { name: 'notify_user', description: 'Show the user an important update and continue working immediately. Do not use for messages to another AI or for routine progress.',
+    inputSchema: { type: 'object', properties: { message: { type: 'string', maxLength: 20000 } }, required: ['message'], additionalProperties: false } },
+  { name: 'ask_user', description: 'Ask the user to choose or type an answer in the window. Waits for their answers in question order. Do not ask for secrets or tool permissions.',
+    inputSchema: { type: 'object', properties: { questions: { type: 'array', minItems: 1, maxItems: 12,
+      items: { type: 'object', properties: { title: { type: 'string' }, options: { type: 'array', maxItems: 50, items: { type: 'string' } },
+        multiSelect: { type: 'boolean' } }, required: ['title'], additionalProperties: false } } }, required: ['questions'], additionalProperties: false } }
+);
 
 // Branches for several models on one project (live-view.js /api/work-branch): offered only to turns in a tracked project folder,
 // which the server gives a key of their own (WORK_BRANCH_KEY).
@@ -189,6 +200,11 @@ async function run(name, a) {
   if (name === 'list_conversations') return call('conversations', { query: a.query || '', limit: a.limit || 30 });
   if (name === 'conversation_status') return call('status', { conversation: a.conversation });
   if (name === 'read_conversation') return call('read', { conversation: a.conversation, turns: a.turns || 6, ...(a.before ? { before: String(a.before) } : {}) });
+  if (process.env.AGENT_CHAT_SETTINGS === '1' && commandRole !== 'worker') {
+    if (name === 'notify_user') return call('notify_user', { message: a.message });
+    if (name === 'ask_user') return call('ask_user', { questions: a.questions, max_wait: MAX_WAIT || undefined },
+      MAX_WAIT ? (MAX_WAIT + 20) * 1000 : 11 * 60000);
+  }
   if (name === 'leave_note') return call('note', { conversation: a.conversation, message: a.message });
   if (name === 'stop_conversation') return call('stop', { conversation: a.conversation, reason: a.reason || '' });
   if (name === 'reply') return call('reply', { id: a.id, message: a.message });

@@ -64,7 +64,7 @@ function deniedAssignment(job, tool, args) {
   if (!name) return '';
   if (args?.as_user_instruction != null && args.as_user_instruction !== false &&
       (name !== 'send_to_conversation' || !carriedInstruction(job, args))) return relayError();
-  if (['send_to_conversation','leave_note','reply','ask_gemini_web','command_workers'].includes(name)) {
+  if (['send_to_conversation','leave_note','reply','ask_gemini_web','command_workers','notify_user','ask_user'].includes(name)) {
     const denied = deniedMessage(args, name === 'command_workers');
     if (denied) return denied;
   }

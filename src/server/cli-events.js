@@ -62,7 +62,7 @@ function createCliRecords({ versions, turnCtx }) {
 }
 
 function createCliEvents({
-  broadcast, finishJob, linkSession, timeoutLabel, ctxLive, claudeSubs, claudeNoteModel, agyUpdate,
+  userPrompts, broadcast, finishJob, linkSession, timeoutLabel, ctxLive, claudeSubs, claudeNoteModel, agyUpdate,
   records: { versionEvent, versionToolResult, markCompaction },
   steps: { stepFirst, stepAdd, stepText, stepThink, stepThinkChunk, stepTool, stepEnd,
     subStep, subStepSync, claudeStepOf, genericStepOf, codexStepDone },
@@ -232,7 +232,11 @@ function createCliEvents({
     }
     else if (o.type === 'item.completed' && o.item) {
       const it = o.item;
-      if (it.type === 'agent_message' && it.text) { job.text_out = (job.text_out || '') + (job.text_out ? '\n\n' : '') + it.text; broadcast('job.text', { jobId: job.id, text: it.text }); stepText(job, it.text); }
+      if (it.type === 'agent_message' && it.delivery === 'async' && userPrompts) {
+        // The print-only transport has no steer channel. Still surface the notice.
+        userPrompts.asynchronous(job, it);
+      }
+      else if (it.type === 'agent_message' && it.text) { job.text_out = (job.text_out || '') + (job.text_out ? '\n\n' : '') + it.text; broadcast('job.text', { jobId: job.id, text: it.text }); stepText(job, it.text); }
       else if (it.type === 'error') { job.lastError = String(it.message || '').slice(0, 400); if (!/SessionEnd hook timeout/i.test(job.lastError)) broadcast('job.note', { jobId: job.id, note: job.lastError }); }
       else if (it.type === 'reasoning') stepThink(job, it.text || ''); // the reasoning summary, when Codex sends one
       else {
@@ -261,6 +265,8 @@ function createCliEvents({
       stepThink(job, o.text);
     } else if (o._cx === 'tool' && o.t) {
       codexTool(job, o.t);
+    } else if (o._cx === 'notice' && o.text) {
+      userPrompts?.notice(job, o.text);
     } else if (o._cx === 'note' && o.note) {
       broadcast('job.note', { jobId: job.id, note: o.note });
     } else if (o._cx === 'file' && o.file && !o.is_error && !o.failed) {
@@ -268,6 +274,7 @@ function createCliEvents({
     } else if (o._cx === 'limits' && o.lim) {
       try { job.account ? noteCodexLive(o.lim, job.account.id) : noteCodexLive(o.lim); } catch {}
     } else if (o._cx === 'cancelAsk' && o.requestId !== undefined) {
+      userPrompts?.cancel(job, o.requestId);
       for (const a of approvalsOf(job.id)) if (a.requestId === o.requestId) approvalDecide(a.id, false, false, T('Codex가 요청을 거두었습니다'));
     } else if (o._cx === 'result') {
       finishOrDefer({ ok: !!o.ok, error: o.error || null, finalText: typeof o.finalText === 'string' ? o.finalText : job.text_out, usage: o.usage || null });

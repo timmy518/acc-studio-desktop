@@ -212,8 +212,16 @@ module.exports = {
     how: 'Staged: the other conversations\' running cards are hidden so only this turn\'s cards remain (as it looks with that conversation chosen)'
   },
   'chat-note-received': {
-    title: 'A note from another conversation',
-    desc: 'A note card in the conversation "README install guide", left by the Claude of another conversation ("Write the changelog"): the "Note" head and the memo `[알림 · \'Write the changelog\'의 Claude] …`. The head of the memo is written for the models and stays Korean in the English window. The next turn of this conversation reads the note.'
+    title: 'An AI note from another conversation',
+    desc: 'Claude left a note. When there is no running recipient, the conversation keeps one Send row for the next turn.'
+  },
+  'chat-user-choice': {
+    title: 'Send messages, notices and questions during a turn',
+    desc: 'Claude’s note appears under the running Codex turn. The notice and the question about the report format appear above the composer.'
+  },
+  'chat-user-choice-mobile': {
+    title: 'Answer a question on a phone',
+    desc: 'Tap a choice to reply or type an answer of your own.'
   },
   'chat-card-running': {
     title: 'Running card',
@@ -247,8 +255,8 @@ module.exports = {
     how: 'Staged: no real branch; a card with the same text was raised through the same approval path (/api/approval/ask)'
   },
   'chat-notes': {
-    title: 'The "n notes" group',
-    desc: 'Notes that another model of the same conversation (here Codex) left while working fold into one line, "2 notes". Shown unfolded, with the request card above it. The memo heads (`[알림 · \'…\'의 Codex(GPT)]`) are written for the models and stay Korean.'
+    title: 'AI notes in the conversation',
+    desc: 'The two notes from Codex appear as small Send rows below the user’s original request.'
   },
   'chat-multi-answers': {
     title: 'Answers of several models side by side',
@@ -260,7 +268,7 @@ module.exports = {
   },
   'chat-relay': {
     title: 'Relayed user request and lead guidance',
-    desc: 'Antigravity relays the original request to Claude, the lead. Claude sends guidance to Codex, worker #1. Each message, including the reply, identifies its sender.'
+    desc: 'Antigravity relays the original request to Claude, the lead. Claude sends guidance to Codex, worker #1. Each Send row, including the reply, identifies the sender and recipient.'
   },
   'chat-review': {
     title: 'Automatic review turn',

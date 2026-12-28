@@ -16,6 +16,8 @@ Apart from the buttons people press, the model in a turn sent from this window (
   - [read_conversation](#read_conversation)
   - [send_to_conversation](#send_to_conversation)
   - [leave_note](#leave_note)
+  - [notify_user](#notify_user)
+  - [ask_user](#ask_user)
   - [stop_conversation](#stop_conversation)
   - [command_workers](#command_workers)
   - [Why the old delegation tool is blocked](#delegate)
@@ -47,7 +49,9 @@ Apart from the buttons people press, the model in a turn sent from this window (
 | `conversation_status` | One conversation's progress and its last 2 turns | Always |
 | `read_conversation` | Reads one conversation's recent turns | Always |
 | `send_to_conversation` | Ask a running model a question or relay the current user request | Writable turns except workers |
-| `leave_note` | Leaves a note in a conversation (no turn) | Always |
+| `leave_note` | Leave an AI note for a conversation | Always |
+| `notify_user` | Notify the user and continue immediately | Direct user turns |
+| `ask_user` | Request choices or a typed answer | Direct user turns |
 | `stop_conversation` | Stops the work in another conversation | Except workers in lead mode |
 | `command_workers` | Assigns tasks, collects results or asks the lead a question | Lead mode |
 | `reply` | Answers a question received while working | Always |
@@ -144,7 +148,7 @@ Suppose you tell Claude “Tell the lead to keep the project public.” Claude c
 }
 ```
 
-- Copy the current direct user input into `message`. The server checks the text and sends the complete original request, including any conditions. The card names the model that relayed it, as in **Claude · User request relayed #13 → Codex**.
+- Copy the current direct input into `message`. The server checks the whole request, including any conditions. The **Send** row identifies who passed it on, for example **Claude · User request relayed #13 → Codex**.
 - `wait=true` waits for `reply`. An incoming question may release the wait early. Sending a message and receiving an acknowledgement are separate steps. Failed relays never turn into questions or notes.
 - Omit `as_user_instruction` for ordinary questions. Use `leave_note` for reference material. Read-only and plan turns cannot send questions or instructions.
 
@@ -152,18 +156,32 @@ The server rejects supplied sender fields and edits to the user’s request. It 
 
 ### leave_note
 
-Leave an informational note. It requests no reply or action and never starts a model. Send directly from the window to start work.
+Pass information to another model without requesting a reply, asking it to act or starting another turn.
 
 | Argument | Meaning | Default |
 |---|---|---|
 | `conversation` | Target conversation | Required |
 | `message` | The note | Required |
 
-What happens: one line, `[Note · <model> in '<sending conversation>'] content` (up to 4,000 characters), is written to the shared record as that conversation's record. It shows as a note in that conversation on screen, and the conversation's next turn receives this record as context. The other model can also see it with `read_conversation`. A model working in that conversation right now also gets it at once as `[Note · …]`, a message it does not answer; the result's `delivered_live` names the models that got it. A model's next turn receives the notes and other models' answers left since its last turn started as `[What was said in this conversation meanwhile]`, so a note left while that turn ran is not missed.
+Notes can contain up to 20,000 characters. A running recipient sees the sender and **AI Note** in a **Send** row for that turn. The result lists live recipients in `delivered_live`. If there are no running recipients or all deliveries fail, one copy stays in the conversation for the next turn and for `read_conversation`.
 
 Permission limits: works in **Read-only** and **Plan only** turns too. However, in **Safe** turns of Claude and Antigravity, the CLI may show an approval card ([Approval handling per model](#approval-handling-per-model)).
 
 Example: "Leave a note in that window saying this one takes the login part" → `leave_note`.
+
+### notify_user
+
+Put an important update in `message`. A [notice](screens.md#notices-and-questions-for-you) appears above the composer. The tool returns immediately, so work can continue while the user reads it. Use `leave_note` or `send_to_conversation` to reach another model.
+
+### ask_user
+
+Pass 1–12 questions in `questions`. Each needs a `title`. Supply up to 50 strings in `options` and set `multiSelect=true` to allow multiple selections. Omit the options for typed input. This example shows [two choices](screens.md#notices-and-questions-for-you).
+
+```json
+{"questions":[{"title":"How should I organize the report?","options":["Summarize by test case","List each order"]}]}
+```
+
+This call waits. The result contains an `answers` array with one list per question, in order. If the user skips or the request expires, keep it unanswered. Never ask for secrets or permissions here. The terminal’s `terminal(op="ask_user")` requests input in the terminal itself.
 
 ### stop_conversation
 
@@ -462,6 +480,7 @@ Note: when `settings set` is called in an Antigravity **Safe** turn, the tool ca
 | Short calls such as reads, notes and stops | Server response 30 seconds |
 | `send_to_conversation` waiting for an answer (put into a running turn) | Default 180 seconds, 10–1,500 seconds |
 | Expiry of an unanswered question | 20 minutes (the asker is notified after that) |
+| Waiting for the user in `ask_user` | Up to 10 minutes, subject to the host’s shorter tool timeout |
 | `run` and `followup` in `command_workers` | 600 seconds by default, up to 1,500 seconds |
 | `terminal` | `run` 10 seconds by default (up to 120, then it returns `running`), `wait` 60 by default (up to 600), `ask_user` 300 by default (up to 1,500) |
 | `browser` | `open` up to 15 seconds for the page to load (more while a card waits), `wait_user` up to 600 seconds per call |
@@ -491,7 +510,7 @@ The window tells models to handle ordinary turns themselves and use AI questions
 
 1. The server selects the exact receiving turn and records the message number and sender. Guidance from the lead goes to the selected worker’s inbox.
 2. The recipient continues its task and responds with `reply`. If it finishes without replying, the sender may receive an excerpt of its final answer.
-3. Undelivered requests expire when the turn ends. A chat card shows the sender and message text. Reference material sent through `leave_note` appears as a note.
+3. Requests expire if the turn ends before delivery. Check the sender and text in the **Send** row below the running turn. Reference material from `leave_note` carries the **AI Note** label.
 
 ## Limits you set
 

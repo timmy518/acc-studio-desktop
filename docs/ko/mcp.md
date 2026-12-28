@@ -38,7 +38,7 @@
 | `AGENT_CHAT_PORT` | agentchat, approvals | 대화창 서버 포트. 없으면 47862(서버 기본 포트와 같음) |
 | `AGENT_CHAT_JOB` | agentchat, approvals | 이 서버를 띄운 턴의 번호. 서버는 이 번호로 어느 대화·모델·권한의 호출인지 압니다 |
 | `AGENT_CHAT_MAX_WAIT` | agentchat | 기다리는 도구의 최대 대기(초). Antigravity 턴에 150이 붙습니다 |
-| `AGENT_CHAT_SETTINGS` | agentchat | `1`이면 `settings` 도구를 켭니다 |
+| `AGENT_CHAT_SETTINGS` | agentchat | `1`이면 `settings`가 열립니다. 직접 보낸 턴은 `notify_user`와 `ask_user`도 쓸 수 있습니다. |
 | `AGENT_CHAT_TERMINAL` | agentchat | `1`이면 `terminal` 도구를 켭니다. 서버는 `settings`를 주는 턴 가운데 이 PC에 터미널을 띄울 방법(node-pty나 Codex CLI)이 있을 때만 넘깁니다 |
 | `AGENT_CHAT_BROWSER` | agentchat | `1`이면 `browser` 도구를 켭니다. 서버는 `settings`를 주는 턴 가운데 이 PC에 Chrome 또는 Chromium이 있을 때만 넘깁니다 |
 | `AGENT_CHAT_TURN_CONTEXT` | agentchat | `1`이면 `turn_context` 도구를 켭니다 |
@@ -180,7 +180,8 @@ args = ["<프로그램 폴더>/hooks/claude-mcp.js"]
 모든 도구의 설명과 인수 정의는 매 턴 프롬프트에 함께 들어갑니다. 코드 주석이 이 점을 여러 곳에서 이유로 듭니다. 그래서 다음처럼 해 두었습니다.
 
 - 조건부 도구는 필요한 턴에만 붙입니다. `turn_context`는 맥락 묶음으로 새로 시작한 세션에만, `settings`는 사용자가 직접 보낸 턴에만, `terminal`·`browser`는 그런 턴 가운데 이 PC에 그 기능이 있을 때만 붙습니다.
-- `tests/token-opt/token-opt-test.js`는 일반 턴의 기본 도구 7개를 검사합니다. 목록에 위임 도구가 없고 질문에 사용자 대리 지시 인수가 없는지도 확인합니다.
+- [`notify_user`](agent-tools.md#notify_user)는 알림을 띄운 뒤 바로 반환합니다. [`ask_user`](agent-tools.md#ask_user)는 보기를 띄우고 사용자의 답을 기다립니다. 하위 작업에 두 도구를 제공하지 않습니다.
+- `tests/token-opt/token-opt-test.js`는 일반 턴의 기본 도구 7개와 조건별 도구 구성을 검사합니다. 지휘 모드가 꺼지면 작업을 배정할 수 없습니다. `send_to_conversation`으로 사용자가 요청한 전달을 할 때는 서버가 원문을 대조합니다.
 - `[창 도구]` 안내문은 매 턴이 아니라 세션마다 한 번 보내고, 같은 세션에서 20턴마다 다시 보냅니다(긴 세션이 압축될 때를 대비).
 
 ## 관련 문서

@@ -370,11 +370,11 @@ Select **Options ▾ → Lead mode** before sending a request to let the lead di
 - **If the recipient is idle or finishes before delivery**, no new turn starts. Use `leave_note` for information. To start work elsewhere, send directly or use the forwarding action in the window.
 - **Keep in mind**: Read-only and Plan only turns cannot send to other conversations or stop them (notes are allowed). The code behind this is `src/server/agent-messages.js` and `src/server/claude-inbox.js`.
 
-### 4.11 Notes
+### 4.11 AI notes and user notices
 
-- **What**: short notes a model leaves in a conversation with `leave_note`, and notes the server leaves (for example a record that work was stopped at another conversation's request).
-- **On screen**: they show in the record as **Note** cards. When several come in a row they fold into one **n notes** line, which unfolds when clicked. **Select this conversation** on the card takes you to that conversation.
-- **Keep in mind**: in a conversation several models share, a note left in their own conversation becomes the way the models tell each other things. Other models see the note through `read_conversation` and in their next turn.
+- **Send** rows below the receiving turn collect questions and replies between models, relayed requests, lead guidance and AI notes from `leave_note`.
+- If no turn is available or every live delivery fails, the conversation keeps one **AI Note** for its next turn. Leaving a note never starts a turn.
+- A **Notice** lets a model keep you informed as it works. A [Question for you](screens.md#notices-and-questions-for-you) offers options you can click or tap. Some questions wait for your answer. Others let the model keep working while you decide.
 
 ### 4.12 Lead mode
 
@@ -493,7 +493,7 @@ At the right of a record card's head are **⧉** (copy content) and **⋯** (thi
 | **Reuse the same request** | Answer cards | Puts the request text this answer replied to into the input box. Sending it adds a new turn to the same conversation. |
 | **Work history** | All cards | Opens this conversation's work record screen (`/versions#c=…`). |
 
-Request cards identify the source, including user input, a direct user forward, an AI assignment, an AI message, automatic review, debate, team work or a scheduled run. See [examples](screens.md).
+Request cards show the origin of user input, direct forwards, AI assignments, automatic reviews, debates, team tasks and scheduled runs. Check the **Send** row for the sender of an AI message. See [examples](screens.md).
 
 ---
 

@@ -16,6 +16,26 @@ const cuaMeta = persist => ({ codex_approval_kind: 'mcp_tool_call', connector_id
 async function turn() {
   out({ method: 'turn/started', params: { threadId: TID, turn: { id: 'U1', status: 'inProgress', items: [] } } });
   if (writer) { say('ANSWER ' + JSON.stringify({ calls, startParams, turnParams })); return done(); }
+  if (scen === 'async' || scen === 'asyncWait') {
+    const item = { type: 'agentMessage', id: 'question-id', text: '', phase: 'commentary', delivery: 'async',
+      questions: [{ title: 'Pick a view', options: ['List', 'Grid'] }, { title: 'Name?', options: null }] };
+    const event = (item, turnId = 'U1', threadId = TID, method = 'item/completed') => out({ method, params: { threadId, turnId, item } });
+    event({ ...item, id: 'child' }, 'U1', 'OTHER');
+    event({ ...item, id: 'old' }, 'U0');
+    event({ ...item, id: 'notice-id', text: 'The scan is still running.', questions: null });
+    event(item, 'U1', TID, 'item/started');
+    event(item);
+    event(item);
+    say('working');
+    return;
+  }
+  if (scen === 'syncQuestions') {
+    const r = await ask('item/tool/requestUserInput', { threadId: TID, turnId: 'U1', itemId: 'q2', questions: [
+      { id: 'db', question: 'First?', options: [{ label: 'one' }, { label: 'two' }] },
+      { id: 'title', question: 'Title?', options: null }, { id: 'secret', question: 'Private', isSecret: true }
+    ] });
+    say('ANSWER ' + JSON.stringify(r)); return done();
+  }
   if (scen === 'steer') { say('working'); return; } // completes once a turn/steer came in (see below)
   if (scen === 'astra') { usage('OLD', 310000); usage('U1', 272000); usage('U1', 272001); say('done'); return done(); }
   if (scen === 'plain') { usage('OLD', 999); usage('U1', 100); usage('U1', 50); out({ method: 'thread/tokenUsage/updated', params: { threadId: 'SUB', turnId: 'S1', tokenUsage: { last: { inputTokens: 30, cachedInputTokens: 0, outputTokens: 1 } } } }); say('hello'); return done(); }
@@ -97,7 +117,7 @@ process.stdin.on('data', d => {
     else if (m.method === 'turn/steer') { // input from another model into the running turn (agent-messages.js): only the active turn takes it
       if (m.params.expectedTurnId !== 'U1' || steerClosed) { out({ id: m.id, error: { code: -32600, message: 'no active turn to steer' } }); continue; }
       out({ id: m.id, result: { turnId: 'U1' } }); say('STEER ' + JSON.stringify(m.params));
-      if (scen === 'steer') { steerClosed = true; setTimeout(() => done(), 50); }
+      if (scen === 'steer' || scen === 'async' || scen === 'asyncWait') { steerClosed = true; setTimeout(() => done(), 50); }
     }
     else if (m.id !== undefined && !m.method) { const w = waiting.get(m.id); if (w) { waiting.delete(m.id); w(m.result !== undefined ? m.result : { error: m.error }); } }
   }

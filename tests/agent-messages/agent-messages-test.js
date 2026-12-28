@@ -296,8 +296,11 @@ async function partC() {
         copies[0].promptSource.agent === (jobId === G5 ? 'antigravity' : 'claude'), JSON.stringify(copies));
     }
     const n1 = await agent('note', { jobId: G5, conversation: sidA, message: '이 파일은 건드리지 마' });
-    const gotN = await until(() => inboxLines().find(x => x.job === A5 && x.text.startsWith('[알림 ·') && x.text.includes('이 파일은 건드리지 마')), 8000);
-    check('C32 a note reaches a model working in that conversation at once as [알림]', n1.ok && JSON.stringify(n1.delivered_live) === '["Claude"]' && !!gotN, JSON.stringify({ n1, gotN: !!gotN }));
+    const gotN = await until(() => inboxLines().find(x => x.job === A5 && /^\[AI 메모 #\d+ · /.test(x.text) && x.text.includes('이 파일은 건드리지 마')), 8000);
+    const noteRows = logLines().filter(e => e.session_id === sidA && e.summary?.includes('이 파일은 건드리지 마'));
+    check('C32 a live AI note produces one clean inbox row', n1.ok && JSON.stringify(n1.delivered_live) === '["Claude"]' && !!gotN &&
+      noteRows.length === 1 && noteRows[0].inboxJob === A5 && noteRows[0].promptSource?.channel === 'note' &&
+      noteRows[0].promptSource.kind === 'peer' && noteRows[0].summary === '이 파일은 건드리지 마', JSON.stringify({ n1, gotN: !!gotN, noteRows }));
     await until(async () => (await jobState(A5)) === 'done', 15000);
     const u3 = await agent('send', { jobId: G5, conversation: sidA, agent: 'claude', as_user_instruction: true, message: '쉬고 있는 Claude에게 전할 지시' });
     check('C33 no AI-authored user instruction to an idle agent', !!u3.error && !u3.jobId);

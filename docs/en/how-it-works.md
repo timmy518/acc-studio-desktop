@@ -407,7 +407,9 @@ The receiving model does not break off the step it is on; it answers with the `r
 - If the recipient is idle or finishes before delivery, the server starts no replacement turn. Informational messages use `leave_note`.
 - Only a request that the user sends in Lead mode can start workers through `command_workers`. The server checks the lead, model, worker number and usage limits.
 - `job-routes.js` marks direct input and forwards from the window. `turn-runner.js` resolves `promptSource` from job relationships. Hooks persist the value provided through `AGENT_CHAT_PROMPT_SOURCE`. The CLI’s `role: "user"` describes an input channel. Chat and work records read the actual sender through the same functions in `web/chat-ui.js`.
-- `conversation-messaging.js` records the sender, channel and number of a delivered message in `promptSource`. Chat and work history read these fields and the body. Instructions for the model about how to reply stay off the card.
+- `conversation-messaging.js` stores the receiving job in `inboxJob` and the sender, channel and number in `promptSource`. It emits the message body through `conv.message` without model instructions. A live note gets no extra copy in the conversation.
+- `user-prompts.js` keeps notices and open questions on the originating job. Window events `user.prompt` and `user.prompt.done` synchronize clients. Reconnecting reloads pending items. Answered questions and ended jobs reject late replies.
+- An asynchronous Codex app-server message (`agentMessage` with `delivery: "async"`) shows a [question or notice](screens.md#notices-and-questions-for-you). Answers go back to the same turn through `turn/steer`. Codex `item/tool/requestUserInput` and Claude `AskUserQuestion` receive results through their original requests.
 
 These paths are meant to be confirmed by tests that use fake CLIs (`tests/agent-messages/`). They were not run again with real models while this document was written.
 

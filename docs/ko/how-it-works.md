@@ -407,7 +407,9 @@ CLI가 결과를 보내거나 프로세스가 종료되면 서버는 `src/server
 - 대상이 쉬고 있거나 전달 전에 종료되면 새 턴을 만들지 않습니다. 참고용 알림은 `leave_note`로 남깁니다.
 - 사용자가 지휘 모드로 보낸 요청에서만 `command_workers`로 하위 작업을 시작합니다. 서버는 지휘 턴, 모델, 작업 번호와 사용 한도를 확인합니다.
 - `job-routes.js`가 직접 입력과 화면 전달을 표시합니다. `turn-runner.js`는 실제 작업 관계에 따라 `promptSource`를 정하고, 훅은 `AGENT_CHAT_PROMPT_SOURCE`로 받은 표시를 기록합니다. CLI의 `role: "user"`와 실제 입력자는 별개입니다. 대화창과 작업 기록은 `web/chat-ui.js`의 공통 함수를 사용합니다.
-- `conversation-messaging.js`는 수신한 메시지의 발신 모델, 종류와 번호를 `promptSource`에 기록합니다. 대화와 작업 기록은 이 정보와 본문을 읽습니다. 수신 모델에게만 필요한 응답 방법은 카드에서 제외합니다.
+- `conversation-messaging.js`는 실제로 받은 작업 ID를 `inboxJob`에 넣고 발신자, 종류와 번호를 `promptSource`에 기록합니다. 모델용 안내를 뺀 본문을 `conv.message`로 전송합니다. 실시간 수신에 성공한 메모를 대화에 한 번 더 남기지 않습니다.
+- `user-prompts.js`는 진행 중인 작업별로 사용자 알림과 미응답 질문을 관리합니다. `user.prompt`와 `user.prompt.done` 이벤트로 창을 동기화하며 다시 연결하면 목록을 확인합니다. 답을 보낸 뒤나 작업 종료 후에는 같은 질문에 다시 답할 수 없습니다.
+- Codex 앱 서버의 비동기 메시지(`agentMessage`, `delivery: "async"`)는 질문 유무에 따라 [답변 요청 또는 사용자 알림](screens.md#사용자-알림과-답변-요청)으로 표시됩니다. 비동기 답은 같은 턴에 `turn/steer`로 보냅니다. `item/tool/requestUserInput`과 Claude의 `AskUserQuestion`은 원래 요청에 결과를 돌려줍니다.
 
 이 길들은 가짜 CLI를 쓰는 시험(`tests/agent-messages/`)으로 확인하도록 되어 있습니다. 이 문서를 쓰면서 실제 모델로 다시 돌려 보지는 않았습니다.
 

@@ -43,7 +43,7 @@ function editInside(cwd, input) {
 
 function createClusterRoutes({
   cluster, versions, remoteTaskJobs, WEB_DIR, isLoopback, workRemoteOk, json, readBody,
-  handleLine, broadcast, approvalAsk, approvalSummary, askTool,
+  handleLine, broadcast, approvalAsk, approvalSummary, askTool, userPrompts,
   serveGit = (...args) => require('../studio/vcs/studio-git-http').serve(...args),
   serveMount = (...args) => require('../studio/vcs/studio-dav').serve(...args),
   capabilities = () => require('../studio/ops/studio-bins').capabilities(),
@@ -101,6 +101,10 @@ function createClusterRoutes({
     if (!job || job.status === 'done') {
       return json(res, 200, b.kind === 'codex-card' ? { choice: 'decline' } : { behavior: 'deny', message: '작업이 이미 종료되었습니다' });
     }
+    if (b.kind === 'codex-input' && job.agent === 'codex') {
+      const answers = await userPrompts.ask(job, b.questions, { requestId: b.requestId, asynchronous: b.asynchronous === true });
+      return json(res, 200, { answers });
+    }
     if (b.kind === 'codex-card') {
       if (job.mode === 'readonly' || job.mode === 'plan') return json(res, 200, { choice: 'decline' });
       const choice = await approvalAsk(job, b.card && typeof b.card === 'object' ? b.card : {});
@@ -112,6 +116,9 @@ function createClusterRoutes({
         (EDIT_TOOLS.has(tool) || tool === 'Bash' || tool === 'PowerShell' || tool === 'ExitPlanMode')) {
       broadcast('job.tool', { jobId: job.id, name: tool, detail: T('{0} (읽기 전용이라 거부)', approvalSummary(tool, inp, 300)) });
       return json(res, 200, { behavior: 'deny', message: '읽기 전용 작업입니다.' });
+    }
+    if (b.kind === 'claude' && job.agent === 'claude' && tool === 'AskUserQuestion') {
+      return json(res, 200, await userPrompts.claude(job, inp));
     }
     const edit = (job.mode === 'safe' || job.mode === 'auto') && EDIT_TOOLS.has(tool);
     if (edit && !editInside(job.cwd, inp)) return json(res, 200, { behavior: 'deny' });

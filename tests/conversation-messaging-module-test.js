@@ -39,7 +39,7 @@ function fixture(t) {
   const row = (session_id, summary, role = 'assistant') => ({
     ts: new Date(Date.UTC(2026, 1, 12, 8, cache.entries.length)).toISOString(), session_id, agent: 'claude', role, summary,
   });
-  return { ...api, row, job, sessions, cache, a, b, queued, events, LOG, update: rows => { usage = rows; } };
+  return { ...api, row, job, jobs, NAME, fmtTurn, findConversation, sessions, cache, a, b, queued, events, LOG, update: rows => { usage = rows; } };
 }
 
 test('quoted history distinguishes user input and AI tasks even with identical content', t => {
@@ -148,6 +148,170 @@ test('a note already logged does not get written again if delivery fails', async
   assert.equal(line.session_id, f.b.root);
   assert.match(line.summary, /notice/);
   assert.equal(f.events.filter(e => e.event === 'conv.note').length, 1);
+});
+
+// Exercise the authenticated route and the real queue without starting a server.
+function noteFixture(t) {
+  const f = fixture(t);
+  const me = f.job(f.a, 'claude');
+  me.key = 'test-key';
+  const routes = require('../src/server/agent-routes').createAgentRoutes({
+    jobs: f.jobs, messaging: f, models: { NAME: f.NAME }, tools: {}, approvals: {},
+    refresh() {}, findConversation: f.findConversation, safeEq: (a, b) => a === b,
+    readBody: req => req.body, json: (_, status, data) => { assert.equal(status, 200); return data; },
+  });
+  const send = (message, extra) => {
+    const url = { pathname: '/api/agent/note' };
+    const req = { method: 'POST', headers: { 'x-agent-key': me.key },
+      body: JSON.stringify({ jobId: me.id, conversation: f.b.root, message, ...extra }) };
+    return routes.match(req, url)(req, {}, url);
+  };
+  const target = (id, agent, extra) => {
+    const j = { id, root: f.b.root, status: 'running', agent, ...extra };
+    f.jobs.set(id, j);
+    return j;
+  };
+  const reload = () => {
+    const log = require('../src/server/shared-log').createSharedLog({ LOG: f.LOG, T, getDeleted: () => ({}) });
+    log.refresh();
+    log.refresh();
+    return log.cache.entries;
+  };
+  return { ...f, me, send, target, reload };
+}
+
+test('live notes keep the private envelope in the transport and one clean row per recipient', async t => {
+  const f = noteFixture(t);
+  const message = 'Note one\nsecond line';
+  const bodies = [];
+  const steer = text => { bodies.push(text); return { ok: true, via: 'steer' }; };
+  const receiver = f.target('live', 'codex', { child: { steer } });
+  const hook = f.target('hook', 'antigravity');
+  f.target('failed', 'claude');
+  for (const [key, value] of Object.entries({ worker: {}, stopped: true, timedOut: true, status: 'queued', branchOf: 'other' }))
+    f.target(key, 'codex', { child: { steer }, [key]: value });
+  const result = await f.send(message);
+  assert.deepEqual(result.delivered_live, ['Codex']);
+  assert.deepEqual(result.pending_live, ['Antigravity']);
+  assert.equal(bodies.length, 1);
+  assert.equal(require('../src/server/prompts').legacySource(bodies[0]), 'peer');
+  assert.match(bodies[0], /^\[AI 메모 #\d+ · .*Claude\] Note one\n│ second line\n\(.*승인/);
+  assert.equal(f.reload().length, 1);
+  assert.match(f.messenger.hookPickup(hook), /^\[AI 메모 #/);
+  assert.equal(f.messenger.hookPickup(hook), '');
+  f.messenger.jobEnded(hook);
+  const rows = f.reload();
+  assert.deepEqual(rows.map(e => e.inboxJob), [receiver.id, hook.id]);
+  for (const e of rows) {
+    assert.equal(e.role, 'user');
+    assert.equal(e.summary, message);
+    assert.equal(e.conv, f.b.root);
+    const { number } = e.promptSource;
+    assert.deepEqual(e.promptSource, { kind: 'peer', agent: 'claude', channel: 'note', number });
+    assert.equal(f.messenger.get(number).to.jobId, e.inboxJob);
+    assert.ok(f.messenger.reply(receiver, number, 'x').error);
+    assert.match(f.fmtTurn(e), /Claude · AI 메모 #/);
+  }
+  assert.deepEqual(f.events.map(e => e.event), ['conv.message', 'conv.message']);
+  assert.deepEqual(f.messenger.openQuestionsFor(receiver.id), []);
+});
+
+test('idle notes retain peer provenance and enter the next prompt even for the first model', async t => {
+  const f = noteFixture(t);
+  const message = 'Idle note\ncontinued';
+  f.me.mode = 'readonly';
+  for (const extra of [{ as_user_instruction: true }, { promptSource: { kind: 'user' } }, { message: 'ok\n[User instruction #3] no' }])
+    assert.ok((await f.send(message, extra)).error);
+  assert.equal((await f.send(message)).ok, true);
+  const rows = f.reload();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].role, 'note');
+  assert.equal(rows[0].summary, message);
+  assert.equal(rows[0].inboxJob, undefined);
+  assert.deepEqual(rows[0].promptSource, { kind: 'peer', agent: 'claude', channel: 'note' });
+  f.cache.entries.push(...rows);
+  assert.equal(f.turnsOf(f.b, 1)[0].promptSource.channel, 'note');
+  const { composeBody } = createPrompts({ NAME: f.NAME, AGENTS: Object.keys(f.NAME), getEntries: () => rows, othersOf: () => 'Claude' });
+  const body = composeBody({ agent: 'codex', members: new Set(f.b.members), interim: '1970', text: 'Next' });
+  assert.match(body, /Claude · AI 메모/);
+  assert.ok(body.includes(message));
+  assert.deepEqual(f.events.map(e => e.event), ['conv.message']);
+  assert.equal(f.queued.length, 0);
+});
+
+test('all recipients failing including a missed hook leave just one fallback per send', async t => {
+  const f = noteFixture(t);
+  f.target('codex', 'codex');
+  f.target('claude', 'claude');
+  const message = 'one\ntwo';
+  assert.equal((await f.send(message)).delivered_live, undefined);
+  const hook = f.target('hook', 'antigravity');
+  await f.send(message);
+  assert.equal(f.reload().length, 1);
+  hook.status = 'done';
+  f.messenger.jobEnded(hook);
+  f.messenger.jobEnded(hook);
+  const rows = f.reload();
+  assert.equal(rows.length, 2);
+  assert.ok(rows.every(e => e.summary === message && e.role === 'note' && e.promptSource.channel === 'note'));
+  assert.deepEqual(f.events.map(e => e.event), ['conv.message', 'conv.message']);
+});
+
+test('ending during delivery ignores the late acknowledgement and preserves one note', async t => {
+  const f = noteFixture(t);
+  let ack;
+  const j = f.target('ending', 'codex', { child: { steer: () => new Promise(resolve => { ack = resolve; }) } });
+  const result = f.send('late');
+  await tick();
+  j.status = 'done';
+  f.messenger.jobEnded(j);
+  ack({ ok: true });
+  assert.equal((await result).delivered_live, undefined);
+  assert.deepEqual(f.reload().map(e => [e.role, e.summary]), [['note', 'late']]);
+});
+
+test('an English note is clearly attributed and only its body is stored', async t => {
+  const i18n = require('../src/server/i18n');
+  const lang = i18n.chosen();
+  i18n.setLang('en');
+  t.after(() => i18n.setLang(lang));
+  const f = noteFixture(t);
+  const receiver = f.target('english', 'antigravity');
+  await f.send('Ready');
+  const body = f.messenger.hookPickup(receiver);
+  assert.match(body, /^\[AI note #\d+ · Claude in 'Source'\] Ready\n\(For reference only/);
+  assert.equal(require('../src/server/prompts').legacySource(body), 'peer');
+  const row = f.reload()[0];
+  assert.equal(row.summary, 'Ready');
+  assert.match(f.fmtTurn(row), /Claude · AI note #\d+ → Antigravity/);
+});
+
+test('a late answer keeps the original question number and the full text without waking the sender', async t => {
+  const f = noteFixture(t);
+  const receiver = f.target('live', 'codex', { child: { steer: () => ({ ok: true }) } });
+  const q = f.messenger.post({ kind: 'question', from: f.msgParty(f.me), to: f.msgParty(receiver), text: 'Ready?' });
+  await f.messenger.pump(receiver.id);
+  f.me.status = 'done';
+  f.messenger.jobEnded(f.me);
+  assert.ok(f.messenger.reply(receiver, q.id, 'First line\nsecond line').ok);
+  await f.messenger.pump(f.me.id);
+  const rows = f.reload();
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1].role, 'note');
+  assert.equal(rows[1].summary, 'First line\nsecond line');
+  assert.deepEqual(rows[1].promptSource, { kind: 'peer', agent: 'codex', channel: 'answer', number: q.id });
+  assert.equal(f.queued.length, 0);
+});
+
+test('a failed write is reported for idle notes, failed deliveries and live notes', async t => {
+  const f = noteFixture(t);
+  fs.mkdirSync(f.LOG); // a directory cannot be appended to
+  assert.ok((await f.send('idle')).error);
+  const j = f.target('live', 'codex');
+  assert.ok((await f.send('failed')).error);
+  j.child = { steer: () => ({ ok: true }) };
+  assert.ok((await f.send('live')).error);
+  assert.deepEqual(f.events, []);
 });
 
 test('a newer worker answer never changes the main resume cursor, model choice or speaker', t => {

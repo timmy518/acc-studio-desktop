@@ -64,7 +64,10 @@ function mcpTools(env) { // the tool list agentchat-mcp.js offers with the given
   const base = await mcpTools({}), withSet = await mcpTools({ AGENT_CHAT_SETTINGS: '1' });
   check('without AGENT_CHAT_SETTINGS the tool list is unchanged', base.length === 7 && !base.some(t => t.name === 'settings'), base.map(t => t.name).join(','));
   const st = withSet.find(t => t.name === 'settings');
-  check('with AGENT_CHAT_SETTINGS the settings tool is offered', !!st && withSet.length === 8, withSet.map(t => t.name).join(','));
+  check('direct turns have settings and the two user prompt tools', !!st && withSet.length === 10 &&
+    ['notify_user','ask_user'].every(n => withSet.filter(t => t.name === n).length === 1), withSet.map(t => t.name).join(','));
+  const child = await mcpTools({ AGENT_CHAT_SETTINGS: '1', AGENT_CHAT_COMMAND:'worker' });
+  check('worker sessions have no direct user messaging tools', !child.some(t => ['notify_user','ask_user'].includes(t.name)), child.map(t => t.name).join(','));
   check('its schema is small and asks only for op', st && JSON.stringify(st).length < 700 && JSON.stringify(st.inputSchema.required) === '["op"]' && JSON.stringify(st.inputSchema.properties.op.enum) === '["list","get","set"]', st ? JSON.stringify(st).length + '' : 'none');
 
   fake({ args: true, delay: { claude: 300 } });

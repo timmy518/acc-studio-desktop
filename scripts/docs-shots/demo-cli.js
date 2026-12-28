@@ -121,6 +121,8 @@ if (who === 'codex' && args[0] === 'app-server') {
     for (const s of sc.steps || []) {
       await sleep(s.pause || 180);
       if (s.think) note('item/completed', { type: 'reasoning', id: iid(), summary: [s.think], content: [] });
+      else if (s.notice || s.questions) note('item/completed', { type: 'agentMessage', id: iid(), delivery: 'async',
+        text: s.notice || '', questions: s.questions || null, phase: 'commentary' });
       else if (s.say) note('item/completed', { type: 'agentMessage', id: iid(), text: s.say, phase: 'commentary' });
       else if (s.exec) await command(s.exec, s);
       else if (s.read) await command(`Get-Content ${s.read}`, { out: s.out != null ? s.out : (() => { try { return fs.readFileSync(path.join(cwd, s.read), 'utf8'); } catch (e) { return ''; } })() });

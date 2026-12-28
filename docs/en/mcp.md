@@ -38,7 +38,7 @@ Environment variables they read:
 | `AGENT_CHAT_PORT` | agentchat, approvals | Chat window server port. Without it, 47862 (the same as the server's default port) |
 | `AGENT_CHAT_JOB` | agentchat, approvals | The number of the turn that started this server. With it the server knows which conversation, model and permission the call belongs to |
 | `AGENT_CHAT_MAX_WAIT` | agentchat | Maximum wait (seconds) of tools that wait. Antigravity turns get 150 |
-| `AGENT_CHAT_SETTINGS` | agentchat | `1` turns on the `settings` tool |
+| `AGENT_CHAT_SETTINGS` | agentchat | `1` enables `settings`. Direct user turns can also call `notify_user` and `ask_user`. |
 | `AGENT_CHAT_TERMINAL` | agentchat | `1` turns on the `terminal` tool. The server passes it, among the turns that get `settings`, only when this PC can start a terminal (node-pty or the Codex CLI) |
 | `AGENT_CHAT_BROWSER` | agentchat | `1` turns on the `browser` tool. The server passes it, among the turns that get `settings`, only when this PC has Chrome or Chromium |
 | `AGENT_CHAT_TURN_CONTEXT` | agentchat | `1` turns on the `turn_context` tool |
@@ -180,7 +180,8 @@ The principle is in [How it works](how-it-works.md), and how to register them is
 The descriptions and argument definitions of all tools go into the prompt on every turn. The code comments give this as the reason in several places. So the following was done.
 
 - Conditional tools are attached only to the turns that need them. `turn_context` is attached only to sessions newly started with a context bundle, `settings` only to turns you sent yourself, and `terminal` and `browser` only to such turns when this PC has the feature.
-- `tests/token-opt/token-opt-test.js` checks the seven base tools on normal turns. It verifies that the list contains no assignment tool and questions expose no user-instruction flag.
+- [`notify_user`](agent-tools.md#notify_user) displays a notice and returns immediately. [`ask_user`](agent-tools.md#ask_user) presents choices and waits for a response. Worker assignments receive neither tool.
+- `tests/token-opt/token-opt-test.js` checks the seven base tools and their conditional additions. Ordinary turns cannot assign work. The server verifies the original text of requests relayed with `send_to_conversation`.
 - The `[Window tools]` notice is sent once per session rather than every turn, and again every 20 turns in the same session (in case a long session gets compacted).
 
 ## Related documents

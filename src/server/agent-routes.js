@@ -115,7 +115,7 @@ function delegateResult(j) {
 }
 
 function createAgentRoutes({
-  command, geminiWeb, blockedDirs = [],
+  command, geminiWeb, userPrompts, blockedDirs = [],
   json, readBody, safeEq, isLoopback, validAttachment, broadcast, versions, workBranch, turnQuery,
   jobs, queues, finishJob, refresh, findConversation, conversationList,
   approvals: { askTool, approvalAsk, approvalSummary, approvalDecide, pendingApprovals },
@@ -139,6 +139,8 @@ function createAgentRoutes({
       case '/api/gemini-web': return geminiWeb || null;
       case '/api/approval/ask': return requestApproval;
       case '/api/approval/decide': return decideApproval;
+      case '/api/user-prompts/list': return (_req, res) => json(res, 200, { pending: userPrompts.list(jobs) });
+      case '/api/user-prompts/answer': return answerPrompt;
       case '/api/work-branch': return branch;
       case '/api/studio-agent': return studio;
       default: return url.pathname.startsWith('/api/agent/') ? agent : null;
@@ -159,6 +161,11 @@ function createAgentRoutes({
     if (!job || job.status !== 'running' || job.stopped || !keyOk(req, job)) return json(res, 200, { behavior: 'deny', message: '실행 중인 턴의 요청이 아니어서 거부했습니다' });
     const denied = deniedAssignment(job, tool, b.input);
     if (denied) return json(res, 200, { behavior: 'deny', message: denied });
+    // AskUserQuestion is a request for information, even when tool
+    // approvals are remembered or bypassed. Only this exact tool may return answers.
+    if (job.agent === 'claude' && tool === 'AskUserQuestion') {
+      return json(res, 200, await userPrompts.claude(job, b.input));
+    }
     const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
     // read-only and plan turns: a change, a command or leaving plan mode is refused at once, not asked
     if ((job.mode === 'readonly' || job.mode === 'plan') && (EDIT_TOOLS.has(tool) || tool === 'Bash' || tool === 'PowerShell' || tool === 'ExitPlanMode')) {
@@ -177,7 +184,7 @@ function createAgentRoutes({
     // looking at other conversations changes nothing, so it needs no question; sending, notes and stops are asked like any other tool.
     // The settings, terminal and browser tools ask their own question for each change, command or new site (agent-settings.js,
     // terminals.js, browser-pane.js) and refuse those in read-only and plan turns, so the CLI's card would only ask twice.
-    if (/^mcp__agentchat__(list_conversations|conversation_status|read_conversation|settings|terminal|browser)$/.test(tool)) return json(res, 200, { behavior: 'allow', updatedInput: b.input || {} });
+    if (/^mcp__agentchat__(list_conversations|conversation_status|read_conversation|settings|terminal|browser|notify_user|ask_user)$/.test(tool)) return json(res, 200, { behavior: 'allow', updatedInput: b.input || {} });
     // reading a file the user attached through this page needs no question
     if (tool === 'Read' && b.input && b.input.file_path && validAttachment({ path: b.input.file_path })) return json(res, 200, { behavior: 'allow', updatedInput: b.input });
     if (job && job.allowTools && job.allowTools.has(tool)) return json(res, 200, { behavior: 'allow', updatedInput: b.input || {} });
@@ -197,6 +204,14 @@ function createAgentRoutes({
     });
     return json(res, 200, { behavior: 'allow', updatedInput: b.input || {} }); }
     return json(res, 200, await askTool(job, tool, b.input));
+  }
+
+  async function answerPrompt(req, res) {
+    let b;
+    try { b = JSON.parse(await readBody(req, 128 * 1024)); } catch { return json(res, 400, { ok: false }); }
+    if (typeof b?.id !== 'string' || typeof b.jobId !== 'string') return json(res, 400, { ok: false });
+    const { status, state } = await userPrompts.decide(jobs.get(b.jobId), b);
+    return json(res, status, { ok: status === 200, state });
   }
 
   async function decideApproval(req, res) {
@@ -272,6 +287,19 @@ function createAgentRoutes({
         if (!me || me.status !== 'running' || !myConv || !settingsToolOn(me) || me.worker || readOnlyTurn ||
             !geminiWeb?.fromAgent) return json(res, 403, { error: 'Gemini Web unavailable for this turn' });
         return json(res, 200, geminiWeb.fromAgent(me, myRoot, b, overTurnLimit));
+      case 'notify_user':
+      case 'ask_user': {
+        if (me?.status !== 'running' || me.stopped || me.timedOut || !settingsToolOn(me) || me.worker || me.noRelay || deniedMessage(b)) {
+          return json(res, 403, { error: 'Unavailable for this turn' });
+        }
+        if (op === 'notify_user') {
+          const posted = userPrompts.notice(me, b.message);
+          return json(res, 200, posted ? { ok: true } : { error: 'Cannot show this notice' });
+        }
+        const timeout = b.max_wait > 0 ? Math.min(600000, Math.max(1000, Number(b.max_wait) * 1000)) : 600000;
+        const answers = await userPrompts.ask(me, b.questions, { timeout });
+        return json(res, 200, answers ? { ok: true, answers } : { ok: false, error: 'No answer. Do not assume a choice.' });
+      }
       case 'turns': return turns(res, ctx);
       case 'context':
         if (versions) return context(res, ctx);
@@ -383,7 +411,7 @@ function createAgentRoutes({
     });
   }
 
-  function leaveNote(res, { me, myRoot, myConv, myLabel, b }) {
+  async function leaveNote(res, { me, myRoot, myConv, b }) {
     // In a conversation several models share (one message sent to all of them) a note in one's own conversation is how they
     // tell each other things: the others see it through read_conversation and in their next turn.
     const own = !!(me && myRoot && refersTo(b.conversation, myConv, myRoot) && (me.sendGroup || (myConv && myConv.agents.length > 1)));
@@ -396,17 +424,26 @@ function createAgentRoutes({
     } } : resolveConversation(b.conversation, myRoot);
     if (r.error) return json(res, 200, { error: r.error });
     const msg = String(b.message || '').trim(); if (!msg) return json(res, 200, { error: 'message가 비어 있다' });
-    const ne = noteEntry(r.conv, myLabel, msg); if (ne.error) return json(res, 200, ne);
-    // A model working in that conversation right now gets the note at once as [알림] (it asks for no answer); the others see it in
-    // their next turn. meta.noted: if that turn ends before the hand-over, the note is in the log already (no second copy).
-    const live = me ? [...jobs.values()].filter(j => j !== me && !j.worker && j.status === 'running' && jobRoot(j) === r.conv.root) : [];
-    for (const j of live) messenger.post({ kind: 'notice', from: msgParty(me), to: msgParty(j), text: msg, meta: { noted: true } });
+    const live = [...jobs.values()].filter(j => j !== me && !j.worker && !j.branchOf && !j.delegateFrom && j.kind !== 'delegate' &&
+      !j.stopped && !j.timedOut && j.status === 'running' && jobRoot(j) === r.conv.root);
+    const from = msgParty(me);
+    // Each actual delivery owns its inbox row. Only the last failed recipient
+    // may save a conversation note, including a hook that never picks it up.
+    const { root, agents, cwd, project } = r.conv;
+    const batch = { size: live.length, failed: 0, target: { root, agents, cwd, project } };
+    const sent = live.map(j => messenger.post({ kind: 'notice', from, to: msgParty(j), text: msg, meta: { batch } }));
+    await Promise.all(live.map(j => messenger.pump?.(j.id)));
+    const delivered = live.filter((j, i) => sent[i].state === 'done');
+    const pending = live.filter((j, i) => sent[i].state === 'pickup');
+    const ne = live.length ? batch.receipt || { ok: true, ts: sent[0].createdAt } : noteEntry(r.conv, from, msg);
+    if (ne.error) return json(res, 200, ne);
     return json(res, 200, {
       ...ne,
       to: r.conv.name,
       toId: r.conv.root,
       same_conversation: own || undefined,
-      delivered_live: live.length ? live.map(j => NAME[j.agent]) : undefined
+      delivered_live: delivered.length ? delivered.map(j => NAME[j.agent]) : undefined,
+      pending_live: pending.length ? pending.map(j => NAME[j.agent]) : undefined
     });
   }
 

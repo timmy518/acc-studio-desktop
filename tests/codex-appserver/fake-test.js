@@ -25,6 +25,18 @@ function run(scen, mode, opts = {}) {
         return 'saved transcript / ' + prompt;
       }),
       onSession: (j, id) => { rec.session = id; }, onText: (j, t) => rec.texts.push(t), onTool: (j, t) => rec.tools.push(t), onNote: (j, n) => rec.notes.push(n), onFile: (j, f, k) => rec.files.push(k + ' ' + f), onLimits: () => {},
+      ...(opts.interactions && {
+        requestInput: (j, questions, { requestId }) => {
+          rec.questions = questions; rec.requestId = requestId;
+          return Promise.resolve([['two'], ['a title']]);
+        },
+        onAsync: (j, item, submit) => {
+          (rec.items ||= []).push(item);
+          if (!item.questions?.length) return;
+          rec.submit = submit;
+          setTimeout(() => submit([['Grid'], ['My view']]), 15);
+        }
+      }),
       onContext: (j, c) => rec.contexts.push(c), onExecOutput: (j, id, d) => rec.deltas.push([id, d]),
       ask: (j, card) => { rec.asks.push(card); const pick = typeof opts.pick === 'function' ? opts.pick(card, rec.asks.length) : opts.pick; if (pick === undefined) return new Promise(r => { card._resolve = r; }); return new Promise(r => setTimeout(() => r(pick), opts.pickDelay || 20)); },
       cancelAsk: (j, id) => { rec.cancelled.push(id); for (const c of rec.asks) if (c.requestId === id && c._resolve) c._resolve('decline'); },
@@ -103,6 +115,20 @@ const answer = rec => { const t = rec.texts.find(x => x.startsWith('ANSWER ')); 
   check('legacy refusal is a valid ReviewDecision object', answer(r).decision && answer(r).decision.denied && typeof answer(r).decision.denied.rejection === 'string', JSON.stringify(answer(r)));
   r = await run('legacy', 'safe', { pick: 'accept' });
   check('legacy accept -> approved', answer(r).decision === 'approved', JSON.stringify(answer(r)));
+  r = await run('async', 'auto', { interactions: true, timeoutMs: 2200 });
+  const steer = r.texts.find(s => s.startsWith('STEER '));
+  const input = steer && JSON.parse(steer.slice(6));
+  check('async: one notice and one question, never history replays, child items or duplicate completions',
+    JSON.stringify(r.items?.map(i => i.id)) === '["notice-id","question-id"]', JSON.stringify(r.items));
+  check('async: work continues, no approval, and the answer returns to this turn as a single steer',
+    r.finish.ok && !r.asks.length && r.texts[0] === 'working' && r.texts.length === 2 &&
+    input?.threadId === 'T1' && input.expectedTurnId === 'U1' && /Grid/.test(input.input[0].text) &&
+    /My view/.test(input.input[0].text) && !r.finish.finalText.includes('scan is'), JSON.stringify(r.texts));
+  check('async: a late click cannot start or steer a later turn', !!r.submit && !(await r.submit([['List']])).ok, '');
+  r = await run('syncQuestions', 'readonly', { interactions: true, timeoutMs: 2200 });
+  check('input: readonly can answer, secrets are skipped, one original RPC response and no steer',
+    r.requestId === 0 && r.questions?.length === 2 && r.texts.length === 1 && !r.asks.length &&
+    JSON.stringify(answer(r)) === '{"answers":{"db":{"answers":["two"]},"title":{"answers":["a title"]},"secret":{"answers":[]}}}', JSON.stringify(r.texts));
   r = await run('question', 'safe', { pick: 'opt1' });
   check('question: chosen option label is returned', JSON.stringify(answer(r)) === '{"answers":{"db":{"answers":["Postgres"]}}}', JSON.stringify(answer(r)));
   r = await run('question', 'readonly', { pick: 'opt1' });

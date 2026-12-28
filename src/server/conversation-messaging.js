@@ -90,12 +90,24 @@ function createConversationMessaging({
     if (!exact.length && !part.length) return { error: `'${s}'에 맞는 대화가 없다. list_conversations로 이름을 확인하라.` };
     return { error: `'${s}'에 맞는 대화가 여러 개다: ` + (exact.length ? exact : part).slice(0, 6).map(x => `${x.name} (id ${x.root.slice(0, 8)}${x.role && x.role.name ? ', 역할 ' + x.role.name : ''}, ${x.project || ''})`).join(' / ') + '. id로 지정하라.' };
   }
-  function turnsOf(conv, n, before) { const m = new Set(conv.members); return cache.entries.filter(e => m.has(e.session_id) && (!before || String(e.ts) < String(before))).slice(-Math.min(Math.max(Number(n) || 6, 1), 30)).map(e => ({ ts: e.ts, agent: e.agent, role: e.role, ...(e.role === 'user' && { promptSource: e.promptSource || { kind: require('./prompts').legacySource(e.summary) } }), text: String(e.summary || '').slice(0, 1500) })); }
-  // A note is written straight into the shared log for the target conversation: no model turn, but it shows in the page and rides along as context next time.
-  function noteEntry(targetConv, fromLabel, message) {
-    const e = { ts: new Date().toISOString(), agent: asAgent((targetConv.agents || [])[0]), role: 'note', session_id: targetConv.root, cwd: targetConv.cwd || '', project: targetConv.project || '', host: os.hostname(), summary: `${byLang('[알림 · ', '[Note · ')}${fromLabel}] ${message}`.slice(0, 4000) };
+  function turnsOf(conv, n, before) { const m = new Set(conv.members); return cache.entries.filter(e => m.has(e.session_id) && (!before || String(e.ts) < String(before))).slice(-Math.min(Math.max(Number(n) || 6, 1), 30)).map(e => ({ ts: e.ts, agent: e.agent, role: e.role, ...((e.role === 'user' || e.promptSource?.kind === 'peer') && { promptSource: e.promptSource || { kind: require('./prompts').legacySource(e.summary) } }), text: String(e.summary || '').slice(0, 1500) })); }
+  function peerSource(from, channel, number) {
+    const source = { kind: 'peer', agent: from.agent, channel };
+    if (number) source.number = number;
+    const worker = jobs.get(from.jobId)?.worker?.number;
+    if (worker) source.senderWorker = worker;
+    return source;
+  }
+
+  // A string label is a window event (such as stopping a job). A model
+  // provides a server-built party, so its note stays attributed on resume.
+  function noteEntry(targetConv, from, message, answerTo) {
+    const peer = !!from?.agent;
+    const e = { ts: new Date().toISOString(), agent: asAgent((targetConv.agents || [])[0]), role: 'note', session_id: targetConv.root, cwd: targetConv.cwd || '', project: targetConv.project || '', host: os.hostname(),
+      ...(peer ? { promptSource: peerSource(from, answerTo ? 'answer' : 'note', answerTo), summary: message.slice(0, 20000) }
+        : { summary: `${byLang('[알림 · ', '[Note · ')}${from}] ${message}`.slice(0, 4000) }) };
     try { fs.appendFileSync(LOG, JSON.stringify(e) + '\n'); refresh(); } catch (err) { return { error: '기록 파일에 쓰지 못했다: ' + err.message }; }
-    broadcast('conv.note', { root: targetConv.root, ts: e.ts });
+    broadcast(peer ? 'conv.message' : 'conv.note', { root: targetConv.root, ts: e.ts });
     return { ok: true, ts: e.ts };
   }
 
@@ -122,25 +134,31 @@ function createConversationMessaging({
   // Store only actual inbox deliveries. The CLI input role is separate
   // from the sender, and the model-only reply instructions stay out of chat.
   function recordInbox(m) {
-    if (m.chatRecorded || !['question', 'instruction', 'answer'].includes(m.kind)) return;
+    if (m.chatRecorded || m.meta?.noted || !['question', 'instruction', 'answer', 'notice'].includes(m.kind)) return;
     const job = jobs.get(m.to.jobId);
     const session = job?.sessionId || jobRoot(job);
     if (!session) return;
-    const channel = m.meta?.guidance ? 'guidance' : m.kind;
-    const promptSource = { kind: 'peer', agent: m.from.agent, channel, number: m.replyTo || m.id };
+    const channel = m.kind === 'notice' ? 'note' : m.meta?.guidance ? 'guidance' : m.kind;
+    const promptSource = peerSource(m.from, channel, m.kind === 'answer' ? m.replyTo : m.id);
     if (job.worker?.number) promptSource.recipientWorker = job.worker.number;
-    if (jobs.get(m.from.jobId)?.worker?.number) promptSource.senderWorker = jobs.get(m.from.jobId).worker.number;
     const entry = { ts: m.deliveredAt || m.answeredAt || new Date().toISOString(), role: 'user', promptSource,
       agent: job.agent, session_id: session, conv: jobRoot(job), cwd: job.cwd || '', host: os.hostname(),
       project: path.basename(job.cwd || ''), summary: m.text, inboxJob: job.id };
-    fs.appendFileSync(LOG, JSON.stringify(entry) + '\n');
+    try { fs.appendFileSync(LOG, JSON.stringify(entry) + '\n'); }
+    catch (err) {
+      // The messenger isolates display errors. Report a failed note write
+      // to the original tool call while its receipt is still pending.
+      if (m.meta?.batch) m.meta.batch.receipt = { error: '기록 파일에 쓰지 못했다: ' + err.message };
+      return;
+    }
     m.chatRecorded = true;
+    if (m.meta?.batch) m.meta.batch.receipt ||= { ok: true, ts: entry.ts };
     refresh();
     broadcast('conv.message', { root: entry.conv, ts: entry.ts });
   }
   const messenger = createMessenger({
     jobById: id => jobs.get(id) || null,
-    isRunning: j => !!j && j.status === 'running',
+    isRunning: j => !!j && j.status === 'running' && !j.stopped && !j.timedOut,
     deliver: async (j, text) => {
       if (j.agent === 'claude') {
         // A turn can be visible just before its process registers the inbox.
@@ -163,9 +181,14 @@ function createConversationMessaging({
       // An inbox delivery is bound to one job even for older senders
       // without exactJob. Ending a turn never authorizes a replacement.
       if (m.meta?.exactJob || m.kind === 'question' || m.kind === 'instruction') return { relayed: false, error: reason };
-      const conv = m.to.root ? findConversation(m.to.root) : null;
-      if (conv && !(m.meta && m.meta.noted)) noteEntry(conv, m.from.label, messenger.format(m).split('\n')[0]); // a leave_note notice is in the log already
-      return { noted: !!conv };
+      if (m.meta?.noted) return { noted: true }; // legacy senders already wrote a note
+      const batch = m.meta?.batch;
+      if (batch && ++batch.failed < batch.size) return { noted: false };
+      const conv = batch?.target || (m.to.root && findConversation(m.to.root));
+      if (!conv) return { noted: false };
+      const receipt = noteEntry(conv, m.from, m.text, m.kind === 'answer' ? m.replyTo : undefined);
+      if (batch) batch.receipt = receipt;
+      return { noted: !!receipt.ok, error: receipt.error };
     },
     note: (m, ev, detail) => {
       const short = s => String(s || '').replace(/\s+/g, ' ').slice(0, 90);
@@ -177,7 +200,7 @@ function createConversationMessaging({
       });
       const kindName = m.meta?.guidance ? T('지휘 모델의 추가 지시 #{0}', m.id) : m.kind === 'question' ? T`질문 #${m.id}` : m.kind === 'instruction' ? T('사용자 지시 전달 #{0}', m.id) : m.kind === 'answer' ? T`답 #${m.replyTo}` : m.kind === 'result' ? T('위임 결과') : T('알림');
       if (ev === 'delivered') {
-        if (!m.chatRecorded) broadcast('job.note', { jobId: m.to.jobId, note: T`${kindName} 받음 · ${m.from.label}: ${short(m.text)}` });
+        if (!m.chatRecorded && m.kind !== 'notice') broadcast('job.note', { jobId: m.to.jobId, note: T`${kindName} 받음 · ${m.from.label}: ${short(m.text)}` });
         if (m.kind === 'question' || m.kind === 'instruction') broadcast('job.note', { jobId: m.from.jobId, note: T('전달 완료 · {0} → {1}', kindName, m.to.label) });
       } else if (ev === 'answered') broadcast('job.note', { jobId: m.to.jobId, note: T`↩ ${kindName}에 답함: ${short(m.answer)}` });
       else if (ev === 'expired') broadcast('job.note', { jobId: m.from.jobId, note: `${kindName}: ${m.error}` });

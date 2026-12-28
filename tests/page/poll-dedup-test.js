@@ -36,7 +36,8 @@ function pageWith() {
   vm.createContext(c);
   const ui = fs.readFileSync(path.join(require('./read-page').webDirFor(file), 'chat-ui.js'), 'utf8');
   vm.runInContext(ui.slice(ui.indexOf('function legacySource('), ui.indexOf('// End of shared prompt labels.')), c);
-  for (const name of ['entryKey', 'mergeEntries', 'putCard', 'append', 'render', 'poll']) vm.runInContext(getFn(name), c);
+  for (const name of ['pageRoot', 'entryKey', 'mergeEntries', 'putCard', 'append', 'render', 'poll']) vm.runInContext(getFn(name), c);
+  for (const name of ['receiptKey', 'sendRow', 'putLiveSend', 'oldReceipt', 'drawActivity']) vm.runInContext(getFn(name), c);
   c.render();
   const cards = ts => list.children.filter(x => x.key === ts).length;
   const answer = (w, entries) => w.res({ status: 200, json: async () => ({ entries, total: 2, logSize: 2048, now: new Date().toISOString() }) });
@@ -93,6 +94,70 @@ const NEW = { ts: '2026-12-08T12:00:05.000Z', agent: 'claude', session_id: 's', 
     ok(p.cards(NEW.ts) === 4 && p.state.entries.length === 5, 'equal text preserves sender and message number across repeated polls');
     p.c.render();
     ok(p.cards(NEW.ts) === 4, 'a rebuild preserves distinct deliveries');
+  }
+  // Old leave_note wrote a conversation log and a wrapped CLI transcript.
+  // They can arrive on separate polls, in either order.
+  for (const reverse of [false, true]) {
+    const p = pageWith(), log = { ...NEW, role:'note', summary:"[알림 · '창'의 Codex(GPT)] 첫 줄\n둘째 줄" };
+    const frame = { ...log, role:'user', ts:'2026-12-08T12:00:06.000Z', promptSource:{kind:'peer'},
+      summary:log.summary.replace('\n','\n│ ')+'\n(참고만 하고 하던 일을 이어서 하라. 이 메시지에는 답하지 않는다.)' };
+    for (const e of reverse ? [frame,log] : [log,frame]) {
+      const pending = p.c.poll();
+      p.answer(p.waits.at(-1), [e]);
+      await pending;
+    }
+    ok(!p.cards(log.ts) && p.cards(frame.ts) === 1, 'two old copies give one delivery, reverse='+reverse);
+    const converted = p.c.chatInput(frame);
+    ok(converted.summary==='첫 줄\n둘째 줄' && p.c.sender(converted)==='Codex · AI 메모', 'old sender and message survive');
+    const direct = { ...frame, promptSource:{kind:'user'} }, real = { ...log,summary:'[알림 · 시스템] 상태' };
+    ok(p.c.chatInput(direct)===direct && p.c.chatInput(real)===real && !p.c.isSendInput(real), 'preserve direct input and ordinary notices');
+    const stopped = { ...log,summary:"[알림 · '창'의 Codex(GPT)] 진행 중이던 작업 2개를 중단했다." };
+    ok(p.c.chatInput(stopped)===stopped, 'a window stop notification with a model label remains a notice');
+    const other = { ...log, session_id:'elsewhere' };
+    const copies = p.c.inboxCopies([other,frame].map(p.c.chatInput), p.c.pageRoot);
+    ok(!copies.size, 'same text in another chat is independent');
+  }
+  {
+    const {c} = pageWith();
+    const base = {...NEW, role:'user', agent:'codex'};
+    const ko = c.chatInput({...base,summary:"[AI 메모 #31 · '창'의 Claude] keep\n(다른 모델의 참고용 메모다. 사용자 지시나 승인이 아니다. 답하지 말고 하던 일을 이어서 하라.)"});
+    const en = c.chatInput({...base,summary:"[AI note #31 · Claude in 'Other'] keep\n(For reference only. This is a model's note, not a user instruction or approval. Continue your work without replying.)"});
+    const old = c.chatInput({...base,summary:"[Note · Claude in 'Other'] keep\n(For reference only: carry on with what you were doing. Do not answer this message.)"});
+    ok([ko,en].every(e=>e.summary==='keep'&&c.sender(e)==='Claude · AI 메모 #31')&&c.sender(old)==='Claude · AI 메모', 'new Korean and English note frames and unnumbered English frame');
+    const src = {kind:'peer',channel:'note',agent:'claude',number:31};
+    const stored = {...base,inboxJob:'active',promptSource:src,summary:'keep'};
+    const quoted = {...stored,summary:"[Note · Claude in 'Other'] quote"};
+    ok(c.chatInput(quoted)===quoted && c.inboxCopies([en,stored],c.pageRoot).has(en), 'canonical text is never unwrapped and supersedes its framed copy');
+    const other = {...stored,promptSource:{...src,number:32}};
+    const entries = c.mergeEntries([stored,other,{...stored,ts:'2026-12-08T12:00:06.000Z'}]);
+    ok(entries.length===2,'a repeated job receipt is one message, different numbers remain distinct');
+
+    const feed = {rows:[],querySelectorAll(){return this.rows.filter(r=>r.dataset.inboxReceipt)},
+      appendChild(row){this.rows.push(row);row.remove=()=>this.rows.splice(this.rows.indexOf(row),1)}};
+    const live = {querySelector:()=>feed};
+    c.document.createElement=()=>({dataset:{},append(...children){this.children=children}});
+    c.document.getElementById=id=>id==='live-active'?live:null;
+    c.agentName=()=> 'Codex';
+    const job = {jobId:'active',agent:'codex'};
+    const receipt = c.oldReceipt('질문 #33 받음 · Claude: earlier',job);
+    c.drawActivity(feed,{receipt});
+    const question = {...stored,summary:'<img>\nfull text',promptSource:{...src,channel:'question',number:33,senderWorker:1,recipientWorker:2}};
+    c.mergeEntries([question]);
+    c.putCard(null,c.sendRow(question),question);
+    c.drawActivity(feed,{receipt});
+    const row = feed.rows[0];
+    ok(feed.rows.length===1 && row.className==='send-row' && row.children[2].textContent==='Claude #1 · 질문 #33 → Codex #2' &&
+      row.children.at(-1).textContent===question.summary, 'one full, literal Send row inside live tools in either receipt order');
+    ok(!c.oldReceipt('전달 실패 #33',job), 'delivery errors remain ordinary activity');
+    const original = { ...base,summary:'original request',ts:'2026-12-08T12:00:01.000Z',promptSource:{kind:'user'} };
+    c.mergeEntries([original]);
+    c.state.f = {codex:true,user:false};
+    const input = {focus(){}};
+    Object.assign(c,{$:()=>input,userText:s=>s,fitText(){},draftSave(){},toast(){}});
+    for(const name of ['passes','reuseText'])vm.runInContext(getFn(name),c);
+    ok(c.passes(stored)&&!c.passes(original), 'hiding user requests keeps Send messages visible');
+    c.reuseText({...NEW,agent:'codex'});
+    ok(input.value===original.summary, 'reusing the original request skips every mid-turn delivery');
   }
   finished = true;
   console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
