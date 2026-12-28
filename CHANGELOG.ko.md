@@ -4,9 +4,12 @@
 
 서버 버전은 `package.json`에, Windows 프로그램 버전은 `desktop/release.json`에 기록합니다. 아래는 최신 변경 순입니다.
 
-## 다음 버전
+## 데스크톱 0.6.1 / 내장 서버 1.9.18 — 2026-12-29
 
-- 지휘 모델에 [사용자 지시 전달](docs/ko/agent-tools.md#send_to_conversation)을 요청하면 원문이 전달됩니다. 전달한 모델, 추가 지시와 답변은 [채팅 카드](docs/ko/screens.md)에서 확인할 수 있습니다.
+- 새 [Send 메시지](docs/ko/screens.md)는 카드 아래에 표시됩니다. 다음 작업이 시작되면 질문과 답변이 함께 작업 과정으로 이동합니다. 긴 답변은 전문을 펼쳐 볼 수 있습니다.
+- 모델이 선택을 요청하면 채팅 카드에서 항목을 고르거나 직접 답을 입력할 수 있습니다. 지휘 모델에게 보낸 [사용자 지시](docs/ko/agent-tools.md#send_to_conversation)에는 원문과 전달한 모델이 함께 표시됩니다.
+- [사용량](docs/ko/features.md)에서 Claude의 세션 누적액과 하위 작업 비용을 중복으로 더하지 않도록 고쳤습니다. Opus 5.6의 하위 작업 금액을 따로 보여 주고 Gemini Orchestrator는 기획 모델 단가로 추정합니다.
+- [작업 기록 검색](docs/ko/operations.md)과 파일 스냅샷을 분리했습니다. CPU와 메모리 여유에 맞춰 백그라운드 작업량을 조절합니다.
 
 ## 데스크톱 0.6.0 / 내장 서버 1.9.18 — 2026-12-27
 

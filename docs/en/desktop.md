@@ -100,13 +100,13 @@ Desktop 0.3.6 adds [attachments without size or count limits](features.md#27-att
 
 ### Usage dates and connection status
 
-Open **Tools ▾ → Usage** to see subscription limits, the comparison table and estimated API costs for the past week. Click **Date range ↓** to reach the calendar below, choose both dates and click **Apply**. The connected server calculates the [selected period](features.md#102-usage-panel). Desktop 0.6.0 bundles server 1.9.18. After an automatic update, see **Desktop settings → Server version** for the running version. For an existing local or remote server, update that server on its host PC. Server 1.9.5 also [keeps usage for Codex helper threads](operations.md#usage-retention). Switching servers leaves each history on its own server.
+Open **Tools ▾ → Usage** to see subscription limits, the comparison table and estimated API costs for the past week. Click **Date range ↓** to reach the calendar below, choose both dates and click **Apply**. The connected server calculates the [selected period](features.md#102-usage-panel). Desktop 0.6.1 bundles server 1.9.18. After an automatic update, see **Desktop settings → Server version** for the running version. For an existing local or remote server, update that server on its host PC. Server 1.9.5 also [keeps usage for Codex helper threads](operations.md#usage-retention). Switching servers leaves each history on its own server.
 
 The desktop app now recognizes local server versions with build metadata such as `+local.2`. This fixes an incorrect “Reconnecting…” status while the server is reachable.
 
 ### Use the Chrome extension
 
-Desktop 0.6.0 includes the direct PC server 1.9.18 and **ACC Studio for Chrome 1.5.2**. Load `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension` for an installed copy or the `chrome-extension` folder beside `ACC Studio.exe` for a ZIP in Chrome 116 or later. Reload the extension at `chrome://extensions` after updating, and update any existing server you connect to as well. Once you allow your server address in a signed-in Chrome browser, the toolbar popup connects shared tabs and [Gemini Web](side-pane.md#gemini-web) without a pairing code. [Connection steps](side-pane.md#connect-a-chrome-tab)
+Desktop 0.6.1 includes the direct PC server 1.9.18 and **ACC Studio for Chrome 1.5.2**. Load `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension` for an installed copy or the `chrome-extension` folder beside `ACC Studio.exe` for a ZIP in Chrome 116 or later. Reload the extension at `chrome://extensions` after updating, and update any existing server you connect to as well. Once you allow your server address in a signed-in Chrome browser, the toolbar popup connects shared tabs and [Gemini Web](side-pane.md#gemini-web) without a pairing code. [Connection steps](side-pane.md#connect-a-chrome-tab)
 
 Install the CLIs you want on the **server PC** and sign in using your subscriptions. Choose **＋ New conversation**, select a model and send your first message. See [setup](../../README.md) and [lead mode](lead-mode.md).
 
@@ -203,8 +203,8 @@ A lock prevents two dedicated servers from running on the same data directory. T
 
 The Windows app and installer build live on `main` in [acc-studio-desktop](https://github.com/timmy518/acc-studio-desktop). This repository includes the sources needed to build the bundled server. It shares history with the [web edition](https://github.com/timmy518/acc-studio). New commits in either repository do not sync automatically.
 
-- **Shipping web features** only requires matching versions in the web repository’s `package.json` and `package-lock.json` and a latest stable Release tagged with a name such as `v1.9.19` at that commit. Compatible web features do not need a desktop release.
-- **Shipping a Windows app** requires a version bump in `desktop/release.json` and a build that passes the checks below. Create a desktop Release with the matching tag, such as `v0.6.0`. Attach both `ACC-Studio-Desktop-<version>-win-x64-Setup.exe` and `ACC-Studio-Desktop-<version>-win-x64.zip` under their original names. Confirm the SHA-256 digests are present, then publish as the latest stable release. Actions artifacts alone do not trigger app notifications.
+- **Shipping web features** only requires matching versions in the web repository’s `package.json` and `package-lock.json` and a latest stable Release tagged with a name such as `v1.9.20` at that commit. Compatible web features do not need a desktop release.
+- **Shipping a Windows app** requires a version bump in `desktop/release.json` and a build that passes the checks below. Create a desktop Release with the matching tag, such as `v0.6.1`. Attach both `ACC-Studio-Desktop-<version>-win-x64-Setup.exe` and `ACC-Studio-Desktop-<version>-win-x64.zip` under their original names. Confirm the SHA-256 digests are present, then publish as the latest stable release. Actions artifacts alone do not trigger app notifications.
 
 On Windows x64, install Node.js 24 or later and Git, then run these commands.
 

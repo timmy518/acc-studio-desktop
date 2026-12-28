@@ -100,13 +100,13 @@ Node.js 24, jj, Dolt와 Windows용 node-pty를 포함합니다. 전용 서버는
 
 ### 사용량 기간과 연결 상태
 
-「도구 ▾ → 사용량」을 열면 구독 한도와 사용량 비교표, 최근 7일 API 환산액이 먼저 나옵니다. 「조회 기간 ↓」을 누르면 아래 달력으로 이동합니다. 시작일과 종료일을 고르고 「적용」을 누르세요. [선택 기간 집계](features.md#102-사용량-패널)는 연결한 서버에서 처리합니다. 데스크톱 0.6.0의 기본 서버는 1.9.18입니다. 자동 적용 후 실제 버전은 「데스크톱 설정 → 서버 버전」에서 확인하세요. 기존 로컬 서버와 원격 서버는 서버 PC에서 업데이트하세요. 서버 1.9.5부터는 Codex 하위 스레드의 토큰 수도 [서버에 보관](operations.md#사용-기록-보관)합니다. 접속한 서버를 바꿔도 각 서버의 기록은 그대로 남습니다.
+「도구 ▾ → 사용량」을 열면 구독 한도와 사용량 비교표, 최근 7일 API 환산액이 먼저 나옵니다. 「조회 기간 ↓」을 누르면 아래 달력으로 이동합니다. 시작일과 종료일을 고르고 「적용」을 누르세요. [선택 기간 집계](features.md#102-사용량-패널)는 연결한 서버에서 처리합니다. 데스크톱 0.6.1의 기본 서버는 1.9.18입니다. 자동 적용 후 실제 버전은 「데스크톱 설정 → 서버 버전」에서 확인하세요. 기존 로컬 서버와 원격 서버는 서버 PC에서 업데이트하세요. 서버 1.9.5부터는 Codex 하위 스레드의 토큰 수도 [서버에 보관](operations.md#사용-기록-보관)합니다. 접속한 서버를 바꿔도 각 서버의 기록은 그대로 남습니다.
 
 로컬 서버 버전에 `+local.2`처럼 빌드 정보가 붙어도 연결을 유지합니다. 이전 데스크톱판에서 정상 서버를 「다시 연결하는 중…」으로 표시하던 문제를 고쳤습니다.
 
 ### Chrome 확장 사용
 
-데스크톱 0.6.0에는 PC 직접 실행 서버 1.9.18과 **ACC Studio for Chrome 1.5.2**가 포함됩니다. 설치판은 `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension`, ZIP판은 `ACC Studio.exe` 옆의 `chrome-extension` 폴더를 Chrome 116 이상에서 로드하세요. 업데이트 후 `chrome://extensions`에서 확장을 새로고침하고, 연결해 쓰는 기존 서버도 함께 업데이트하세요. 로그인한 Chrome에서 주소를 한 번 허용하면 툴바 팝업으로 일반 탭 공유와 [Gemini Web](side-pane.md#gemini-web) 연결을 코드 없이 사용할 수 있습니다. [연결 단계](side-pane.md#chrome-탭-연결)
+데스크톱 0.6.1에는 PC 직접 실행 서버 1.9.18과 **ACC Studio for Chrome 1.5.2**가 포함됩니다. 설치판은 `%LOCALAPPDATA%\Programs\ACC Studio Desktop\chrome-extension`, ZIP판은 `ACC Studio.exe` 옆의 `chrome-extension` 폴더를 Chrome 116 이상에서 로드하세요. 업데이트 후 `chrome://extensions`에서 확장을 새로고침하고, 연결해 쓰는 기존 서버도 함께 업데이트하세요. 로그인한 Chrome에서 주소를 한 번 허용하면 툴바 팝업으로 일반 탭 공유와 [Gemini Web](side-pane.md#gemini-web) 연결을 코드 없이 사용할 수 있습니다. [연결 단계](side-pane.md#chrome-탭-연결)
 
 이용할 모델의 CLI는 **서버 PC**에 설치하고 구독 계정으로 로그인하세요. 「＋ 새 대화」를 누르고 모델을 고른 다음 첫 메시지를 보내세요. [설치 안내](../../README.ko.md)와 [지휘 모드](lead-mode.md)를 참고하세요.
 
@@ -203,8 +203,8 @@ Node.js 24, jj, Dolt와 Windows용 node-pty를 포함합니다. 전용 서버는
 
 Windows 앱의 소스와 설치 빌드는 [acc-studio-desktop](https://github.com/timmy518/acc-studio-desktop)의 `main`에서 관리합니다. 이 저장소에는 내장 서버를 만드는 데 필요한 소스도 들어 있습니다. [웹판](https://github.com/timmy518/acc-studio)과 공통 이력을 유지하며, 두 저장소의 새 커밋은 자동으로 동기화되지 않습니다.
 
-- **웹판 기능 배포**는 웹판 저장소의 `package.json`과 `package-lock.json` 버전을 맞추고 해당 커밋에 `v1.9.19` 형식의 태그로 최신 정식 Release를 게시하면 됩니다. 호환되는 웹판 기능에는 별도 데스크톱 배포가 필요 없습니다.
-- **Windows 앱 배포**는 `desktop/release.json`의 버전을 올리고 아래 검사까지 통과한 빌드로 진행합니다. 데스크톱 저장소에서 같은 버전의 `v0.6.0` 형식 태그로 정식 Release를 만드세요. `ACC-Studio-Desktop-<버전>-win-x64-Setup.exe`와 `ACC-Studio-Desktop-<버전>-win-x64.zip`을 원래 이름으로 함께 올리고 두 파일의 SHA-256이 등록된 뒤 최신 정식 버전으로 게시하세요. Actions의 임시 산출물만 올리면 앱 알림은 뜨지 않습니다.
+- **웹판 기능 배포**는 웹판 저장소의 `package.json`과 `package-lock.json` 버전을 맞추고 해당 커밋에 `v1.9.20` 형식의 태그로 최신 정식 Release를 게시하면 됩니다. 호환되는 웹판 기능에는 별도 데스크톱 배포가 필요 없습니다.
+- **Windows 앱 배포**는 `desktop/release.json`의 버전을 올리고 아래 검사까지 통과한 빌드로 진행합니다. 데스크톱 저장소에서 같은 버전의 `v0.6.1` 형식 태그로 정식 Release를 만드세요. `ACC-Studio-Desktop-<버전>-win-x64-Setup.exe`와 `ACC-Studio-Desktop-<버전>-win-x64.zip`을 원래 이름으로 함께 올리고 두 파일의 SHA-256이 등록된 뒤 최신 정식 버전으로 게시하세요. Actions의 임시 산출물만 올리면 앱 알림은 뜨지 않습니다.
 
 Windows x64에서 Node.js 24 이상과 Git을 준비한 뒤 아래 명령을 실행하세요.
 
