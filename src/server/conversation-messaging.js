@@ -101,11 +101,20 @@ function createConversationMessaging({
 
   // A string label is a window event (such as stopping a job). A model
   // provides a server-built party, so its note stays attributed on resume.
-  function noteEntry(targetConv, from, message, answerTo) {
+  function noteEntry(targetConv, from, message, answerTo, recipient) {
     const peer = !!from?.agent;
     const e = { ts: new Date().toISOString(), agent: asAgent((targetConv.agents || [])[0]), role: 'note', session_id: targetConv.root, cwd: targetConv.cwd || '', project: targetConv.project || '', host: os.hostname(),
       ...(peer ? { promptSource: peerSource(from, answerTo ? 'answer' : 'note', answerTo), summary: message.slice(0, 20000) }
         : { summary: `${byLang('[알림 · ', '[Note · ')}${from}] ${message}`.slice(0, 4000) }) };
+    // A late reply is still a note. Retain both original parties for
+    // display without starting or steering a replacement turn.
+    if (peer && answerTo && recipient?.jobId) {
+      e.agent = recipient.agent;
+      e.inboxJob = recipient.jobId;
+      e.inboxPeer = from.jobId;
+      const worker = jobs.get(recipient.jobId)?.worker?.number;
+      if (worker) e.promptSource.recipientWorker = worker;
+    }
     try { fs.appendFileSync(LOG, JSON.stringify(e) + '\n'); refresh(); } catch (err) { return { error: '기록 파일에 쓰지 못했다: ' + err.message }; }
     broadcast(peer ? 'conv.message' : 'conv.note', { root: targetConv.root, ts: e.ts });
     return { ok: true, ts: e.ts };
@@ -143,7 +152,8 @@ function createConversationMessaging({
     if (job.worker?.number) promptSource.recipientWorker = job.worker.number;
     const entry = { ts: m.deliveredAt || m.answeredAt || new Date().toISOString(), role: 'user', promptSource,
       agent: job.agent, session_id: session, conv: jobRoot(job), cwd: job.cwd || '', host: os.hostname(),
-      project: path.basename(job.cwd || ''), summary: m.text, inboxJob: job.id };
+      project: path.basename(job.cwd || ''), summary: m.text, inboxJob: job.id,
+      ...(['question', 'guidance', 'instruction', 'answer'].includes(channel) && { inboxPeer: m.from.jobId }) };
     try { fs.appendFileSync(LOG, JSON.stringify(entry) + '\n'); }
     catch (err) {
       // The messenger isolates display errors. Report a failed note write
@@ -154,7 +164,12 @@ function createConversationMessaging({
     m.chatRecorded = true;
     if (m.meta?.batch) m.meta.batch.receipt ||= { ok: true, ts: entry.ts };
     refresh();
-    broadcast('conv.message', { root: entry.conv, ts: entry.ts });
+    // The short job.note is for older clients. Let the sending card
+    // show the actual delivered text even before a reply or the next poll.
+    const outbox = entry.inboxPeer && { inboxPeer: entry.inboxPeer, ts: entry.ts, agent: entry.agent,
+      role: entry.role, promptSource, summary: entry.summary };
+    broadcast('conv.message', { root: entry.conv, ts: entry.ts,
+      ...(outbox && { outbox }) });
   }
   const messenger = createMessenger({
     jobById: id => jobs.get(id) || null,
@@ -186,7 +201,7 @@ function createConversationMessaging({
       if (batch && ++batch.failed < batch.size) return { noted: false };
       const conv = batch?.target || (m.to.root && findConversation(m.to.root));
       if (!conv) return { noted: false };
-      const receipt = noteEntry(conv, m.from, m.text, m.kind === 'answer' ? m.replyTo : undefined);
+      const receipt = noteEntry(conv, m.from, m.text, m.kind === 'answer' ? m.replyTo : undefined, m.to);
       if (batch) batch.receipt = receipt;
       return { noted: !!receipt.ok, error: receipt.error };
     },

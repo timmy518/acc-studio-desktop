@@ -134,7 +134,8 @@ module.exports = {
   'chat-lead-unavailable': { title: 'Lead mode · unavailable choices', desc: 'If a saved model or reasoning effort disappears, choose a replacement for each highlighted option before applying.' },
   'chat-lead-mobile': { title: 'Lead mode on a phone', desc: 'Assign different roles and reasoning efforts to the same model on a phone.' },
   'chat-lead-composer': { title: 'Lead mode · before sending', desc: 'Check or change the lead and worker count, or turn off lead mode.' },
-  'chat-lead-running': { title: 'Lead mode · automatic assignments', desc: 'Each assignment shows its model, effort, difficulty and selection reason. The lead’s follow-up and the first worker’s reply appear on two Send lines with the same message number.' },
+  'chat-lead-running': { title: 'Lead mode · automatic assignments', desc: 'Each assignment shows its model, effort, difficulty and selection reason. Both cards group the lead’s guidance with the first worker’s reply.' },
+  'chat-send-earlier': { title: 'Earlier messages on a running card', desc: 'The guidance and reply fold together 30 seconds after the last message. Select the earlier messages to read them again.' },
   'chat-composer-multi': {
     title: 'Composer · multiple models',
     desc: '"Multiple models" pressed. The model tabs on the first row add or remove a receiving model (a chosen tab has a √); the second row has a "■ model · effort ▾" button per chosen model (■ in that model\'s colour), with "↯ Ultracode" after Claude\'s. The line about the conversation it sends to names the models too.'
@@ -256,7 +257,7 @@ module.exports = {
   },
   'chat-notes': {
     title: 'AI notes in the conversation',
-    desc: 'The two notes from Codex appear as small Send rows below the user’s original request.'
+    desc: 'Two consecutive AI notes from Codex share a collapsed Send row. Select it to read both notes.'
   },
   'chat-multi-answers': {
     title: 'Answers of several models side by side',
@@ -266,9 +267,17 @@ module.exports = {
     title: 'Delegation request and result',
     desc: 'Codex receives two requests. “AI assignment · Claude #1 → Codex” marks the review assigned by Claude. “User → Codex” marks the user’s follow-up question.'
   },
+  'chat-send-folded': {
+    title: 'Collapsed Send history',
+    desc: 'One question and two instructions, each with a reply, fit on a single line.'
+  },
   'chat-relay': {
-    title: 'Relayed user request and lead guidance',
-    desc: 'Antigravity relays the original request to Claude, the lead. Claude sends guidance to Codex, worker #1. Each Send row, including the reply, identifies the sender and recipient.'
+    title: 'Replies grouped with instructions and questions',
+    desc: 'Each indented reply connects to the instruction or question with the same number.'
+  },
+  'chat-send-mobile': {
+    title: 'Send history on a phone',
+    desc: 'Tap Send to read each instruction or question with its reply.'
   },
   'chat-review': {
     title: 'Automatic review turn',

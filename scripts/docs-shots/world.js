@@ -219,7 +219,10 @@ test('쿠폰이 없으면 그대로', () => {
       names: { fix: '장바구니 합계 버그 수정', rounding: '반올림 정책 의견 모으기', readme: 'README 설치 안내', outdated: '의존성 점검', deploy: '스테이징 배포', csv: 'CSV 내보내기 초안', old: '예전 실험 메모', docs: '변경 기록 정리' },
       reviewRole: '쿠폰 할인 검토',
       relay: {
-        original: '쿠폰이 주문액보다 커도 결제 금액은 0원으로 유지하라고 지휘 모델에 전해 주세요.',
+        received: '전달받았습니다. 0원 아래로 내려가지 않는지 확인하겠습니다.',
+        question: '쿠폰과 주문액이 같은 경우도 확인할까요?',
+        reply: '네. 같은 금액일 때도 0원으로 표시되는지 확인해 주세요.',
+        original: '주문액보다 큰 쿠폰은 결제액을 0원으로 처리하라고 전해 주세요.',
         guidance: '주문액보다 큰 쿠폰도 확인해 주세요. 결제 금액이 음수가 되면 안 됩니다.',
         answer: '확인했습니다. 5,000원 주문에 6,000원 쿠폰을 적용하면 결제 금액은 0원입니다.',
       },
@@ -456,6 +459,9 @@ test('no coupon leaves the total as it is', () => {
       names: { fix: 'Fix the cart total bug', rounding: 'Views on rounding', readme: 'README install guide', outdated: 'Dependency check', deploy: 'Staging deploy', csv: 'CSV export draft', old: 'Old experiment notes', docs: 'Write the changelog' },
       reviewRole: 'Coupon review',
       relay: {
+        received: 'Understood. I’ll check that the total never drops below zero.',
+        question: 'Should I test a coupon equal to the order total too?',
+        reply: 'Yes. Please check that the total is zero in that case too.',
         original: 'Tell the lead to keep the total at zero if the coupon is worth more than the order.',
         guidance: 'Check a coupon worth more than the order. The total must stay at zero.',
         answer: 'Confirmed. A $60 coupon on a $50 order brings the total to $0.',
@@ -612,7 +618,7 @@ ul{list-style:none;margin:0;padding:0;background:#fff;border:1px solid #e3e6ec;b
       // Claude 122.4K of 1M (12%), Codex about 62K of 258.4K (24%), Antigravity 90K of about 1M (9%, an estimate). All stay under the
       // new-session threshold (200K), so every turn resumes its session.
       { match: REQ.rounding, agent: 'claude', steps: [{ think: S.rounding.claudeThink }], answer: S.rounding.claude, usage: { input: 2600, output: 1100, cache: 96000 } },
-      { match: REQ.rounding2, agent: 'claude', steps: [{ wait: 2500 }, { think: S.rounding.claude2Think }], answer: S.rounding.claude2, usage: { input: 3200, output: 900, cache: 118000 } },
+      { match: REQ.rounding2, agent: 'claude', steps: [{ wait: 7800 }, { think: S.rounding.claude2Think }], answer: S.rounding.claude2, usage: { input: 3200, output: 900, cache: 118000 } },
       { match: REQ.rounding2, agent: 'codex', steps: [
         { note: S.rounding.codexNote1 },
         { note: S.rounding.codexNote2 },

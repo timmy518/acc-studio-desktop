@@ -356,12 +356,30 @@ When a turn ends, the browser notification's title also says **Claude Done**, **
 **Send messages between models**
 
 <p align="center">
-  <img src="../images/en/dark/chat-notes.png" alt="Two AI notes alongside the original request and replies" width="100%">
+  <img src="../images/en/dark/chat-notes.png" alt="Two AI notes folded into one line between the request and replies" width="100%">
 </p>
 
-Look at the bottom of the receiving turn for small **Send** rows. They show questions and answers between models, relayed requests, lead guidance and AI notes. Each row identifies the sender, message type, number and recipient. Choose **Show full text** to expand a long message.
+Both running cards show **Send** rows for questions between models, relayed requests and lead guidance. You can read the original text before the reply arrives. AI notes appear on the receiving card. Each row identifies the sender, message type, number and recipient. Choose **Show full text** to expand a long message.
 
-During a turn, each question or instruction appears directly above the reply with the same number. Compare both cards in the [lead mode example](lead-mode.md#following-and-stopping-work). **Delivered** and previews of outgoing replies appear only while the work is running. When you reopen the conversation, each received message appears once in full. Delivery failures still appear in the activity log.
+Each reply is indented directly below the question or instruction with the same number, even if other messages arrived in between. Compare the two running cards in the [lead mode example](lead-mode.md#following-and-stopping-work). Delivery failures appear in the activity log.
+
+A running card keeps the two most recent exchanges in view. Older messages and exchanges whose last message arrived at least 30 seconds ago are available under **Earlier messages**. A late reply brings the original question or instruction back with it for another 30 seconds. Text you opened with **Show full text** stays visible while you read.
+
+<p align="center">
+  <img src="../images/en/dark/chat-send-earlier.png" alt="The running card shows the instruction and reply under 2 earlier messages after 30 seconds" width="100%">
+</p>
+
+After the turn, consecutive **Send** messages fold into one line. Select it to read the exchanges and notes. Select it again to collapse them. When two conversations exchange messages, you can read the pair in either conversation. Older messages without a clear match appear separately.
+
+<p align="center">
+  <img src="../images/en/dark/chat-send-folded.png" alt="One question and two instructions with replies folded into a single Send line" width="100%">
+</p>
+
+On a phone, tap **Send** to expand the same pairs. Searching the conversation automatically expands matching groups.
+
+<p align="center">
+  <img src="../images/en/dark/chat-send-mobile.png" alt="Expanded Send history on a phone with each reply below the corresponding question or instruction" width="360">
+</p>
 
 <p align="center">
   <img src="../images/en/dark/chat-note-received.png" alt="An AI note left by Claude in another conversation" width="100%">
@@ -396,7 +414,7 @@ When you send one request to several models, there is one request card (**User �
 Direct requests and new assignments have request cards. Messages to running models use **Send** rows with just the message body. Identical text from different senders stays separate. Older records can show a partial label such as **AI assignment → Codex** when the sender is unknown.
 
 <p align="center">
-  <img src="../images/en/dark/chat-relay.png" alt="A relayed user request, guidance from the lead and the worker’s answer" width="100%">
+  <img src="../images/en/dark/chat-relay.png" alt="Send history grouping a relayed request, lead guidance and a question with their replies" width="100%">
 </p>
 
 **Automatic review**

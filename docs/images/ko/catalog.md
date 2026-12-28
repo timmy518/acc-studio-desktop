@@ -56,7 +56,8 @@
 | **chat-lead-unavailable**<br>[그림](dark/chat-lead-unavailable.png) | **지휘 모드 · 저장한 모델이나 강도가 사라진 경우** · 1366px<br>저장한 모델 또는 강도가 사라지면 해당 항목을 표시하고 다시 선택할 때까지 적용을 막습니다. | 실제 |
 | **chat-lead-mobile**<br>[그림](dark/chat-lead-mobile.png) | **휴대폰 · 지휘 모드** · 390px<br>휴대폰에서 같은 모델에 서로 다른 역할과 강도를 지정합니다. | 실제 |
 | **chat-lead-composer**<br>[그림](dark/chat-lead-composer.png) | **지휘 모드 · 전송 전 확인** · 1366px<br>전송 전 지휘 모델과 하위 인원을 확인하고 변경하거나 지휘를 끌 수 있습니다. | 실제 |
-| **chat-lead-running**<br>[그림](dark/chat-lead-running.png) | **지휘 모드 · 자동 배정** · 1366px<br>두 작업의 모델, 강도, 난이도와 선택 이유가 보입니다. 첫 작업에 보낸 추가 지시와 답변은 같은 번호의 Send 두 줄로 표시됩니다. | 실제 |
+| **chat-lead-running**<br>[그림](dark/chat-lead-running.png) | **지휘 모드 · 자동 배정** · 1366px<br>두 작업의 모델, 강도, 난이도와 선택 이유가 보입니다. 지휘 모델과 첫 작업자 양쪽에서 추가 지시와 답변이 한 쌍으로 보입니다. | 실제 |
+| **chat-send-earlier**<br>[그림](dark/chat-send-earlier.png) | **진행 중인 카드의 이전 메시지** · 1366px<br>마지막 메시지에서 30초가 지나면 지시와 답변이 함께 접힙니다. 이전 메시지를 눌러 다시 봅니다. | 실제 |
 | **chat-composer-multi**<br>[그림](dark/chat-composer-multi.png) | **입력줄 · 여러 모델** · 1366px<br>「여러 모델」을 누른 모습. 첫 줄의 모델 탭을 눌러 받는 모델을 넣고 빼고(고른 탭에 √), 둘째 줄에는 고른 모델마다 「■ 모델 · 강도 ▾」 단추(■는 그 모델의 색)와 Claude 단추 뒤의 「↯ 울트라코드」가 나옵니다. 보낼 대화 안내도 여러 모델로 바뀝니다. | 실제 |
 | **chat-composer-multi-menu**<br>[그림](dark/chat-composer-multi-menu.png) | **입력줄 · 여러 모델의 모델 단추 메뉴** · 1366px<br>「여러 모델」에 Claude·Codex·Antigravity 셋을 넣고, Codex의 「■ 모델 · 강도 ▾」 단추(GPT-6.3-Astra · persistent)를 눌러 연 메뉴. 메뉴 머리의 회사 이름(Codex)과 그 모델의 「모델」·「강도」 선택. 고른 값이 단추 글자가 됩니다. | 실제 |
 | **chat-context-usage**<br>[그림](dark/chat-context-usage.png) | **입력줄 · 컨텍스트 사용률** · 1366px<br>입력칸 아래의 컨텍스트 사용률 단추(지금 고른 모델 세션의 %)를 눌러 펼친 모습. 대화 「반올림 정책 의견 모으기」의 회사별 줄(Claude, Codex, Antigravity): 이름, 모델, 막대와 새 세션 기준 눈금, 「N% 사용 (쓴 토큰 / 창 크기 토큰)」, 잰 시각, 추정치에는 「추정」. | 재현: 턴마다 쓴 컨텍스트 크기는 가짜 CLI가 보고한 시연 값. Claude 창 크기는 가짜 CLI의 `claude -p /context` 답(1M), Codex는 시연이 exec 방식이라 알림이 없어 표의 값(추정), Antigravity는 늘 추정 |
@@ -82,10 +83,12 @@
 | **chat-approval-command**<br>[그림](dark/chat-approval-command.png) | **명령 승인 카드** · 1366px<br>권한 「안전」인 Claude 턴이 명령을 실행하려 할 때 뜨는 승인 카드. ⚠ 승인 요청 · Claude, 도구 Bash, 실행할 명령, 「전체 입력 보기」, 허용 · 이 작업에서 같은 도구 계속 허용 · 거부. | 실제 |
 | **chat-approval-settings**<br>[그림](dark/chat-approval-settings.png) | **「설정 변경」 승인 카드** · 1366px<br>모델이 창의 설정(여기서는 새 세션 기준 20만 → 40만 토큰)을 바꾸려 할 때 뜨는 승인 카드. | 실제 |
 | **chat-approval-merge**<br>[그림](dark/chat-approval-merge.png) | **「분기 합치기」 승인 카드** · 1366px<br>모델이 작업 분기(work_branch)를 프로젝트 폴더에 합치려 할 때 뜨는 승인 카드. 합칠 분기, 바뀌는 파일, 시험·보안·설정 파일 포함 여부. | 재현: 실제 분기 없이 같은 승인 경로(/api/approval/ask)로 같은 문구의 카드를 띄움 |
-| **chat-notes**<br>[그림](dark/chat-notes.png) | **대화에 남긴 AI 메모** · 1366px<br>Codex가 보낸 메모 두 건이 각각 작은 Send 행으로 남습니다. 요청을 보낸 사용자와 메모를 남긴 모델을 구분할 수 있습니다. | 실제 |
+| **chat-notes**<br>[그림](dark/chat-notes.png) | **대화에 남긴 AI 메모** · 1366px<br>Codex가 연달아 보낸 AI 메모 두 건이 한 줄로 접혀 있습니다. Send를 누르면 두 메모를 읽을 수 있습니다. | 실제 |
 | **chat-multi-answers**<br>[그림](dark/chat-multi-answers.png) | **여러 모델 답 나란히** · 1366px<br>한 요청을 세 모델에 함께 보낸 결과. 요청 카드는 하나(사용자 → Claude · Codex · Antigravity)이고 답은 「같은 요청에 대한 답 3개」로 나란히 놓입니다. 「☰ 위아래로 보기」로 바꿀 수 있습니다. | 실제 |
 | **chat-delegation**<br>[그림](dark/chat-delegation.png) | **위임 요청과 결과** · 1366px<br>Codex가 받은 두 요청입니다. Claude가 맡긴 첫 작업에는 「AI 위임 · Claude #1 → Codex」가, 사용자가 직접 보낸 후속 질문에는 「사용자 → Codex」가 표시됩니다. | 실제 |
-| **chat-relay**<br>[그림](dark/chat-relay.png) | **사용자 지시 전달과 지휘 모델의 추가 지시** · 1366px<br>Antigravity가 사용자 원문을 지휘 모델 Claude에 전달합니다. 추가 지시와 답변에도 각각 보낸 모델과 받은 모델이 작은 Send 행에 표시됩니다. | 실제 |
+| **chat-send-folded**<br>[그림](dark/chat-send-folded.png) | **끝난 대화에서 접힌 Send 내역** · 1366px<br>질문과 답변 한 쌍, 지시와 답변 두 쌍이 한 줄로 접혀 있습니다. | 실제 |
+| **chat-relay**<br>[그림](dark/chat-relay.png) | **지시와 질문에 연결된 답변** · 1366px<br>지시나 질문 바로 아래에 같은 번호의 답변이 들여쓰기와 연결선으로 표시됩니다. | 실제 |
+| **chat-send-mobile**<br>[그림](dark/chat-send-mobile.png) | **휴대폰에서 Send 내역 펼치기** · 390px<br>지시나 질문 바로 아래에 같은 번호의 답변이 들여쓰기와 연결선으로 표시됩니다. | 실제 |
 | **chat-user-choice**<br>[그림](dark/chat-user-choice.png) | **진행 중인 턴의 Send 메시지와 사용자 알림, 답변 요청** · 1366px<br>Claude의 메모는 실행 중인 Codex 카드 아래에 표시됩니다. Codex가 사용자에게 보낸 알림과 보고서 형식을 묻는 선택창은 입력창 위에 있습니다. | 실제 |
 | **chat-user-choice-mobile**<br>[그림](dark/chat-user-choice-mobile.png) | **휴대폰에서 답변 선택** · 390px<br>선택지를 터치해 답하거나 직접 입력할 수 있습니다. | 실제 |
 | **chat-review**<br>[그림](dark/chat-review.png) | **자동 검토 턴** · 1366px<br>「자동 검토 → Claude」 요청 카드와 Claude의 검토 답. 이 대화는 고른 대화 줄에서 「자동 검토: Claude가 검토」로 켜 두어 Codex 답이 끝날 때마다 검토 턴이 붙습니다. | 실제 |

@@ -298,6 +298,9 @@ test('a late answer keeps the original question number and the full text without
   const rows = f.reload();
   assert.equal(rows.length, 2);
   assert.equal(rows[1].role, 'note');
+  assert.equal(rows[1].inboxPeer, rows[0].inboxJob);
+  assert.equal(rows[0].inboxPeer, rows[1].inboxJob);
+  assert.equal(rows[1].agent, f.me.agent);
   assert.equal(rows[1].summary, 'First line\nsecond line');
   assert.deepEqual(rows[1].promptSource, { kind: 'peer', agent: 'codex', channel: 'answer', number: q.id });
   assert.equal(f.queued.length, 0);
@@ -366,7 +369,10 @@ test('a carried instruction is acknowledged like a send, without waiting behind 
   assert.deepEqual(rows.map(e => e.summary), ['ETA?', text, 'Keep the scope.']);
   assert.ok(rows.every(e => e.role === 'user' && e.promptSource.kind === 'peer' &&
     e.promptSource.agent === 'claude' && e.agent === 'codex' && e.inboxJob === receiver.id));
-  assert.equal(f.events.filter(e => e.event === 'conv.message').length, 4);
+  const sent = f.events.filter(e => e.event === 'conv.message').map(e => e.data.outbox);
+  assert.deepEqual(sent.map(e => e.summary), ['ETA?', text, 'Keep the scope.', '확인했습니다']);
+  assert.deepEqual(sent.map(e => e.inboxPeer), [sender.id,sender.id,sender.id,receiver.id]);
+  assert.ok(sent.every(e => !('cwd' in e) && !('session_id' in e)));
   assert.ok(!f.events.some(e => e.event === 'conv.note'));
   assert.equal(f.queued.length, 0);
 });

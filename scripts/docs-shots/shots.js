@@ -351,16 +351,25 @@ return [
         if (!direct || !/^(사용자|User) → /.test(label(direct)) || children.length!==2 ||
             children.some(el=>!/^(AI 위임|AI assignment) · Claude #[12] → /.test(label(el)))) throw Error('Wrong live prompt sender');
         const rows = [...document.querySelectorAll('#live .send-row')];
-        if (rows.length !== 4 || rows.some(row => row.closest('.live-activity') || !row.querySelector('.send-tag')) ||
+        if (document.querySelectorAll('#live .send-pair').length !== 2 || rows.length !== 4 || rows.some(row => row.closest('.live-activity') || !row.querySelector('.send-tag')) ||
+            rows.filter(row => row.querySelector('.send-text').textContent === ${JSON.stringify(D.relay.guidance)}).length !== 2 ||
             rows.filter(row => row.querySelector('.send-text').textContent === ${JSON.stringify(D.relay.answer)}).length !== 2 ||
             document.querySelector('#live').textContent.includes('↩')) throw Error('Wrong Send pair');
-      })()` }],
-    clip: '#live', pad: 2, desc: '두 작업의 모델, 강도, 난이도와 선택 이유가 보입니다. 첫 작업에 보낸 추가 지시와 답변은 같은 번호의 Send 두 줄로 표시됩니다.',
+      })()` },
+      { scroll: '#scroll', to: 'bottom', wait: 400 },
+      { eval: "(() => { const live=document.querySelector('#live').getBoundingClientRect(), view=document.querySelector('#scroll').getBoundingClientRect(); if(live.top<view.top||live.bottom>view.bottom+1) throw Error('Clipped job cards'); })()" }],
+    clip: '#live', pad: 2, desc: '두 작업의 모델, 강도, 난이도와 선택 이유가 보입니다. 지휘 모델과 첫 작업자 양쪽에서 추가 지시와 답변이 한 쌍으로 보입니다.',
     after: [{ release: 'lead-demo', wait: 8000 }, { post: '/api/setting', body: { codexRunner: 'exec' } }, { eval: 'location.reload()', wait: 2600 },
       { waitFor: '#list .commandJob', text: lang==='en'?'Rounding tests':'반올림 시험', ms: 20000 },
       { eval: `(() => { const rows=[...document.querySelectorAll('#list .commandJob')];
         if (![...document.querySelectorAll('#list .card.user[data-origin="delegate"] .who')].some(e=>/Claude #2 → /.test(e.textContent)))throw Error('Wrong saved prompt sender');
         if (rows.length < 3 || !rows.some(e=>e.textContent.includes('gpt-6-luna')&&e.textContent.includes('medium')) || !document.querySelector('#leadBar').hidden)throw Error('Lead history or reset failed'); })()` }] },
+  { name: 'chat-send-earlier', title: '진행 중인 카드의 이전 메시지', url: '/#c=@fix', late: true, height: 1560,
+    prep: [{ waitFor: '#live .card.live .tools .send-archive:not([open]) summary', ms: 42000 },
+      { scroll: '#scroll', to: '#live .card.live', offset: 35, wait: 400 },
+      { eval: "(() => { const el=document.querySelector('#live .card.live .tools'); if (!el || el.querySelector(':scope > .send-pair') || el.querySelectorAll('.send-archive:not([open]) section .send-pair > .send-row').length!==2) throw Error('Expected an expired Send pair'); })()" }],
+    clip: '#live .card.live:has(.tools .send-archive)', pad: 2,
+    desc: '마지막 메시지에서 30초가 지나면 지시와 답변이 함께 접힙니다. 이전 메시지를 눌러 다시 봅니다.' },
   { name: 'chat-composer-multi', title: '입력줄 · 여러 모델', url: '/#c=@rounding', prep: [{ click: '#agBoth', wait: 600 }], clip: '#composer', pad: 0,
     desc: '「여러 모델」을 누른 모습. 첫 줄의 모델 탭을 눌러 받는 모델을 넣고 빼고(고른 탭에 √), 둘째 줄에는 고른 모델마다 「■ 모델 · 강도 ▾」 단추(■는 그 모델의 색)와 Claude 단추 뒤의 「↯ 울트라코드」가 나옵니다. 보낼 대화 안내도 여러 모델로 바뀝니다.' },
   { name: 'chat-composer-multi-menu', title: '입력줄 · 여러 모델의 모델 단추 메뉴', url: '/#c=@rounding', storage: { 'agentchat.multi': '["claude","codex","antigravity"]', 'agentchat.model.codex': 'gpt-6.3-astra', 'agentchat.effort.codex': 'persistent' },
@@ -529,9 +538,10 @@ return [
     clip: [{ sel: '#live .card.approval', text: ui('분기 합치기') }], pad: 6, how: '재현: 실제 분기 없이 같은 승인 경로(/api/approval/ask)로 같은 문구의 카드를 띄움',
     desc: '모델이 작업 분기(work_branch)를 프로젝트 폴더에 합치려 할 때 뜨는 승인 카드. 합칠 분기, 바뀌는 파일, 시험·보안·설정 파일 포함 여부.' },
   { name: 'chat-notes', title: '대화에 남긴 AI 메모', url: '/#c=@rounding',
-    prep: [{ scroll: '#scroll', to: '#list .card.user', text: D.m.rounding2, offset: 90 }],
-    clip: [{ sel: '#list .card.user', text: D.m.rounding2 }, { sel: '#list .cmp', text: 'ROUNDING' }, { sel: '#list .send-row[data-channel="note"]:not(:has(~ .send-row[data-channel="note"]))' }], pad: 6,
-    desc: 'Codex가 보낸 메모 두 건이 각각 작은 Send 행으로 남습니다. 요청을 보낸 사용자와 메모를 남긴 모델을 구분할 수 있습니다.' },
+    prep: [{ scroll: '#scroll', to: '#list .card.user', text: D.m.rounding2, offset: 90 },
+      { eval: "if (document.querySelectorAll('#list .send-group:not([open]) [data-channel=note]').length!==2) throw Error('Missing the folded note pair')" }],
+    clip: [{ sel: '#list .card.user', text: D.m.rounding2 }, { sel: '#list .cmp', text: 'ROUNDING' }, '#list .send-group:has([data-channel="note"])'], pad: 6,
+    desc: 'Codex가 연달아 보낸 AI 메모 두 건이 한 줄로 접혀 있습니다. Send를 누르면 두 메모를 읽을 수 있습니다.' },
   // taller than the default: the English answers are longer and would run under the composer
   { name: 'chat-multi-answers', title: '여러 모델 답 나란히', url: '/#c=@rounding', height: 1000, prep: [{ scroll: '#scroll', to: 'top' }],
     clip: [{ sel: '#list .card.user', text: D.m.rounding }, { sel: '#list .cmp' }], pad: 6, desc: '한 요청을 세 모델에 함께 보낸 결과. 요청 카드는 하나(사용자 → Claude · Codex · Antigravity)이고 답은 「같은 요청에 대한 답 3개」로 나란히 놓입니다. 「☰ 위아래로 보기」로 바꿀 수 있습니다.' },
@@ -544,11 +554,19 @@ return [
       { scroll: '#scroll', to: '#list .card.user', text: ui('AI 위임 · {0} #{1}', 'Claude', 1), offset: 90 }],
     clip: [{ sel: '#list .card.user', text: ui('AI 위임 · {0} #{1}', 'Claude', 1) }, { sel: '#list .card.codex:not(.user)', text: D.m.codexReview }, { sel: '#list .card.claude:not(.user)', text: D.m.reviewSum }, { sel: '#list .card.user[data-origin="user"]', text: ui('사용자') + ' → Codex' }], pad: 6,
     desc: 'Codex가 받은 두 요청입니다. Claude가 맡긴 첫 작업에는 「AI 위임 · Claude #1 → Codex」가, 사용자가 직접 보낸 후속 질문에는 「사용자 → Codex」가 표시됩니다.' },
-  { name: 'chat-relay', title: '사용자 지시 전달과 지휘 모델의 추가 지시', url: '/#c=@fix', height: 1280, prep: [
-      { scroll: '#scroll', to: '#list .send-row[data-channel="instruction"]', offset: 120 },
-      { eval: "(() => { const rows=[...document.querySelectorAll('#list .send-row')]; if(rows.length !== 3 || rows.some(c=>c.dataset.origin!=='peer'||/reply\\(id=/.test(c.textContent)||c.matches('.card')))throw Error('Expected three clean Send rows'); })()" }],
-    clip: [{ sel: '#list .send-row[data-channel="instruction"]' }, { sel: '#list .send-row[data-channel="answer"]' }], pad: 6,
-    desc: 'Antigravity가 사용자 원문을 지휘 모델 Claude에 전달합니다. 추가 지시와 답변에도 각각 보낸 모델과 받은 모델이 작은 Send 행에 표시됩니다.' },
+  { name: 'chat-send-folded', title: '끝난 대화에서 접힌 Send 내역', url: '/#c=@fix', height: 1180,
+    prep: [{ scroll: '#scroll', to: '#list .send-group', offset: 110 },
+      { waitFor: '#list .send-group:not([open]) > summary' }],
+    clip: ['#list .card.user[data-origin="delegate"]', '#list .send-group', { sel: '#list .card.codex:not(.user)', text: D.m.codexReview }], pad: 6,
+    desc: '질문과 답변 한 쌍, 지시와 답변 두 쌍이 한 줄로 접혀 있습니다.' },
+  ...[false, true].map(mobile => ({
+    name: mobile ? 'chat-send-mobile' : 'chat-relay', title: mobile ? '휴대폰에서 Send 내역 펼치기' : '지시와 질문에 연결된 답변',
+    url: '/#c=@fix', width: mobile ? 390 : 1366, height: mobile ? 960 : 1280,
+    prep: [{ click: '#list .send-group > summary', wait: 180 },
+      { scroll: '#scroll', to: '#list .send-group[open]', offset: 60 },
+      { eval: "(() => { const pairs=[...document.querySelectorAll('#list .send-group[open] .send-pair')]; if(pairs.length!==3 || pairs.some((p,i)=>p.children.length!==2 || p.lastElementChild.dataset.channel!=='answer'|| [...p.children].some(r=>r._source.number!==13+i))) throw Error('Expected three matched Send pairs'); })()" }],
+    clip: '#list .send-group[open]', pad: 5,
+    desc: '지시나 질문 바로 아래에 같은 번호의 답변이 들여쓰기와 연결선으로 표시됩니다.' })),
   ...[false, true].map(mobile => ({
     name: mobile ? 'chat-user-choice-mobile' : 'chat-user-choice',
     title: mobile ? '휴대폰에서 답변 선택' : '진행 중인 턴의 Send 메시지와 사용자 알림, 답변 요청',

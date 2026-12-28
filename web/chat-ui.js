@@ -60,7 +60,7 @@ function sentReceipt(note, job) {
     ts: new Date().toISOString(),
     agent: target?.agent || (channel === 'guidance' ? job.delegateFrom : undefined),
     _inboxLabel: reply ? '' : parts[2],
-    summary: reply ? parts[2] : T('전달 완료'),
+    summary: reply ? parts[2] : '',
     promptSource: { kind: 'peer', agent: job.agent, number: Number(tag[2]),
       channel: reply ? 'answer' : channel, senderWorker: job.worker?.number, recipientWorker: target?.senderWorker },
   };
@@ -221,7 +221,7 @@ function chatIndex(state, key) {
   let index = state.entryIndex;
   if (!index || index.source !== state.entries || index.size !== state.entries.length) {
     index = state.entryIndex = { source: state.entries, keys: new Set(state.entries.map(key)),
-      sessions: new Map(), deliveries: [], labels: new Set() };
+      sessions: new Map(), deliveries: [], labels: new Set(), peers: new Map() };
     indexChatBatch(index, state.entries);
   }
   return index;
@@ -279,8 +279,204 @@ function chatRecords(state, index, passes, pageRoot) {
   }
   // A copy can belong to another member, even outside the displayed slice.
   const copies = index.labels.size && inboxCopies(index.deliveries, pageRoot);
-  return source.filter(e => (!copies || !copies.has(e)) && passes(e));
+  const rows = source.filter(e => (!copies || !copies.has(e)) && passes(e));
+  return sendHistory(rows, index, pageRoot, state.jobs);
 }
+// A pair is a display link. Off-page copies must never enter the shared
+// feed, change unread counts, create a turn, or move a polling cursor.
+function rememberSendPairs(index, batch, pairs) {
+  const item = ref => Number.isInteger(ref) ? batch[ref] : ref;
+  for (const [q, a] of pairs || []) {
+    const ask = item(q), reply = item(a);
+    if (!ask || !reply || !isSendInput(ask) || !isSendInput(reply)) continue;
+    index.peers.set(entryKey(ask), reply);
+    index.peers.set(entryKey(reply), ask);
+  }
+}
+function sendPartner(e) {
+  const index = state.entryIndex;
+  return index?.peers.get(entryKey(e)) || index?.localPairs?.get(e);
+}
+function sendHistory(rows, index, pageRoot, jobs) {
+  index.localPairs = new Map();
+  if (!index.deliveries.length) return rows;
+  // Old pages and imported transcripts can have two local deliveries
+  // without job links. Only pair one unambiguous, reversed exchange within
+  // the same conversation, host and worker identities. Never parse the body.
+  const local = new Map(), shown = new Set();
+  for (const e of rows) {
+    if (!isSendInput(e)) continue;
+    const p = e.promptSource;
+    shown.add(entryKey(e));
+    if (e.inboxPeer || index.peers.has(entryKey(e)) || !p.agent || !e.agent ||
+        !Number.isSafeInteger(p.number) || p.number <= 0 ||
+        !['question','guidance','instruction','legacy','answer'].includes(p.channel)) continue;
+    const answer = p.channel === 'answer';
+    const from = [p.agent, p.senderWorker], to = [e.agent, p.recipientWorker];
+    const key = JSON.stringify([pageRoot(e.session_id) || e.session_id, e.host, p.number,
+      answer ? to : from, answer ? from : to]);
+    if (!local.has(key)) local.set(key, []);
+    local.get(key).push(e);
+  }
+  for (const group of local.values()) {
+    if (group.length !== 2) continue;
+    const [q,a] = group[0].promptSource.channel === 'answer' ? group.reverse() : group;
+    if (q.promptSource.channel === 'answer' || a.promptSource.channel !== 'answer' ||
+        (q.inboxJob && q.inboxJob === a.inboxJob) ||
+        !(Math.abs(Date.parse(a.ts) - Date.parse(q.ts)) <= 20 * 60000)) continue;
+    index.localPairs.set(q,a);
+    index.localPairs.set(a,q);
+  }
+  // Leave both incoming rows on two running cards. After completion the
+  // conversation has one anchor per pair, even across a page boundary.
+  return rows.filter(e => {
+    if (!isSendInput(e)) return true;
+    const other = sendPartner(e);
+    if (!other || !shown.has(entryKey(other))) return true;
+    if (!!jobs[e.inboxJob] !== !!jobs[other.inboxJob]) return !!jobs[e.inboxJob];
+    return !!jobs[e.inboxJob] || e.promptSource.channel !== 'answer';
+  });
+}
+function sendPair(first, second) {
+  const pair = document.createElement('div');
+  pair.className = 'send-pair';
+  pair.setAttribute('role', 'group');
+  if (first.dataset.channel === 'answer') pair.append(second, first);
+  else pair.append(first, second);
+  return pair;
+}
+function removeSendRow(row) {
+  queueLiveSends(row.parentElement?.closest('.tools'));
+  const pair = row.parentElement?.closest('.send-pair');
+  row.remove();
+  if (pair) pair.replaceWith(...pair.children);
+}
+function groupSavedSends(list) {
+  let block;
+  const finish = () => {
+    if (!block) return;
+    const { group, questions, instructions, notes, single } = block;
+    const counts = [];
+    if (questions) counts.push(T('질문·답변 {0}쌍', questions));
+    if (instructions) counts.push(T('지시·답변 {0}쌍', instructions));
+    if (notes) counts.push(T('AI 메모 {0}건', notes));
+    if (single) counts.push(T('메시지 {0}건', single));
+    const tag = document.createElement('span');
+    tag.className = 'send-tag';
+    tag.textContent = T('Send');
+    group.firstElementChild.append(tag, ' ' + counts.join(' · '));
+    // A single note posted to a conversation with no active job is itself
+    // the message. Keep it visible, as before.
+    if (block.idle && notes === 1)
+      group.replaceWith(group.lastElementChild);
+  };
+  for (const row of list.querySelectorAll(':scope > .send-row')) {
+    const e = row._entry, root = pageRoot(e.session_id) || e.session_id;
+    const idle = e.role === 'note' && !e.inboxJob && row.dataset.channel === 'note';
+    if (!block || block.root !== root || block.idle !== idle || row.previousElementSibling !== block.group) {
+      finish();
+      const group = document.createElement('details');
+      group.className = 'send-group';
+      group.appendChild(document.createElement('summary'));
+      row.before(group);
+      block = { root, group, idle, questions: 0, instructions: 0, notes: 0, single: 0 };
+    }
+    const other = sendPartner(e);
+    if (other) {
+      const pair = sendPair(row, sendRow(other));
+      if (pair.firstElementChild.dataset.channel === 'question') block.questions++;
+      else block.instructions++;
+      block.group.appendChild(pair);
+    } else {
+      if (row.dataset.channel === 'note') block.notes++;
+      else block.single++;
+      block.group.appendChild(row);
+    }
+    if (state.f.text || state.openSends?.has(entryKey(e))) block.group.open = true;
+  }
+  finish();
+}
+
+// One activity deadline per card. Age a question and its reply together,
+// using delivery time even when a history poll or a replay rebuilds the card.
+const SEND_VISIBLE_MS = 30000, SEND_VISIBLE_GROUPS = 2;
+function queueLiveSends(feed) {
+  if (!feed?.isConnected || feed._sendPending) return;
+  feed._sendPending = true;
+  queueMicrotask(() => {
+    feed._sendPending = false;
+    arrangeLiveSends(feed);
+  });
+}
+function arrangeLiveSends(feed, now = Date.now()) {
+  clearTimeout(feed._sendTimer);
+  feed._sendTimer = null;
+  if (!feed.isConnected) return;
+  let archive = feed.querySelector('.send-archive');
+  const visible = [...feed.children].filter(el => el.matches('.send-row,.send-pair'));
+  const slots = [...(archive?.lastElementChild.children || []), ...visible].map(el => {
+    const rows = el.classList.contains('send-pair') ? [...el.children] : [el];
+    return { el, count: rows.length, until: Math.max(...rows.map(r => r._sendAt)) + SEND_VISIBLE_MS };
+  }).sort((a,b) => a.until - b.until);
+  const old = [], recent = [];
+  let next = Infinity, total = 0;
+  for (const [i, slot] of slots.entries()) {
+    const { el, count, until } = slot;
+    if (until > now && i >= slots.length - SEND_VISIBLE_GROUPS) {
+      recent.push(el);
+      next = Math.min(next, until);
+    } else if (el.parentNode === feed && el.querySelector('.send-expand[aria-expanded=true]')) {
+      recent.push(el); // keep a deliberately expanded body readable until collapsed
+    } else {
+      old.push(el);
+      total += count;
+    }
+  }
+  if (old.length) {
+    if (!archive) {
+      archive = document.createElement('details');
+      archive.className = 'send-group send-archive';
+      const summary = document.createElement('summary'), label = document.createElement('span');
+      label.className = 'send-tag';
+      label.textContent = T('Send');
+      summary.append(label, document.createTextNode(''));
+      archive.append(summary, document.createElement('section'));
+      feed.insertBefore(archive, visible[0]);
+    }
+    archive.firstElementChild.lastChild.textContent = ' ' + T('이전 메시지 {0}건', total);
+    const history = archive.lastElementChild;
+    for (const [i, el] of old.entries()) {
+      if (history.children[i] !== el) history.insertBefore(el, history.children[i] || null);
+    }
+  }
+  if (archive && !old.length) archive.remove();
+  for (const [i, el] of recent.entries()) {
+    const prev = i ? recent[i-1] : old.length ? archive : null;
+    if (prev && prev.nextElementSibling !== el) prev.after(el);
+    else if (el.parentNode !== feed) feed.appendChild(el);
+  }
+  if (Number.isFinite(next)) feed._sendTimer = setTimeout(() => arrangeLiveSends(feed), next - now);
+}
+function putSentCopy(feed, entry) {
+  const copy = sendRow({ ...entry, inboxJob: undefined }, true);
+  copy.dataset.sendCopy = '1';
+  appendLiveSend(feed, copy);
+}
+// A lone outgoing question is not a chat input in the sender's window.
+// Its delivery carries the sender's job ID, so a replay can restore it
+// without guessing by label or by the contents of the message.
+function sentDelivery(e) {
+  const job = e?.inboxPeer && state.jobs[e.inboxPeer];
+  if (!job || job.agent !== e.promptSource?.agent || !isSendInput(e) || !liveJobVisible(job)) return;
+  const feed = document.getElementById('live-'+job.jobId)?.querySelector('.tools');
+  if (feed) putSentCopy(feed,e);
+}
+function restoreSentDeliveries() {
+  for (const e of state.entryIndex.deliveries) {
+    if (e.inboxPeer && state.jobs[e.inboxPeer] && !sendPartner(e)) sentDelivery(e);
+  }
+}
+
 // End of shared prompt labels.
 
 

@@ -38,6 +38,7 @@ function fixture() {
     steps: {
       turnStepStore: {
         read: id => store.get(id) || [],
+        messageReader: () => state.liveReader || (r => r.messages || []),
         toolPage(row, offset, limit, whole) {
           if (state.toolFailure) throw new Error('offline');
           return log('toolPage', [{ position: offset }])(row, offset, limit, whole);
@@ -68,7 +69,7 @@ function fixture() {
     assert.equal(result.count, 1);
     return result;
   }
-  return { ...routes, send, state, events, row, of: k => events.filter(e => e[0] === k) };
+  return { ...routes, send, state, events, row, cache, of: k => events.filter(e => e[0] === k) };
 }
 
 test('entries select linked sessions before limiting and support full history', async () => {
@@ -243,4 +244,70 @@ test('corrected step pointers cannot restore a detached version in the timeline'
   assert.equal((await read()).version, null);
   assert.equal((await f.send('steps?session=root')).data.records[0].version, null);
   assert.equal(f.row.version, 'detached');
+});
+
+test('Send links join opposite deliveries, including a single side of a paged conversation', async () => {
+  const f = fixture();
+  const ask = { ts:time, role:'user', host:'one', agent:'codex', session_id:'root', inboxJob:'receiver', inboxPeer:'sender',
+    promptSource:{kind:'peer', agent:'codex', channel:'guidance', number:42, recipientWorker:1}, summary:'limit scope' };
+  const answer = { ...ask, ts:'2026-12-10T03:00:03.000Z', session_id:'other', inboxJob:'sender', inboxPeer:'receiver',
+    promptSource:{kind:'peer', agent:'codex', channel:'answer', number:42, senderWorker:1}, summary:'confirmed', cwd:'private' };
+  const get = async (suffix='') => (await f.send('entries?sendPairs=1'+suffix)).data;
+  f.cache.entries = [ask];
+  assert.deepEqual((await get()).sendPairs, []);
+  f.cache.entries.push(answer);
+  assert.equal((await f.send('entries')).data.sendPairs, undefined);
+  assert.deepEqual((await get()).sendPairs, [[0,1]]);
+  const reply = await get('&session=other');
+  assert.deepEqual(reply.entries,[answer]);
+  assert.equal(reply.sendPairs[0][0].summary,'limit scope');
+  assert.equal(reply.sendPairs[0][1],0);
+  const received = await get('&session=root');
+  assert.deepEqual(received.entries,[ask]);
+  assert.equal(received.sendPairs[0][0],0);
+  assert.equal(received.sendPairs[0][1].summary,'confirmed');
+  assert.equal(received.sendPairs[0][1].cwd,undefined);
+  assert.deepEqual((await get('&limit=1')).sendPairs, reply.sendPairs);
+  f.cache.entries = [answer];
+  assert.deepEqual((await get()).sendPairs, []);
+  for (const e of [{...answer,inboxPeer:'earlier'}, {...answer,host:'two'}, {...answer,agent:'claude'},
+    {...answer,promptSource:{...answer.promptSource,senderWorker:2}}, {...answer,promptSource:{kind:'user'}},
+    {...answer,promptSource:{...answer.promptSource,channel:'note'}}]) {
+    f.cache.entries = [ask,e];
+    assert.deepEqual((await get()).sendPairs, []);
+  }
+  f.cache.entries = [ask,{...answer,role:'note'}];
+  assert.deepEqual((await get()).sendPairs, [[0,1]]);
+  f.cache.entries = [answer,ask];
+  assert.deepEqual((await get()).sendPairs, [[1,0]]);
+  f.cache.entries.push({...answer,summary:'a different message'});
+  assert.deepEqual((await get()).sendPairs, []);
+});
+
+test('older Send links use the exact exchange, never just the model and a reused number', async () => {
+  const f = fixture();
+  const q = {ts:time, role:'user', agent:'codex', session_id:'member', inboxJob:'saved',
+    promptSource:{kind:'peer',agent:'claude',channel:'question',number:87},summary:'line one\nline two'};
+  const a = {ts:'2026-12-10T03:00:04.100Z', role:'user', agent:'claude', session_id:'other', inboxJob:'ask',
+    promptSource:{kind:'peer',agent:'codex',channel:'answer',number:87},summary:'yes'};
+  const get = async () => (await f.send('entries?sendPairs=1')).data.sendPairs;
+  f.cache.entries = [q,a];
+  assert.deepEqual(await get(),[]);
+  f.state.jobs.set('saved',{id:'saved',status:'running',sessionId:'member',startedAt:time});
+  f.state.liveReader = r => r.live && r.jobId==='saved' && r.started===time
+    ? [{kind:'question',incoming:true,number:87,text:q.summary,answer:a.summary,at:time,answeredAt:a.ts}] : [];
+  assert.deepEqual(await get(),[[0,1]]);
+  f.state.jobs.clear();
+  f.cache.entries = [q,a];
+  f.row.messages = [{kind:'question',incoming:true,number:87,text:'line one\n│ line two',answer:'yes',
+    at:time,answeredAt:'2026-12-10T03:00:04.000Z'}];
+  assert.deepEqual(await get(),[[0,1]]);
+  for (const other of [{...q,inboxJob:'earlier'},{...q,summary:'quoted'},{...q,promptSource:{...q.promptSource,channel:'instruction'}}]) {
+    f.cache.entries = [other,a];
+    assert.deepEqual(await get(),[]);
+  }
+  f.cache.entries = [q,{...a,summary:'no'}];
+  assert.deepEqual(await get(),[]);
+  f.cache.entries = [q,{...a,ts:time}];
+  assert.deepEqual(await get(),[]);
 });

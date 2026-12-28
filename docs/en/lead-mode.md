@@ -61,7 +61,7 @@ A direct request shows **User → Claude**. A lead’s task shows **AI assignmen
 Work history separates requests from different senders even if the same model received identical text at the same time. Assignments with different leads or worker numbers also stay separate. For old records without sender data, the window checks the original header. If the sending model is unknown, the label reads **AI assignment → Codex**.
 
 <p align="center">
-  <img src="../images/en/dark/chat-lead-running.png" alt="The lead, two assignments and two Send rows showing guidance and the first worker’s reply" width="100%">
+  <img src="../images/en/dark/chat-lead-running.png" alt="The lead, two assignments and the first worker’s reply grouped with the guidance" width="100%">
 </p>
 
 - Below the lead card, follow each numbered task’s model, role, progress and result. Automatic mode also shows difficulty and the reason for the choice. Reopen the conversation to find assignment details on the answer cards.
@@ -69,10 +69,10 @@ Work history separates requests from different senders even if the same model re
 
 Tell another model “Tell the lead to keep the project public” to [relay your original request](agent-tools.md#send_to_conversation). The lead’s guidance and the worker’s reply share a message number. In the example below, **#14** identifies the message and **Codex #1** identifies the worker.
 
-On the running worker’s card, a small **Send** row previews its reply directly below the guidance. The lead’s card shows **Delivered** followed by the reply it received. Worker numbers and arrows show who sent each message, even when both sides use the same model. Answer [questions addressed to you](screens.md#notices-and-questions-for-you) above the composer.
+Both cards show the text of the lead’s guidance while the worker is preparing a reply. When the worker replies, the cards group it with the guidance. A green line connects the pair, with the reply indented below the instruction. Worker numbers and arrows distinguish participants even when they use the same model. To read the exchange again, expand **Earlier messages** after 30 seconds or **Send** after the turn ends. Answer [questions addressed to you](screens.md#notices-and-questions-for-you) above the composer.
 
 <p align="center">
-  <img src="../images/en/dark/chat-relay.png" alt="A relayed user request, guidance from the lead and the worker’s answer" width="100%">
+  <img src="../images/en/dark/chat-relay.png" alt="Send history grouping a relayed request, lead guidance and a question with their replies" width="100%">
 </p>
 - **Stop** on a worker card stops that job. **Stop** on the lead card also cancels its running and queued workers. Files already written remain in place.
 - If the lead skips required assignments or finishes before collecting every result, the window marks the turn as failed and stops outstanding workers. A collected result can report a failure. Check the final answer and verification results for how the lead handled it.

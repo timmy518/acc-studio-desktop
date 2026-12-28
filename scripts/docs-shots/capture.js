@@ -273,21 +273,31 @@ async function seed(st) {
     command: { mode: 'manual', workers: [{ agent: 'codex', model: 'gpt-6.3-astra', effort: 'high', role: D.reviewRole || 'Review' }] } }); await waitDone([id], 90000); await sleep(1500);
   // The demo CLIs do not steer a running turn. Seed the server's clean
   // inbox records in the review session, between assignment and answer.
-  if (want({ name: 'chat-relay' })) {
+  if (['chat-relay', 'chat-send-folded', 'chat-send-mobile'].some(name => want({ name }))) {
     const file = path.join(st, 'handoff.jsonl');
     const rows = fs.readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line));
     const assignment = rows.find(e => e.agent === 'codex' && e.promptSource?.kind === 'delegate');
     const end = rows.find(e => e.role === 'assistant' && e.session_id === assignment?.session_id);
     if (!assignment || !end) throw Error('Missing the Lead demo session');
     const t = Date.parse(assignment.ts), span = Date.parse(end.ts) - t;
-    const sample = (i, agent, session_id, summary, promptSource) => JSON.stringify({
-      ts: new Date(t + Math.round(i * span / 4)).toISOString(), cwd: PROJECT, project: assignment.project,
-      role: 'user', host: assignment.host, agent, session_id, summary, promptSource,
-    });
+    const sample = (i, actor, recipient, channel, number, summary) => {
+      const agent = name => name === 'worker' ? 'codex' : name;
+      const promptSource = { kind: 'peer', agent:agent(actor), channel, number };
+      if (actor === 'worker') promptSource.senderWorker = 1;
+      if (recipient === 'worker') promptSource.recipientWorker = 1;
+      return JSON.stringify({
+        ts: new Date(t + Math.round(i * span / 7)).toISOString(), cwd: PROJECT, project: assignment.project,
+        host: assignment.host, session_id: recipient === 'worker' ? assignment.session_id : C.fix,
+        role:'user', agent:agent(recipient), summary, promptSource, inboxJob:'demo-'+recipient, inboxPeer:'demo-'+actor,
+      });
+    };
     fs.appendFileSync(file, [
-      sample(1, 'claude', C.fix, D.relay.original, { kind:'peer', channel:'instruction', agent:'antigravity', number:13 }),
-      sample(2, 'codex', assignment.session_id, D.relay.guidance, { kind:'peer', channel:'guidance', agent:'claude', number:14, recipientWorker:1 }),
-      sample(3, 'claude', C.fix, D.relay.answer, { kind:'peer', channel:'answer', agent:'codex', number:14, senderWorker:1 }),
+      sample(1, 'antigravity', 'claude', 'instruction', 13, D.relay.original),
+      sample(2, 'claude', 'antigravity', 'answer', 13, D.relay.received),
+      sample(3, 'claude', 'worker', 'guidance', 14, D.relay.guidance),
+      sample(4, 'worker', 'claude', 'question', 15, D.relay.question),
+      sample(5, 'claude', 'worker', 'answer', 15, D.relay.reply),
+      sample(6, 'worker', 'claude', 'answer', 14, D.relay.answer),
     ].join('\n') + '\n');
   }
   // Same recipient, different authors. Use an actual direct send after the
@@ -785,7 +795,17 @@ function writeCatalog(lang) {
 // ---------- one language ----------
 const want = s => !ONLY.length || ONLY.some(o => o.endsWith('*') ? s.name.startsWith(o.slice(0, -1)) : s.name === o);
 async function shootAll(st) {
-  const list = SHOTS.filter(want);
+  const list = SHOTS.filter(want).map(s => ({ ...s }));
+  // Reuse the same running demo for the two moments. When just the second
+  // image is requested, start that demo here and always release it last.
+  const older = list.find(s => s.name === 'chat-send-earlier');
+  if (older) {
+    const lead = list.find(s => s.name === 'chat-lead-running');
+    const run = lead || SHOTS.find(s => s.name === 'chat-lead-running');
+    if (!lead) older.prep = [...run.prep, ...older.prep];
+    older.after = run.after;
+    if (lead) delete lead.after;
+  }
   // shots that need the waiting turns go last, so the earlier ones show a quiet window; then the late shots, which add a turn
   // to a demo conversation that no later shot should show; and the hashed-password shots after those (the server is restarted)
   const rank = s => (s.server === 'hash' ? 3 : s.late ? 2 : s.live ? 1 : 0);

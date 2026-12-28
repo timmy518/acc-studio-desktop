@@ -383,7 +383,8 @@ function kday(ts){return dateText(dayFormat, ts)}
 function shortId(id){return id?String(id).slice(0,8):'?'}
 function sessionRef(e){return T('{0} 세션 {1}', NAME[e.agent]||NAME.claude, e.session_id)} // what 「세션 ID 복사」 copies: the tool and the id, nothing after it
 function inSel(e){return state.sel&&state.sel.members&&state.sel.members.includes(e.session_id)}
-function passes(e){const f=state.f;if(state.sel&&!inSel(e))return false;if(e.agent==='claude'&&!f.claude)return false;if(e.agent==='codex'&&!f.codex)return false;if(e.agent==='antigravity'&&!f.antigravity)return false;if(isRequestInput(e)&&!f.user)return false;if(!state.sel&&f.project&&(e.project||'?')!==f.project)return false;if(!state.sel&&f.host&&(e.host||'?')!==f.host)return false;if(f.text&&!(String(e.summary||'')+' '+(e.project||'')+' '+(e.session_id||'')).toLowerCase().includes(f.text))return false;return true}
+function passes(e){const f=state.f;if(state.sel&&!inSel(e))return false;if(e.agent==='claude'&&!f.claude)return false;if(e.agent==='codex'&&!f.codex)return false;if(e.agent==='antigravity'&&!f.antigravity)return false;if(isRequestInput(e)&&!f.user)return false;if(!state.sel&&f.project&&(e.project||'?')!==f.project)return false;if(!state.sel&&f.host&&(e.host||'?')!==f.host)return false;if(f.text&&!(String(e.summary||'')+' '+(e.project||'')+' '+(e.session_id||'')).toLowerCase().includes(f.text)&&
+    !(isSendInput(e)&&String(sendPartner(e)?.summary||'').toLowerCase().includes(f.text)))return false;return true}
 function readFilters(){state.f={claude:$('#fClaude').checked,codex:$('#fCodex').checked,antigravity:$('#fAgy').checked,user:$('#fUser').checked,project:$('#fProject').value,host:$('#fHost').value,text:$('#fText').value.trim().toLowerCase()};const n=[!state.f.claude,!state.f.codex,!state.f.antigravity,!state.f.user,!!state.f.project,!!state.f.host].filter(Boolean).length;const fb=$('#filterBtn');fb.textContent=T('필터{0}', (n?' · '+n:''));fb.classList.toggle('on',n>0)}
 // ---- one request sent to several models at once is shown once: the first card stays and takes the other models' names ----
 // The marks the server writes for the models are in the window's language when they are written (src/server/live-view.js byLang), and a
@@ -440,11 +441,15 @@ function sendRow(e, sent = false) {
       toggle.textContent = open ? T('접기') : T('전문 보기');
       body.textContent = open ? row._raw : preview;
     };
-    toggle.onclick = () => expand(toggle.getAttribute('aria-expanded') !== 'true');
-    expand(false);
+    toggle.onclick = () => {
+      expand(toggle.getAttribute('aria-expanded') !== 'true');
+      queueLiveSends(row.closest('.tools'));
+    };
+    expand(state.expandedSends?.has(entryKey(e)) || (!!state.f.text && row._raw.toLowerCase().includes(state.f.text)));
     row.append(' ', toggle);
   }
   row._source = src;
+  row._entry = e;
   if (sent) row._sent = e;
   row._receipt = receiptKey(e);
   return row;
@@ -456,13 +461,20 @@ function receiptKey(e) {
 function putLiveSend(live, row) {
   const feed = live.querySelector('.tools');
   for (const old of feed.querySelectorAll('[data-inbox-receipt]')) {
-    if (old.dataset.inboxReceipt === row._receipt) old.remove();
+    if (old.dataset.inboxReceipt === row._receipt) removeSendRow(old);
   }
   appendLiveSend(feed, row);
+  // The authenticated journal can fill the outgoing half after reload,
+  // or replace a brief delivery receipt with the original text.
+  const peer = sendPartner(row._entry);
+  if (peer) putSentCopy(feed, peer);
 }
 // A live receipt never enters the transcript. Match it only inside this
 // job's tools, even when a reply beats the history poll to the screen.
 function appendLiveSend(feed, row) {
+  const stamp = Date.parse(row._entry.ts) - (state.sendSkew || 0);
+  row._sendAt = row._entry._arrived || (Number.isFinite(stamp) ? Math.min(Date.now(), stamp) : Date.now());
+  queueLiveSends(feed);
   const src = row._source;
   if (Number.isSafeInteger(src.number) && ['question','guidance','instruction','answer'].includes(src.channel)) {
     const answer = src.channel === 'answer';
@@ -471,8 +483,12 @@ function appendLiveSend(feed, row) {
     const out = '[data-outbox-receipt="' + key + '"]';
     const other = feed.querySelector(row._sent ? '[data-inbox-pair="' + key + '"]' : out);
     if (row._sent) {
-      if (feed.querySelector(out)) return;
+      const previous = feed.querySelector(out);
+      if (previous && !row.dataset.sendCopy) return;
       row.dataset.outboxReceipt = key;
+      // A delivery acknowledgement alone has no message body.
+      if (!row._raw && !answer) row.hidden = true;
+      if (previous) { previous.replaceWith(row); return; }
     } else row.dataset.inboxPair = key;
     if (other) {
       const sent = row._sent ? row : other;
@@ -486,8 +502,8 @@ function appendLiveSend(feed, row) {
       request.promptSource = sent._source = promptSource;
       request.agent = incoming.agent || request.agent;
       sent.querySelector('.who').textContent = sendLabel(request);
-      if (answer) other.after(row);
-      else other.before(row);
+      const parent = other.parentNode, next = other.nextSibling;
+      parent.insertBefore(sendPair(other, row), next);
       return;
     }
   }
@@ -593,11 +609,15 @@ async function showDiff(cwd,file,anchor,ver,rel,sid){
 }
 document.addEventListener('click',ev=>{const a=ev.target.closest('a[data-diff]');if(a){ev.preventDefault();if(window.SidePane&&SidePane.openChange(a))return; /* the side pane (web/side-pane.js) shows the change and the file */showDiff(a.dataset.cwd,a.dataset.diff,a,a.dataset.ver||'',a.dataset.rel||'',a.dataset.sid||'')}});
 function render(reason) {
+  const opened = state.entryIndex?.deliveries.length ? [...document.querySelectorAll('#list .send-group[open] .send-row')] : [];
+  state.openSends = new Set(opened.map(row => entryKey(row._entry)));
+  state.expandedSends = new Set([...document.querySelectorAll('.send-row .send-expand[aria-expanded=true]')]
+    .map(toggle => entryKey(toggle.closest('.send-row')._entry)));
   const previous = state.historyView;
   state.historyView = null;
   const list = $('#list');
   if (!routeViewReady() || (state.fresh && !state.sel)) {
-    for (const row of document.querySelectorAll('#live [data-inbox-job]')) row.remove();
+    for (const row of document.querySelectorAll('#live [data-inbox-job],#live [data-send-copy]')) removeSendRow(row);
   }
   if (!routeViewReady()) { list.innerHTML = T('<div class="empty">선택한 대화를 확인하는 중입니다. 대화 목록에서 다시 선택해 주세요.</div>'); return; }
   if (state.fresh && !state.sel) { freshView(list); return; }
@@ -617,7 +637,7 @@ function render(reason) {
     if ((reason === 'earlier' || reason === 'refresh') && previous?.root === view.root &&
         extendHistory(list,previous,view)) return;
   }
-  for(const c of document.querySelectorAll('#live [data-inbox-job]'))c.remove();
+  for (const row of document.querySelectorAll('#live [data-inbox-job],#live [data-send-copy]')) removeSendRow(row);
   const scroller = $('#scroll'), keepTop = state.atBottom ? null : scroller.scrollTop;
   list.innerHTML = '';
   state.ucards = new Map();
@@ -641,6 +661,7 @@ function render(reason) {
     if (isRequestInput(e)) { noteUser(e, c); foldLiveUser(e, c); }
   }
   if (!entries.length) list.innerHTML = '<div class="empty">' + (state.sel ? T('이 대화에는 아직 공유 기록이 없습니다. 아래에서 이어서 보내면 여기에 쌓입니다.') : T('표시할 기록이 없습니다.')) + '</div>';
+  if (state.entryIndex.deliveries.length) { groupSavedSends(list); restoreSentDeliveries(); }
   groupAnswers(); markHits();
   if (state.atBottom) scrollBottom();
   else if (keepTop != null) scroller.scrollTop = keepTop; /* read further up: the rebuilt list stays where the reader was */
@@ -721,6 +742,13 @@ function append(newOnes){
   if (labels.size && newOnes.some(e=>isSendInput(e)&&labels.has(String(e.summary).trim()))) {
     render(); return;
   }
+  // A reply can complete a pair in the selected conversation even when
+  // it was logged in the other one. Rebuild that view in request order.
+  if (newOnes.some(e => isSendInput(e) && (passes(e) ||
+      (e.inboxPeer && state.jobs[e.inboxPeer] && liveJobVisible(state.jobs[e.inboxPeer])) ||
+      (sendPartner(e) && passes(sendPartner(e)))))) {
+    render('send'); return;
+  }
   if (!visible.length) return;
   const view = state.historyView;
   const late = view ? view.shown.length && chatOrder(visible[0],view.shown.at(-1)) < 0 :
@@ -767,14 +795,15 @@ function addOptions(sel,set,current){const vals=[...set].sort((a,b)=>a.localeCom
 function entryKey(e){
   const s=e.promptSource;
   if(isSendInput(e)){
-    const id=[e.agent,s.agent,s.channel,s.number,s.senderWorker,s.recipientWorker,e.inboxJob];
+    const id=[e.agent,s.agent,s.channel,s.number,s.senderWorker,s.recipientWorker,e.inboxJob,e.host];
     if(e.inboxJob&&Number.isSafeInteger(s.number))return JSON.stringify(id);
     return JSON.stringify([...id,e.ts,e.session_id,e.role,e._inboxLabel,e.summary]);
   }
   return JSON.stringify([e.ts,e.agent,e.session_id,e.role,s?.kind,s?.agent,s?.channel,s?.number,e.inboxJob]);
 }
-function mergeEntries(fresh) {
+function mergeEntries(fresh, pairs) {
   const index = chatIndex(state, entryKey), added = [];
+  rememberSendPairs(index, fresh, pairs);
   for (const raw of fresh) {
     const e = chatInput(raw), key = entryKey(e);
     if (index.keys.has(key)) continue;
@@ -907,12 +936,13 @@ async function poll(wake){
   const afterRestart = updates.restartAck;
   const mine=state.pollAt=Date.now();const ac=typeof AbortController==='function'?new AbortController():null;const stop=ac?setTimeout(()=>ac.abort(),20000):0;
   const query = since ? (state.feedCursor ? 'cursor='+encodeURIComponent(state.feedCursor)+'&' : '')+'since='+encodeURIComponent(since) : 'limit=400&cursor=1';
-  try{const r=await fetch('/api/entries?'+query,ac?{signal:ac.signal}:undefined);
+  try{const r=await fetch('/api/entries?sendPairs=1&'+query,ac?{signal:ac.signal}:undefined);
     if(r.status===401){location.href='/login';return}
     const j=await r.json();
     if(state.pollAt!==mine)return;
     if(revision!==state.deletion){state.pollAgain=true;return}
     state.lastOk=Date.now();
+    if (j.now) state.sendSkew = Date.parse(j.now) - state.lastOk;
     if (afterRestart && j.build && r.ok) {
       updates.restartAck = state.restartRequested = false;
       updates.checkedAt = 0;
@@ -923,7 +953,7 @@ async function poll(wake){
     if(j.error){$('#err').style.display='block';$('#err').textContent=j.error}else{$('#err').style.display='none'}
     const fresh=j.entries||[];
     if(fresh.length){
-      const first=state.entries.length===0, added=mergeEntries(fresh);
+      const first=state.entries.length===0, added=mergeEntries(fresh,j.sendPairs);
       for(const e of fresh)if(String(e.ts)>(state.feedSince||''))state.feedSince=String(e.ts);
       if(state.projectCount!==state.projects.size){addOptions($('#fProject'),state.projects,$('#fProject').value);state.projectCount=state.projects.size}
       if(state.hostCount!==state.hosts.size){addOptions($('#fHost'),state.hosts,$('#fHost').value);state.hostCount=state.hosts.size}
@@ -1336,8 +1366,13 @@ function dropConv(root,members){
   const ids=new Set([root].concat(members||[]));
   if(state.sel&&state.sel.root===root)selectConv(null); // back to the full view (its draft is saved on the way out, and removed below)
   state.convs=state.convs.filter(x=>x.root!==root);
+  const peers = state.entryIndex?.peers;
   state.entries=state.entries.filter(e=>!ids.has(e.session_id));
   state.entryIndex=null;
+  if (peers?.size) {
+    const next = chatIndex(state,entryKey);
+    for (const [key, peer] of peers) if (next.keys.has(key) && !ids.has(peer.session_id)) next.peers.set(key,peer);
+  }
   if(state.stepCache)delete state.stepCache[root];
   state.endedAll=null;
   for(const [k,j] of Object.entries(state.jobs))if(j.status==='done'&&(ids.has(j.root)||ids.has(j.sessionId)))delete state.jobs[k];
@@ -1408,10 +1443,10 @@ async function refreshHistory(c, epoch, force=false) {
     slot.pending = (async () => {
       try {
         const signal=typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(45000):undefined;
-        const r=await fetch('/api/entries?session='+encodeURIComponent(root)+'&limit=3000',{signal});
+        const r=await fetch('/api/entries?session='+encodeURIComponent(root)+'&limit=3000&sendPairs=1',{signal});
         const data=await r.json();
         if (revision!==state.deletion || r.ok===false || !Array.isArray(data.entries)) return false;
-        const added = mergeEntries(data.entries);
+        const added = mergeEntries(data.entries,data.sendPairs);
         if (data.entries.length && !data.error) slot.at = Date.now();
         return added.length > 0;
       } catch { return false; }
@@ -2155,7 +2190,7 @@ function liveCard(j){
       u.id='liveu-'+j.jobId;u.dataset.jobs=j.jobId;u.dataset.uagents=j.agent;u.dataset.tkey=inputKey(j);u.dataset.uts=String(new Date(j.startedAt||Date.now()).getTime());if(j.group)u.dataset.group=j.group;$('#live').appendChild(u)}
     $('#live').appendChild(div);
     // Event replay may follow the history response on page load.
-    for(const c of document.querySelectorAll('#list [data-inbox-job]'))if(c.dataset.inboxJob===j.jobId)putLiveSend(div,c);
+    if (state.entryIndex?.deliveries.some(e => e.inboxPeer === j.jobId || (e.inboxJob === j.jobId && passes(e)))) render('send');
     if(state.atBottom&&liveJobVisible(j))scrollBottom()}
   return div;
 }
@@ -2241,6 +2276,8 @@ function onEvent(type,d){
     if (!tool) {
       event.receipt = oldReceipt(d.note, j);
       if (!event.receipt) event.sent = sentReceipt(d.note, j);
+      const receipt = event.receipt || event.sent;
+      if (receipt) receipt._arrived = Date.now();
     }
     if (liveJobVisible(j)) {
       drawActivity(liveCard(j).querySelector('.tools'), event);
@@ -2974,7 +3011,11 @@ function connectEvents(reconnecting){
       renderConvs(); liveFilter(); updateGoBtn();
     }
   });
-  for (const type of ['conv.message','conv.note']) es.addEventListener(type,()=>poll(true));
+  es.addEventListener('conv.message',ev=>{
+    try { sentDelivery(JSON.parse(ev.data).outbox); }
+    finally { poll(true); }
+  });
+  es.addEventListener('conv.note',()=>poll(true));
   for(const t of ['job.start','job.queued','job.session','job.text','job.tool','job.step','job.note','job.done'])es.addEventListener(t,ev=>onEvent(t,JSON.parse(ev.data)));es.addEventListener('approval.ask',ev=>approvalCard(JSON.parse(ev.data)));es.addEventListener('approval.done',ev=>approvalDone(JSON.parse(ev.data)));es.addEventListener('meta.changed',()=>{loadMeta()});es.addEventListener('debate.progress',ev=>onDebate('debate.progress',JSON.parse(ev.data)));es.addEventListener('debate.done',ev=>onDebate('debate.done',JSON.parse(ev.data)));es.addEventListener('conv.renamed',()=>loadConvs());es.addEventListener('conv.review',()=>loadConvs());es.addEventListener('conv.forked',()=>loadConvs());es.addEventListener('conv.role',()=>loadConvs());es.addEventListener('conv.deleted',ev=>{const d=JSON.parse(ev.data);dropConv(d.root,d.members)});es.addEventListener('autopush.failed',ev=>{const d=JSON.parse(ev.data);toast(T('자동 푸시 실패 · {0}: {1}', String(d.folder||d.project||'').split(/[\\/]/).pop(), d.error||''),'err')});es.addEventListener('team.progress',ev=>onTeam('team.progress',JSON.parse(ev.data)));es.addEventListener('team.done',ev=>onTeam('team.done',JSON.parse(ev.data)));es.addEventListener('schedule.ran',()=>{if($('#schedPanel').style.display!=='none')openSched();loadConvs()});es.addEventListener('digest.ready',ev=>{const d=JSON.parse(ev.data);if(!d.empty)viewDigest(d.date);if($('#schedPanel').style.display!=='none')openSched()});es.addEventListener('usage.turn',()=>{if(usageOpen())loadUsage()});es.addEventListener('usage.limits',()=>{loadLimitsBadge();if(usageOpen())loadUsage()});if(window.ctxUsage)ctxUsage.listen(es);window.pageEvents=es;if(window.SideTerminal)SideTerminal.listen(es,reconnecting); /* terminal tabs (web/side-terminal.js) */state.es=es;window.dispatchEvent(new CustomEvent('agentchat:events',{detail:es})); /* the side pane's tab kinds (side-browser.js) listen on the same stream */es.onerror=()=>{es.close();setTimeout(()=>connectEvents(true),3000)}}
 $('#scroll').addEventListener('scroll',()=>{const m=$('#scroll'),gap=m.scrollHeight-m.scrollTop-m.clientHeight,jb=$('#jump'),user=scrollIntent();
   if(user)state.atBottom=gap<=60; /* see scrollIntent: nothing but the reader's own scrolling changes whether the view follows */

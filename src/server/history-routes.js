@@ -90,6 +90,106 @@ function createHistoryRoutes({
     return cache.entries.filter(e => members.has(e.session_id) && (!since || String(e.ts) > since)).slice(-limit);
   }
 
+  // Only the chat page asks for links. Each delivery is still one entry in
+  // its own conversation. Never add the other half to a model's context.
+  const sendKey = e => {
+    const p = e.promptSource;
+    if (!e.inboxJob || p?.kind !== 'peer' ||
+        !(e.role === 'user' || (e.role === 'note' && p.channel === 'answer')) ||
+        !['question', 'guidance', 'instruction', 'answer'].includes(p.channel) ||
+        !Number.isSafeInteger(p.number) || p.number <= 0 || !p.agent || !e.agent) return;
+    const from = [p.agent, p.senderWorker], to = [e.agent, p.recipientWorker];
+    return JSON.stringify([e.host, p.number, ...(p.channel === 'answer' ? [to, from] : [from, to])]);
+  };
+  // The shared log replaces its array on deletion, reorder or rotation.
+  // A normal poll only indexes the appended suffix, never rereads the log.
+  const sendIndexes = new WeakMap();
+  function sendPairs(list) {
+    const positions = new Map();
+    for (let i = 0; i < list.length; i++) if (sendKey(list[i])) positions.set(list[i], i);
+    if (!positions.size) return [];
+    const log = cache.entries;
+    let sends = sendIndexes.get(log);
+    if (!sends || sends.size > log.length) {
+      sends = { size: 0, groups: new Map(), verified: new WeakMap() };
+      sendIndexes.set(log, sends);
+    }
+    for (; sends.size < log.length; sends.size++) {
+      const e = log[sends.size], key = sendKey(e);
+      if (!key) continue;
+      if (!sends.groups.has(key)) sends.groups.set(key, { asks: [], answers: [] });
+      const g = sends.groups.get(key);
+      (e.promptSource.channel === 'answer' ? g.answers : g.asks).push(e);
+    }
+    // Older hosts did not save the other job ID. Only trust an exact
+    // exchange in the recipient's own journal, never a reused number.
+    // Journal text is only compared, never returned to the browser.
+    const records = new Map();
+    const sameBody = (saved, text) => typeof saved === 'string' && !!saved &&
+      (saved === text || saved.replace(/\n│ /g, '\n') === text);
+    let liveMessages;
+    function exchangeFor(q) {
+      const session = q.session_id, job = jobs.get(q.inboxJob);
+      // A reload can happen before a pre-update turn writes its journal.
+      // Resolve that turn against its live exchange without a disk read.
+      if (job && job.status !== 'done') {
+        if ((job.sessionId || job.root) !== session || !turnStepStore.messageReader) return;
+        try {
+          liveMessages ||= turnStepStore.messageReader();
+          return liveMessages({ jobId: job.id, started: job.startedAt, live: true });
+        } catch { return; }
+      }
+      if (!records.has(session)) {
+        const byJob = new Map();
+        try {
+          for (const r of turnStepStore.read(session)) {
+            if (r.session_id === session && Array.isArray(r.messages)) byJob.set(r.jobId, r.messages);
+          }
+        } catch { /* A missing journal leaves the received messages intact. */ }
+        records.set(session, byJob);
+      }
+      return records.get(session).get(q.inboxJob);
+    }
+    function matches(q, a) {
+      if (q.inboxJob === a.inboxJob) return false;
+      if (q.inboxPeer || a.inboxPeer) {
+        return (!q.inboxPeer || q.inboxPeer === a.inboxJob) &&
+          (!a.inboxPeer || a.inboxPeer === q.inboxJob);
+      }
+      if (sends.verified.get(q) === a) return true;
+      if (!q.session_id || a.ts < q.ts || !versions) return false;
+      const ms = exchangeFor(q);
+      if (!ms?.some(m => m?.incoming && m.number === q.promptSource.number && m.kind === q.promptSource.channel &&
+          m.at <= q.ts && m.answeredAt >= q.ts && m.answeredAt <= a.ts &&
+          Date.parse(a.ts) - Date.parse(m.answeredAt) <= 20 * 60000 &&
+          sameBody(m.text, q.summary) && sameBody(m.answer, a.summary))) return false;
+      sends.verified.set(q, a);
+      return true;
+    }
+    // Use response offsets for halves already on this page. The projection
+    // of an off-page partner includes only the fields the Send row needs.
+    const ref = e => positions.get(e) ?? { ts: e.ts, agent: e.agent, role: e.role, host: e.host,
+      session_id: e.session_id, inboxJob: e.inboxJob, promptSource: e.promptSource, summary: e.summary };
+    const pairs = [], seen = new Set();
+    for (const e of positions.keys()) {
+      const group = sends.groups.get(sendKey(e));
+      if (!group?.answers.length || !group.asks.length || seen.has(group)) continue;
+      seen.add(group);
+      const candidateAnswers = group.answers.some(a => positions.has(a));
+      for (const q of group.asks) {
+        if (!candidateAnswers && !positions.has(q)) continue;
+        const answers = group.answers.filter(a => matches(q, a));
+        if (answers.length !== 1) continue;
+        const a = answers[0];
+        if (!positions.has(q) && !positions.has(a)) continue;
+        if (group.asks.some(other => other !== q && matches(other, a))) continue;
+        pairs.push([ref(q), ref(a)]);
+      }
+    }
+    return pairs;
+  }
+
+
   function entries(req, res, url) {
     refresh();
     const since = url.searchParams.get('since') || '';
@@ -119,6 +219,7 @@ function createHistoryRoutes({
       logSize: cache.cur.size,
       error: cache.error,
       build: pageBuild(),
+      ...(url.searchParams.get('sendPairs') === '1' && { sendPairs: sendPairs(list) }),
       entries: list
     });
   }

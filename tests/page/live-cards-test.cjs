@@ -456,6 +456,161 @@ try{
  check('offscreen Send rows survive a tool burst while activity stays capped',
    busy.querySelectorAll('.live-activity >div').length===30&&
    busy.querySelector('[data-inbox-pair="reply:1327"]')?.nextElementSibling?.dataset.outboxReceipt==='reply:1327',busy.textContent);
+ {
+  // Saved Send traffic has one disclosure per run. Reopen either end
+  // alone, interleave other messages and deliver an answer before its ask.
+  check('two live cards use one bordered pair each',
+    [workerId,leadId].every(id=>cardOf(id).querySelectorAll('.send-pair > [data-channel="guidance"] + [data-channel="answer"]').length===1));
+  {
+   const feed = document.createElement('div');
+   feed.className='tools';
+   $('#live').appendChild(feed);
+   const now=Date.now();
+   const active=()=>[...feed.children].filter(el=>el.matches('.send-row,.send-pair'));
+   const past=()=>feed.querySelector('details.send-archive');
+   const row=(n,at,reply=false,text='Test exchange')=>sendRow({role:'user',agent:reply?'claude':'codex',summary:text,
+    ts:new Date(at).toISOString(),_arrived:at,
+    promptSource:{kind:'peer',agent:reply?'codex':'claude',channel:reply?'answer':'question',number:n}},reply);
+   for(let i=1;i<=18;i++){
+    appendLiveSend(feed,row(i,now-1000+i));
+    if(i!==1)appendLiveSend(feed,row(i,now-1000+i,true));
+   }
+   await Promise.resolve();
+   check('only the newest two live exchanges remain visible during a burst of 35 rows',
+    active().length===2&&active().every(el=>el.matches('.send-pair'))&&!past()?.open&&
+    past()?.querySelectorAll('.send-row').length===31&&past()?.querySelector('summary').textContent.includes('31'));
+   arrangeLiveSends(feed,now+30000);
+   check('no recent message remains after the 30-second interval and no timer loops',
+    !active().length&&!past().open&&past().querySelectorAll('.send-row').length===35&&feed._sendTimer===null);
+   appendLiveSend(feed,row(1,now+30001,true));
+   arrangeLiveSends(feed,now+30002);
+   const revived=active()[0];
+   check('a late reply brings its expired question back together for one interval',
+    active().length===1&&revived.firstElementChild._source.number===1&&
+    revived.firstElementChild.dataset.channel==='question'&&revived.lastElementChild.dataset.channel==='answer'&&
+    past().querySelectorAll('.send-row').length===34);
+   arrangeLiveSends(feed,now+60001);
+   check('the question and its reply expire together exactly once',!active().length&&past().querySelectorAll('.send-row').length===36);
+   past().querySelector('summary').click();
+   check('older live messages are still available in a bounded, scrollable disclosure',
+    past().open&&getComputedStyle(past().lastElementChild).overflowY==='auto');
+   past().querySelector('summary').click();
+   appendLiveSend(feed,row(21,now+61000,false,'word '.repeat(63)));
+   const button=feed.querySelector(':scope > .send-row .send-expand');
+   button.click();
+   arrangeLiveSends(feed,now+92000);
+   check('an explicitly opened text stays put while reading',active().length===1);
+   button.click();
+   arrangeLiveSends(feed,now+92001);
+   check('collapsing a long expired message releases it to the archive',!active().length);
+   feed.remove();
+  }
+
+  {
+   const body='Please verify the original question. '+ 'code '.repeat(58);
+   const q={role:'user',agent:'claude',ts:new Date().toISOString(),summary:body,
+     inboxJob:'another-window',inboxPeer:leadId,session_id:'away',
+     promptSource:{kind:'peer',agent:'codex',channel:'question',number:240}};
+   const rows=()=>[...cardOf(leadId).querySelectorAll('[data-outbox-receipt="delivery:240"]')];
+   receipt(leadId,"전달 완료 · 질문 #240 → '기록'의 Claude");
+   sentDelivery(q);
+   await Promise.resolve();
+   check('a pending cross-window question replaces the receipt with an expandable original',
+     rows().length===1&&!rows()[0].hidden&&rows()[0]._raw===body&&!!rows()[0].querySelector('.send-expand'));
+   const fresh=mergeEntries([q]);
+   append(fresh);render();
+   receipt(leadId,"전달 완료 · 질문 #240 → '기록'의 Claude");
+   check('poll and receipt replay retain the pending question once in the sending card',
+     rows().length===1&&rows()[0]._raw===body&&!cardOf(leadId).textContent.includes('전달 완료'));
+   const answer={...q,agent:'codex',session_id:'sess-q',inboxPeer:q.inboxJob,inboxJob:leadId,summary:'Yes. '+ 'Response '.repeat(18),
+     promptSource:{kind:'peer',agent:'claude',channel:'answer',number:240}};
+   append(mergeEntries([answer],[[q,0]]));
+   const pair=rows()[0]?.parentElement;
+   check('a confirmed answer replaces the short notification with the entire response',
+     rows().length===1&&pair?.matches('.send-pair')&&pair.firstElementChild._raw===body&&
+     pair.lastElementChild.querySelector('.send-text').textContent===answer.summary);
+  }
+
+  for(const id of Object.keys(state.jobs))delete state.jobs[id];
+  $('#live').innerHTML='';fakeEntries.length=0;fakeSteps.length=0;
+  state.entries=[];state.lastTs='';state.polledOnce=true;
+  const delivered=(n,channel,job,summary,ms,session_id='sess-q')=>{
+    const reply=channel==='answer';
+    return {ts:iso(45*60000+ms),role:'user',session_id,summary,agent:reply?'claude':'codex',inboxJob:job,
+      promptSource:{kind:'peer',agent:reply?'codex':'claude',channel,number:n}};
+  };
+  const q1=delivered(210,'question','receive','첫 질문',1);
+  const reply1=delivered(210,'answer','ask','받은 답변',5,'outside');
+  const q2=delivered(211,'instruction','receive','두 번째 지시',4);
+  const reply2=delivered(211,'answer','ask','두 번째 답변',2);
+  const n1=delivered(212,'note','receive','참고 메모',3);
+  const sendBlock=()=>$('#list .send-group'), allPairs=()=>[...document.querySelectorAll('#list .send-pair')];
+  const texts=pair=>[...(pair?.querySelectorAll('.send-row')||[])].map(r=>r._raw);
+  mergeEntries([q1,reply2,n1,q2],[[3,1]]);
+  render();
+  check('the completed Send block starts folded, with the answer under its instruction',
+    !sendBlock().open&&$('#list').querySelectorAll('.send-group').length===1&&
+    sendBlock().querySelector('summary').textContent.includes('지시·답변 1쌍')&&
+    sendBlock().querySelector('summary').textContent.includes('AI 메모 1건')&&
+    JSON.stringify(texts(allPairs()[0]))===JSON.stringify([q2.summary,reply2.summary])&&
+    !$('#list > .send-row')&&!$('#list .card.user'),sendBlock().textContent);
+  sendBlock().querySelector('summary').click();
+  const arriving=mergeEntries([reply1],[[q1,0]]);
+  append(arriving);
+  check('late reply in another conversation joins the open group with no duplicate input',
+    sendBlock().open&&allPairs().length===2&&state.entries.length===5&&
+    JSON.stringify(texts(allPairs()[0]))===JSON.stringify([q1.summary,reply1.summary])&&
+    sendBlock().querySelectorAll('.send-row').length===5&&sendBlock().querySelectorAll('.send-pair > [data-channel="answer"]').length===2,
+    sendBlock().textContent);
+  sendBlock().querySelector('summary').click();
+  render();
+  check('folded history stays folded and both pairs survive redraw',!sendBlock().open&&allPairs().length===2);
+  state.entries=[];state.lastTs='';
+  const remote=delivered(213,'guidance','other','a'.repeat(320)+' needle <img>',6,'outside');
+  const onlyReply=delivered(213,'answer','ask','local response',7);
+  mergeEntries([onlyReply],[[remote,0]]);
+  render();
+  check('a reply-only history restores the other side without importing another session',
+    state.entries.length===1&&!state.entryIndex.sessions.has('outside')&&
+    JSON.stringify(texts(allPairs()[0]))===JSON.stringify([remote.summary,onlyReply.summary])&&
+    allPairs()[0].querySelector('.send-expand')?.getAttribute('aria-expanded')==='false');
+  sendBlock().querySelector('summary').click();
+  allPairs()[0].querySelector('.send-expand').click();
+  render('send');
+  check('a redraw keeps the full-length partner open without adding it to the feed',
+    sendBlock().open&&allPairs()[0].querySelector('.send-expand').getAttribute('aria-expanded')==='true'&&
+    allPairs()[0].querySelector('.send-text').textContent===remote.summary&&state.entries.length===1);
+  sendBlock().querySelector('summary').click();
+  state.f.text='needle';render();
+  check('search opens and highlights a matching long partner without interpreting markup',
+    sendBlock()?.open&&$('#list .send-text mark')?.textContent==='needle'&&!$('#list .send-text img'));
+  state.f.text='';state.entries=[];state.lastTs='';
+  mergeEntries([q1,{...reply1,session_id:'sess-q'},q2,reply2,n1]);
+  render();
+  check('old same-conversation deliveries pair by number and direction across interleaved notes',
+    allPairs().length===2&&texts(allPairs()[0])[1]===reply1.summary&&texts(allPairs()[1])[1]===reply2.summary);
+  const otherReply={...reply1,inboxJob:'another-ask',session_id:'sess-q'};
+  const wrongWorker={...reply2,inboxJob:'wrong-worker',promptSource:{...reply2.promptSource,senderWorker:7}};
+  state.entries=[];
+  mergeEntries([q1,{...reply1,session_id:'sess-q'},otherReply,q2,wrongWorker,
+    {...n1,summary:'Question #210',promptSource:{kind:'user'},inboxJob:undefined}]);
+  render();
+  check('ambiguous reused numbers, different workers and user quotes stay separate',
+    !allPairs().length&&document.querySelectorAll('#list .send-row').length===5&&
+    document.querySelectorAll('#list .card.user').length===1&&document.querySelectorAll('#list .send-group').length===2);
+  state.entries=[];state.lastTs='';
+  mergeEntries([{...q1,host:'first'},{...reply1,host:'second',session_id:'sess-q'}]);
+  render();
+  check('a reused number on a different host cannot complete a pair',
+    !allPairs().length&&sendBlock().querySelectorAll('.send-row').length===2);
+  state.entries=[];state.lastTs='';
+  mergeEntries([q1,{...reply1,session_id:'sess-q'},...Array.from({length:60},(_,n)=>({
+    agent:'codex',ts:iso(46*60000+n),session_id:'sess-q',role:'assistant',summary:'later '+n}))]);
+  state.historyShown=60;render();
+  check('a Send pair counts as one historical item',!allPairs().length&&!!$('#list .earlier-history'));
+  showEarlierHistory();
+  check('earlier history never splits the pair',allPairs().length===1&&$('#list .send-group .send-pair')?.children.length===2);
+ }
  check('No browser runtime errors',testErrors.length===0,testErrors);
 }catch(e){results.push({name:'test exception',ok:false,info:e.stack})}
 const out=document.createElement('pre');out.id='cards-result';out.textContent=JSON.stringify(results);document.body.appendChild(out);
