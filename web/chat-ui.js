@@ -345,30 +345,58 @@ function sendPair(first, second) {
   else pair.append(first, second);
   return pair;
 }
+// Keep live rows addressable within their job, even while their step page
+// is off screen. A journal copy replaces the receipt in the same slot.
+function liveSend(feed, key, value) {
+  if (value == null) return;
+  for (const row of feed._sendRows || []) if (row.dataset[key] === value) return row;
+}
 function removeSendRow(row) {
-  queueLiveSends(row.parentElement?.closest('.tools'));
+  const feed = row._feed;
+  feed?._sendRows.delete(row);
+  queueLiveSends(feed);
   const pair = row.parentElement?.closest('.send-pair');
   row.remove();
-  if (pair) pair.replaceWith(...pair.children);
+  if (pair?.parentNode) pair.replaceWith(...pair.children);
+  else if (pair) pair.replaceChildren();
+}
+function clearJournalSends() {
+  for (const feed of document.querySelectorAll('#live .card > .tools')) {
+    for (const row of feed._sendRows || []) {
+      if (row.dataset.inboxJob || row.dataset.sendCopy) removeSendRow(row);
+    }
+  }
+}
+function savedSendSummary(group) {
+  let questions = 0, instructions = 0, notes = 0, single = 0;
+  for (const item of group.children) {
+    if (item.classList.contains('send-pair')) {
+      if (item.firstElementChild.dataset.channel === 'question') questions++;
+      else instructions++;
+    } else if (item.dataset.channel === 'note') notes++;
+    else if (item.classList.contains('send-row')) single++;
+  }
+  const counts = [];
+  if (questions) counts.push(T('질문·답변 {0}쌍', questions));
+  if (instructions) counts.push(T('지시·답변 {0}쌍', instructions));
+  if (notes) counts.push(T('AI 메모 {0}건', notes));
+  if (single) counts.push(T('메시지 {0}건', single));
+  if (!counts.length) { group.remove(); return; }
+  const tag = document.createElement('span');
+  tag.className = 'send-tag';
+  tag.textContent = T('Send');
+  group.firstElementChild.replaceChildren(tag, ' ' + counts.join(' · '));
 }
 function groupSavedSends(list) {
+  // Keep the existing fallback for search, idle notes, unmatched legacy
+  // entries and turns outside the loaded page. Claim only exact job IDs.
+  list._sendJobs = new Map();
   let block;
   const finish = () => {
     if (!block) return;
-    const { group, questions, instructions, notes, single } = block;
-    const counts = [];
-    if (questions) counts.push(T('질문·답변 {0}쌍', questions));
-    if (instructions) counts.push(T('지시·답변 {0}쌍', instructions));
-    if (notes) counts.push(T('AI 메모 {0}건', notes));
-    if (single) counts.push(T('메시지 {0}건', single));
-    const tag = document.createElement('span');
-    tag.className = 'send-tag';
-    tag.textContent = T('Send');
-    group.firstElementChild.append(tag, ' ' + counts.join(' · '));
-    // A single note posted to a conversation with no active job is itself
-    // the message. Keep it visible, as before.
-    if (block.idle && notes === 1)
-      group.replaceWith(group.lastElementChild);
+    const {group, idle} = block;
+    if (idle && group.children.length === 2) group.replaceWith(group.lastElementChild);
+    else savedSendSummary(group);
   };
   for (const row of list.querySelectorAll(':scope > .send-row')) {
     const e = row._entry, root = pageRoot(e.session_id) || e.session_id;
@@ -379,84 +407,142 @@ function groupSavedSends(list) {
       group.className = 'send-group';
       group.appendChild(document.createElement('summary'));
       row.before(group);
-      block = { root, group, idle, questions: 0, instructions: 0, notes: 0, single: 0 };
+      block = { root, group, idle };
     }
     const other = sendPartner(e);
-    if (other) {
-      const pair = sendPair(row, sendRow(other));
-      if (pair.firstElementChild.dataset.channel === 'question') block.questions++;
-      else block.instructions++;
-      block.group.appendChild(pair);
-    } else {
-      if (row.dataset.channel === 'note') block.notes++;
-      else block.single++;
-      block.group.appendChild(row);
-    }
+    const el = other ? sendPair(row, sendRow(other)) : row;
+    block.group.appendChild(el);
     if (state.f.text || state.openSends?.has(entryKey(e))) block.group.open = true;
+    if (state.sel && !state.f.text && e.inboxJob && !state.jobs[e.inboxJob]) {
+      if (!list._sendJobs.has(e.inboxJob)) list._sendJobs.set(e.inboxJob, []);
+      list._sendJobs.get(e.inboxJob).push(el);
+    }
   }
   finish();
 }
 
-// One activity deadline per card. Age a question and its reply together,
-// using delivery time even when a history poll or a replay rebuilds the card.
-const SEND_VISIBLE_MS = 30000, SEND_VISIBLE_GROUPS = 2;
+// Send rows are decorations between numbered steps. They never enter the
+// step array, pager totals, tool counts, command IDs or the shared journal.
+function sendSlot(el) {
+  const rows = el.classList.contains('send-pair') ? [...el.children] : [el];
+  const visible = rows.filter(r => !r.hidden);
+  const slot = { el, at: -Infinity, after: 0, count: visible.length };
+  for (const row of visible) {
+    const at = row._sendAt ?? Date.parse(row._entry.ts);
+    if (at < slot.at || (!Number.isFinite(at) && Number.isFinite(slot.at))) continue;
+    slot.at = at;
+    slot.after = row._stepCount || 0;
+    slot.receipt = row._entry._afterStep != null;
+  }
+  return slot;
+}
+function sendBoundary(slot, steps, start, fallback) {
+  // Journal time and step.at use the same server clock. Receipts without
+  // a server timestamp use the step count observed on arrival instead.
+  const elapsed = slot.at - start;
+  if (slot.receipt || !Number.isFinite(elapsed)) return fallback;
+  let lo = 0, hi = steps.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1, at = steps[mid]?.at;
+    if (!Number.isFinite(at)) return fallback;
+    if (at <= elapsed) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+function sendCount(box) {
+  const total = box._sendCount;
+  return total ? ' · ' + T('메시지 {0}건', total) : '';
+}
+function placeStepSends(box) {
+  // A journal refresh can replace or pair rows before this frame paints.
+  // The queued layout owns those nodes until the new slots are ready.
+  if (!box._sends?.length || box._feed?._sendPending) return;
+  const list = box.querySelector('.sl'), start = box._start || 0;
+  const end = start + STEP_PAGE_SIZE, last = box._steps.length <= end;
+  // Only top-level steps are anchors. A child stays inside its collapsible
+  // group, so a message to the parent stays visible after the group.
+  const anchors = new Map();
+  for (const row of list.querySelectorAll(':scope > .step, :scope > .sg > .step')) {
+    anchors.set(Number(row.dataset.n), row.closest('.sg') || row);
+  }
+  let next = null, cursor = end;
+  for (let i = box._sends.length - 1; i >= 0; --i) {
+    const {el, before} = box._sends[i];
+    if (before < start || (before >= end && !last)) {
+      el.remove();
+      continue;
+    }
+    while (cursor > before) next = anchors.get(--cursor) || next;
+    if (el.parentNode !== list || el.nextSibling !== next) list.insertBefore(el, next);
+    next = el;
+  }
+}
+function savedStepSends(box, record) {
+  const jobs = $('#list')._sendJobs;
+  const items = jobs?.get(record.jobId);
+  if (!items) return;
+  jobs.delete(record.jobId);
+  const groups = new Set(items.map(el => el.parentNode));
+  box._sends = items.map(sendSlot).sort((a,b) => a.at - b.at);
+  box._sendCount = box._sends.reduce((n,s) => n+s.count, 0);
+  // The messages remain readable even if loading the step detail fails.
+  box.querySelector('.sl').append(...box._sends.map(slot => slot.el));
+  for (const group of groups) savedSendSummary(group);
+}
 function queueLiveSends(feed) {
   if (!feed?.isConnected || feed._sendPending) return;
   feed._sendPending = true;
   queueMicrotask(() => {
     feed._sendPending = false;
-    arrangeLiveSends(feed);
+    if (feed.isConnected) arrangeLiveSends(feed);
   });
 }
-function arrangeLiveSends(feed, now = Date.now()) {
-  clearTimeout(feed._sendTimer);
-  feed._sendTimer = null;
-  if (!feed.isConnected) return;
-  let archive = feed.querySelector('.send-archive');
-  const visible = [...feed.children].filter(el => el.matches('.send-row,.send-pair'));
-  const slots = [...(archive?.lastElementChild.children || []), ...visible].map(el => {
-    const rows = el.classList.contains('send-pair') ? [...el.children] : [el];
-    return { el, count: rows.length, until: Math.max(...rows.map(r => r._sendAt)) + SEND_VISIBLE_MS };
-  }).sort((a,b) => a.until - b.until);
-  const old = [], recent = [];
-  let next = Infinity, total = 0;
-  for (const [i, slot] of slots.entries()) {
-    const { el, count, until } = slot;
-    if (until > now && i >= slots.length - SEND_VISIBLE_GROUPS) {
+function arrangeLiveSends(feed) {
+  const card = feed.closest('.card');
+  const job = card && state.jobs[card.id.slice(5)];
+  if (!job) return;
+  const running = job.status !== 'done', steps = job.steps || [];
+  feed._sendSteps = job.steps;
+  feed._awaitingStep = false;
+  const start = Date.parse(job.startedAt);
+  const elements = new Set();
+  for (const row of feed._sendRows) elements.add(row.closest('.send-pair') || row);
+  const slots = [...elements].map(sendSlot).sort((a,b) => a.at - b.at);
+  const past = [], recent = [];
+  let count = 0;
+  for (const slot of slots) {
+    const {el} = slot;
+    slot.before = sendBoundary(slot, steps, start, Math.min(slot.after, steps.length));
+    // Keep the current exchange together, including a late reply. An
+    // explicitly expanded body stays below until the reader closes it.
+    if (!slot.count || (running && (slot.before >= steps.length ||
+        (el.parentNode === feed && el.querySelector('.send-expand[aria-expanded=true]'))))) {
       recent.push(el);
-      next = Math.min(next, until);
-    } else if (el.parentNode === feed && el.querySelector('.send-expand[aria-expanded=true]')) {
-      recent.push(el); // keep a deliberately expanded body readable until collapsed
+      if (slot.count && slot.before >= steps.length) feed._awaitingStep = true;
     } else {
-      old.push(el);
-      total += count;
+      past.push(slot);
+      count += slot.count;
     }
   }
-  if (old.length) {
-    if (!archive) {
-      archive = document.createElement('details');
-      archive.className = 'send-group send-archive';
-      const summary = document.createElement('summary'), label = document.createElement('span');
-      label.className = 'send-tag';
-      label.textContent = T('Send');
-      summary.append(label, document.createTextNode(''));
-      archive.append(summary, document.createElement('section'));
-      feed.insertBefore(archive, visible[0]);
-    }
-    archive.firstElementChild.lastChild.textContent = ' ' + T('이전 메시지 {0}건', total);
-    const history = archive.lastElementChild;
-    for (const [i, el] of old.entries()) {
-      if (history.children[i] !== el) history.insertBefore(el, history.children[i] || null);
-    }
+  let next = null;
+  for (let i = recent.length - 1; i >= 0; --i) {
+    const el = recent[i];
+    if (el.parentNode !== feed || el.nextSibling !== next) feed.insertBefore(el, next);
+    next = el;
   }
-  if (archive && !old.length) archive.remove();
-  for (const [i, el] of recent.entries()) {
-    const prev = i ? recent[i-1] : old.length ? archive : null;
-    if (prev && prev.nextElementSibling !== el) prev.after(el);
-    else if (el.parentNode !== feed) feed.appendChild(el);
-  }
-  if (Number.isFinite(next)) feed._sendTimer = setTimeout(() => arrangeLiveSends(feed), next - now);
+  const box = past.length ? liveStepsBox(card, running) : card.querySelector('.steps');
+  if (!box) return;
+  box._feed = feed;
+  box._steps = steps;
+  box._sends = past.sort((a,b) => a.before - b.before);
+  box._sendCount = count;
+  const list = box.querySelector('.sl');
+  if (running && box.classList.contains('open')) stepsKeep(list, () => placeStepSends(box));
+  else placeStepSends(box);
+  stepsPaint(box, steps, running, running ? 0 : Date.parse(job.finishedAt) - start);
 }
+
 function putSentCopy(feed, entry) {
   const copy = sendRow({ ...entry, inboxJob: undefined }, true);
   copy.dataset.sendCopy = '1';
@@ -484,7 +570,7 @@ function restoreSentDeliveries() {
 // Step summaries are shared by all cards of one history read. Parse times
 // once. Keep response order for ties and fall back to scanning unordered logs.
 const chatStepTimes = new WeakMap();
-function chatStepMatch(records, entry) {
+function chatStepMatch(records, entry, sendJobs) {
   let groups = chatStepTimes.get(records);
   if (!groups) {
     groups = new Map();
@@ -516,8 +602,11 @@ function chatStepMatch(records, entry) {
     const { record: r, time } = rows[i];
     if (ordered && time > t+180000) break;
     const delta = Math.abs(time-t);
-    if (delta > 180000 || !(r.stepCount || r.steps?.length || r.versions?.length || r.command || r.worker)) continue;
+    if (delta > 180000) continue;
+    const hasSteps = r.stepCount || r.steps?.length || r.versions?.length || r.command || r.worker;
+    if (!hasSteps && !sendJobs?.has(r.jobId)) continue;
     const same = !!end && !!r.tail && norm(r.tail).endsWith(end);
+    if (!hasSteps && !same) continue;
     if (r.ok === false && !same) continue; // unmatched stopped turns have their own cards
     if ((same && !exact) || (same === exact && delta < distance)) {
       best = r;

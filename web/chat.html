@@ -443,7 +443,7 @@ function sendRow(e, sent = false) {
     };
     toggle.onclick = () => {
       expand(toggle.getAttribute('aria-expanded') !== 'true');
-      queueLiveSends(row.closest('.tools'));
+      queueLiveSends(row._feed);
     };
     expand(state.expandedSends?.has(entryKey(e)) || (!!state.f.text && row._raw.toLowerCase().includes(state.f.text)));
     row.append(' ', toggle);
@@ -460,9 +460,8 @@ function receiptKey(e) {
 }
 function putLiveSend(live, row) {
   const feed = live.querySelector('.tools');
-  for (const old of feed.querySelectorAll('[data-inbox-receipt]')) {
-    if (old.dataset.inboxReceipt === row._receipt) removeSendRow(old);
-  }
+  const old = liveSend(feed, 'inboxReceipt', row._receipt);
+  if (old) removeSendRow(old);
   appendLiveSend(feed, row);
   // The authenticated journal can fill the outgoing half after reload,
   // or replace a brief delivery receipt with the original text.
@@ -470,27 +469,35 @@ function putLiveSend(live, row) {
   if (peer) putSentCopy(feed, peer);
 }
 // A live receipt never enters the transcript. Match it only inside this
-// job's tools, even when a reply beats the history poll to the screen.
+// job, even when a reply beats the history poll to the screen.
 function appendLiveSend(feed, row) {
-  const stamp = Date.parse(row._entry.ts) - (state.sendSkew || 0);
-  row._sendAt = row._entry._arrived || (Number.isFinite(stamp) ? Math.min(Date.now(), stamp) : Date.now());
+  const job = state.jobs[feed.closest?.('.card')?.id.slice(5)];
+  row._stepCount = row._entry._afterStep ?? job?.steps?.length ?? 0;
+  row._sendAt = row._entry._arrived ?? Date.parse(row._entry.ts);
+  row._feed = feed;
+  const rows = feed._sendRows || (feed._sendRows = new Set());
   queueLiveSends(feed);
   const src = row._source;
   if (Number.isSafeInteger(src.number) && ['question','guidance','instruction','answer'].includes(src.channel)) {
     const answer = src.channel === 'answer';
     const reply = row._sent ? answer : !answer;
     const key = (reply ? 'reply:' : 'delivery:') + src.number;
-    const out = '[data-outbox-receipt="' + key + '"]';
-    const other = feed.querySelector(row._sent ? '[data-inbox-pair="' + key + '"]' : out);
+    const other = liveSend(feed, row._sent ? 'inboxPair' : 'outboxReceipt', key);
     if (row._sent) {
-      const previous = feed.querySelector(out);
+      const previous = liveSend(feed, 'outboxReceipt', key);
       if (previous && !row.dataset.sendCopy) return;
       row.dataset.outboxReceipt = key;
       // A delivery acknowledgement alone has no message body.
       if (!row._raw && !answer) row.hidden = true;
-      if (previous) { previous.replaceWith(row); return; }
+      if (previous) {
+        rows.delete(previous);
+        rows.add(row);
+        previous.replaceWith(row);
+        return;
+      }
     } else row.dataset.inboxPair = key;
     if (other) {
+      rows.add(row);
       const sent = row._sent ? row : other;
       const incoming = row._sent ? other._source : src;
       // The receipt may omit the other party. Reverse the known direction,
@@ -502,11 +509,11 @@ function appendLiveSend(feed, row) {
       request.promptSource = sent._source = promptSource;
       request.agent = incoming.agent || request.agent;
       sent.querySelector('.who').textContent = sendLabel(request);
-      const parent = other.parentNode, next = other.nextSibling;
-      parent.insertBefore(sendPair(other, row), next);
+      feed.appendChild(sendPair(other, row));
       return;
     }
   }
+  rows.add(row);
   feed.appendChild(row);
 }
 function putCard(list,c,e){
@@ -618,7 +625,7 @@ async function showDiff(cwd,file,anchor,ver,rel,sid){
 }
 document.addEventListener('click',ev=>{const a=ev.target.closest('a[data-diff]');if(a){ev.preventDefault();if(window.SidePane&&SidePane.openChange(a))return; /* the side pane (web/side-pane.js) shows the change and the file */showDiff(a.dataset.cwd,a.dataset.diff,a,a.dataset.ver||'',a.dataset.rel||'',a.dataset.sid||'')}});
 function render(reason) {
-  const opened = state.entryIndex?.deliveries.length ? [...document.querySelectorAll('#list .send-group[open] .send-row')] : [];
+  const opened = state.entryIndex?.deliveries.length ? [...document.querySelectorAll('#list .send-group[open] .send-row,#list .steps.open .send-row')] : [];
   state.openSends = new Set(opened.map(row => entryKey(row._entry)));
   state.expandedSends = new Set([...document.querySelectorAll('.send-row .send-expand[aria-expanded=true]')]
     .map(toggle => entryKey(toggle.closest('.send-row')._entry)));
@@ -626,7 +633,8 @@ function render(reason) {
   state.historyView = null;
   const list = $('#list');
   if (!routeViewReady() || (state.fresh && !state.sel)) {
-    for (const row of document.querySelectorAll('#live [data-inbox-job],#live [data-send-copy]')) removeSendRow(row);
+    list._sendJobs = null;
+    clearJournalSends();
   }
   if (!routeViewReady()) { list.innerHTML = T('<div class="empty">선택한 대화를 확인하는 중입니다. 대화 목록에서 다시 선택해 주세요.</div>'); return; }
   if (state.fresh && !state.sel) { freshView(list); return; }
@@ -646,7 +654,8 @@ function render(reason) {
     if ((reason === 'earlier' || reason === 'refresh') && previous?.root === view.root &&
         extendHistory(list,previous,view)) return;
   }
-  for (const row of document.querySelectorAll('#live [data-inbox-job],#live [data-send-copy]')) removeSendRow(row);
+  list._sendJobs = null;
+  clearJournalSends();
   const scroller = $('#scroll'), keepTop = state.atBottom ? null : scroller.scrollTop;
   const heights = keepTop && list.style && 'contentVisibility' in list.style ? historyHeights(list) : null;
   list.innerHTML = '';
@@ -2004,7 +2013,7 @@ function stepRow(s){const r=document.createElement('div');r.className='step '+s.
 function stepGroupEl(id){const g=document.createElement('div');g.className='sg';g.dataset.g=id;const l=document.createElement('div');l.className='sgl';g.appendChild(l);return g}
 function stepGroupIn(sl,id){for(const g of sl.children)if(g.classList.contains('sg')&&g.dataset.g===id)return g;const g=stepGroupEl(id);sl.appendChild(g);return g}
 function stepsBox(){const b=document.createElement('div');b.className='steps';b.innerHTML=T('<div class="sh" title="눌러서 펼치거나 접기"><span class="car">▶</span><span class="ttl"></span><span class="now"></span></div><div class="sl"></div>');b.querySelector('.sh').onclick=()=>b.classList.toggle('open');return b}
-function stepsPaint(b,steps,running,ms){const h=stepsHead(steps,running,ms);b.querySelector('.ttl').textContent=h.title;b.querySelector('.now').textContent=h.now?'· '+h.now:''}
+function stepsPaint(b,steps,running,ms){const h=stepsHead(steps,running,ms);b.querySelector('.ttl').textContent=h.title+sendCount(b);b.querySelector('.now').textContent=h.now?'· '+h.now:''}
 function stepPut(b,s){const sl=b.querySelector('.sl');const old=sl.querySelector('[data-n="'+s.n+'"]');const row=stepRow(s);if(old){if(old.classList.contains('more'))row.classList.add('more');old.replaceWith(row)}
   else if(s.parent)stepGroupIn(sl,s.parent).querySelector('.sgl').appendChild(row);
   else if(agentStep(s)){const g=stepGroupIn(sl,s.id);g.insertBefore(row,g.firstChild)}
@@ -2041,6 +2050,7 @@ function drawStepPage(box, steps, offset) {
   }
   list.replaceChildren(rows);
   box._start = offset;
+  placeStepSends(box);
 }
 
 function replaceStepRows(box, steps, changed) {
@@ -2156,6 +2166,8 @@ function paintPendingLive(j, card) {
     j.stepChanges = null;
     stepsPaint(box, j.steps, running, running ? 0 : new Date(j.finishedAt) - new Date(j.startedAt));
     j.stepsDirty = false;
+    const feed = card.querySelector('.tools');
+    if (feed?._sendRows && (feed._awaitingStep || feed._sendSteps !== j.steps)) queueLiveSends(feed);
   }
   if (j.bodyDirty) {
     paintStreamBody(card.querySelector('.body'), j.textAcc || '');
@@ -2179,7 +2191,7 @@ function drawActivity(feed, event) {
   if(event.receipt){
     const key=receiptKey(event.receipt);
     if(chatIndex(state,entryKey).deliveries.some(e=>e.inboxJob===event.receipt.inboxJob&&receiptKey(e)===key))return;
-    if([...feed.querySelectorAll('[data-inbox-receipt]')].some(row=>row.dataset.inboxReceipt===key))return;
+    if(liveSend(feed,'inboxReceipt',key))return;
     const row=sendRow(event.receipt);
     delete row.dataset.inboxJob;
     row.dataset.inboxReceipt=key;
@@ -2241,8 +2253,9 @@ function stepsOf(root) {
 }
 function historicalStepsBox(record) {
   const box = stepsBox(), head = box.querySelector('.sh'), title = box.querySelector('.ttl');
-  title.textContent = T('작업 과정 · {0}단계{1}', (record.stepCount || record.steps.length), (record.ms ? ' · ' + fmtMs(record.ms) : ''));
-  let drawn = false;
+  savedStepSends(box, record);
+  title.textContent = T('작업 과정 · {0}단계{1}', (record.stepCount || record.steps?.length || 0), (record.ms ? ' · ' + fmtMs(record.ms) : '')) + sendCount(box);
+  let drawn = !!box._sends && record.stepCount === 0 && !record.steps?.length;
   head.addEventListener('click', async () => {
     if (!box.classList.contains('open') || drawn) return;
     try {
@@ -2257,6 +2270,11 @@ function historicalStepsBox(record) {
       }
       record.steps = record.steps || await record.detailRequest;
       if (drawn || !box.isConnected || !box.classList.contains('open')) return;
+      if (box._sends) {
+        const start = record.started ? Date.parse(record.started) : Date.parse(record.ts) - record.ms;
+        for (const slot of box._sends) slot.before = sendBoundary(slot, record.steps, start, record.steps.length);
+        box._sends.sort((a,b) => a.before - b.before);
+      }
       replaceStepRows(box, record.steps);
       stepsPaint(box, record.steps, false, record.ms || 0);
       drawn = true;
@@ -2264,6 +2282,9 @@ function historicalStepsBox(record) {
       title.textContent = T('작업 과정을 불러오지 못했습니다 · 다시 펼쳐서 재시도');
     }
   });
+  if (box._sends && Array.from(box.querySelectorAll('.send-row')).some(row => state.openSends?.has(entryKey(row._entry)))) {
+    queueMicrotask(() => { if (box.isConnected && !box.classList.contains('open')) head.click(); });
+  }
   return box;
 }
 function refreshRecordedSteps(root, sid) {
@@ -2281,7 +2302,7 @@ function attachSteps(div,e){if(!e.session_id)return;div._stepEntry=e;
   div._stepLookup = lookup;
   lookup.then(recs=>{
     if(!div.isConnected || div._stepLookup !== lookup)return;
-    const best=chatStepMatch(recs,e);
+    const best=chatStepMatch(recs,e,$('#list')._sendJobs);
     if(!best)return;
     const key = JSON.stringify([best.session_id, best.ts, best.jobId || '']);
     if (div._stepKey && div._stepKey !== key) {
@@ -2291,7 +2312,7 @@ function attachSteps(div,e){if(!e.session_id)return;div._stepEntry=e;
     }
     div._stepKey = key;
     if(!div.querySelector('.commandJob'))renderCommandJob(div,best,true);
-    if((best.stepCount || (best.steps && best.steps.length)) && !div.querySelector('.steps')){
+    if((best.stepCount || best.steps?.length || $('#list')._sendJobs?.has(best.jobId)) && !div.querySelector('.steps')){
       div.insertBefore(historicalStepsBox(best),div.querySelector('.body'));
     }
     if(best.versions&&best.versions.length&&!div.querySelector('.turn-files-bar')){
@@ -2402,7 +2423,10 @@ function onEvent(type,d){
       event.receipt = oldReceipt(d.note, j);
       if (!event.receipt) event.sent = sentReceipt(d.note, j);
       const receipt = event.receipt || event.sent;
-      if (receipt) receipt._arrived = Date.now();
+      if (receipt) {
+        receipt._arrived = Date.now() + (state.sendSkew || 0);
+        receipt._afterStep = j.steps?.length || 0;
+      }
     }
     if (liveJobVisible(j)) {
       drawActivity(liveCard(j).querySelector('.tools'), event);
@@ -2417,6 +2441,8 @@ function onEvent(type,d){
   if(type==='job.done'){const c=liveCard(j);
     livePaints.delete(j);
     if(liveJobVisible(j))paintPendingLive(j,c);
+    const feed = c.querySelector('.tools');
+    if (feed?._sendRows) queueLiveSends(feed);
     const endCls=endClass(d);c.querySelector('.who').textContent=agentName(j.agent)+(d.ok?T(' · 완료'):'');if(!d.ok)endMark(c,endCls);
     const sb0=c.querySelector('.steps');if(sb0 && !liveJobVisible(j)){j.stepsDirty=true}else if(sb0){sb0.classList.remove('open');stepsPaint(sb0,j.steps||[],false,j.startedAt&&d.finishedAt?new Date(d.finishedAt)-new Date(j.startedAt):0)}
     refreshRecordedSteps(j.root || pageRoot(d.sessionId), d.sessionId);if(!d.ok&&state.sel&&state.stepCache&&liveJobVisible(j))delete state.stepCache[state.sel.root];if(!d.ok)state.endedAll=null; /* its record is new: drawEnded reads it */const pb=c.querySelector('button[data-preempt],button[data-parallel]');if(pb)pb.remove();const sb=c.querySelector('button[data-stopjob]');if(sb)sb.remove();if(!d.ok&&d.error){const t=c.querySelector('.tools');const row=document.createElement('div');row.className='endwhy '+endCls;row.textContent=(endCls==='failed'?'⚠ ':'')+endWhy(d);t.appendChild(row)}
@@ -2460,7 +2486,7 @@ function endedCard(r,ref){const cls=endClass(r);const div=document.createElement
   renderCommandJob(div,r,true);
   if(r.text)div.querySelector('.body').innerHTML=md(r.text);
   if(r.error){const row=document.createElement('div');row.className='endwhy '+cls;row.textContent=(cls==='failed'?'⚠ ':'')+endWhy(r);div.querySelector('.tools').appendChild(row)}
-  if(r.stepCount)div.insertBefore(historicalStepsBox(r),div.querySelector('.body'));
+  if(r.stepCount || $('#list')._sendJobs?.has(r.jobId))div.insertBefore(historicalStepsBox(r),div.querySelector('.body'));
   if(r.request){const rq=document.createElement('button');rq.className='sm';rq.textContent=T('같은 요청 다시 넣기');rq.title=T('이 답을 받은 요청 글을 입력칸에 넣습니다. 보내면 같은 대화에 새 턴으로 들어갑니다');div.querySelector('.meta').appendChild(rq);
     rq.onclick=()=>{const t=$('#text');t.value=userText(r.request).replace(/\n\n\[(첨부 파일|Attached files)\]\n[\s\S]*$/,'');fitText();draftSave();t.focus();toast(T('입력칸에 넣었습니다. 고친 뒤 보내면 됩니다'))}}
   div._raw=r.text||'';tidyCard(div);return div}

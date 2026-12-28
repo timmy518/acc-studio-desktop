@@ -462,48 +462,93 @@ try{
   check('two live cards use one bordered pair each',
     [workerId,leadId].every(id=>cardOf(id).querySelectorAll('.send-pair > [data-channel="guidance"] + [data-channel="answer"]').length===1));
   {
-   const feed = document.createElement('div');
-   feed.className='tools';
-   $('#live').appendChild(feed);
-   const now=Date.now();
-   const active=()=>[...feed.children].filter(el=>el.matches('.send-row,.send-pair'));
-   const past=()=>feed.querySelector('details.send-archive');
+   const jobId='timeline', startedAt=iso(41*60000), ms=Date.parse(startedAt);
+   onEvent('job.start',{...workerRoot,jobId,startedAt,text:'Read the timeline'});
+   const job=state.jobs[jobId], card=document.getElementById('live-'+jobId);
+   const feed=card.querySelector('.tools'), list=()=>card.querySelector('.sl');
+   const step=(n,at,state='done')=>({n,at,kind:'tool',tool:'Read',state,label:'file '+n});
+   const paint=async(...ss)=>{
+     for(const s of ss)onEvent('job.step',{jobId,step:s});
+     paintPendingLive(job,card);
+     await Promise.resolve();
+   };
    const row=(n,at,reply=false,text='Test exchange')=>sendRow({role:'user',agent:reply?'claude':'codex',summary:text,
-    ts:new Date(at).toISOString(),_arrived:at,
-    promptSource:{kind:'peer',agent:reply?'codex':'claude',channel:reply?'answer':'question',number:n}},reply);
-   for(let i=1;i<=18;i++){
-    appendLiveSend(feed,row(i,now-1000+i));
-    if(i!==1)appendLiveSend(feed,row(i,now-1000+i,true));
+     ts:new Date(ms+at).toISOString(),
+     promptSource:{kind:'peer',agent:reply?'codex':'claude',channel:reply?'answer':'question',number:n}},reply);
+   await paint(step(0,1,'run'));
+   for(let i=1;i<=3;i++) {
+     appendLiveSend(feed,row(i,10*i));
+     if(i!==1)appendLiveSend(feed,row(i,10*i+1,true));
    }
    await Promise.resolve();
-   check('only the newest two live exchanges remain visible during a burst of 35 rows',
-    active().length===2&&active().every(el=>el.matches('.send-pair'))&&!past()?.open&&
-    past()?.querySelectorAll('.send-row').length===31&&past()?.querySelector('summary').textContent.includes('31'));
-   arrangeLiveSends(feed,now+30000);
-   check('no recent message remains after the 30-second interval and no timer loops',
-    !active().length&&!past().open&&past().querySelectorAll('.send-row').length===35&&feed._sendTimer===null);
-   appendLiveSend(feed,row(1,now+30001,true));
-   arrangeLiveSends(feed,now+30002);
-   const revived=active()[0];
-   check('a late reply brings its expired question back together for one interval',
-    active().length===1&&revived.firstElementChild._source.number===1&&
-    revived.firstElementChild.dataset.channel==='question'&&revived.lastElementChild.dataset.channel==='answer'&&
-    past().querySelectorAll('.send-row').length===34);
-   arrangeLiveSends(feed,now+60001);
-   check('the question and its reply expire together exactly once',!active().length&&past().querySelectorAll('.send-row').length===36);
-   past().querySelector('summary').click();
-   check('older live messages are still available in a bounded, scrollable disclosure',
-    past().open&&getComputedStyle(past().lastElementChild).overflowY==='auto');
-   past().querySelector('summary').click();
-   appendLiveSend(feed,row(21,now+61000,false,'word '.repeat(63)));
-   const button=feed.querySelector(':scope > .send-row .send-expand');
+   await paint(step(0,1));
+   check('no age, burst or completion of the same command pushes a message out of the live feed',
+     feed.querySelectorAll('.send-row').length===5&&!list().querySelector('.send-row')&&!card.querySelector('.send-archive'));
+   await paint(step(1,40,'run'));
+   const order=()=>[...list().children].map(el=>el.dataset.n??'S'+(el._source||el.firstElementChild?._source)?.number).join(',');
+   check('a new step moves the three exchanges between the commands, without changing step numbers or counts',
+     order()==='0,S1,S2,S3,1'&&!feed.querySelector('.send-row')&&job.steps.length===2&&card.querySelector('.ttl').textContent.includes('5'),order());
+   appendLiveSend(feed,row(1,50,true));
+   await Promise.resolve();
+   check('a late reply finds its question even inside the step list, and the two move together',
+     order()==='0,S2,S3,1'&&feed.querySelectorAll('.send-pair > .send-row').length===2&&card.querySelectorAll('.send-row').length===6);
+   await paint(step(1,40),step(2,60));
+   check('the linked reply takes its place before the next command',order()==='0,S2,S3,1,S1,2',order());
+   appendLiveSend(feed,row(21,70,false,'word '.repeat(63)));
+   const button=feed.querySelector('.send-expand');
    button.click();
-   arrangeLiveSends(feed,now+92000);
-   check('an explicitly opened text stays put while reading',active().length===1);
+   await paint(step(3,80));
+   check('an explicitly opened text stays put while reading',feed.contains(button)&&button.getAttribute('aria-expanded')==='true');
    button.click();
-   arrangeLiveSends(feed,now+92001);
-   check('collapsing a long expired message releases it to the archive',!active().length);
-   feed.remove();
+   await Promise.resolve();
+   check('closing a long text restores its place in the step list',list().contains(button)&&order().endsWith('2,S21,3'),order());
+   const snapshot=Array.from({length:102},(_,i)=>step(i,100*i+1));
+   restoreLiveSnapshot(job,card,{steps:snapshot});
+   await Promise.resolve();
+   const select=card.querySelector('.step-pages select');
+   const choose=n=>{select.selectedIndex=n;select.dispatchEvent(new Event('change'))};
+   check('replay uses server times, preserving the real page count',select.options.length===2&&list().querySelectorAll('.step').length===2&&!card.querySelector('.send-row'));
+   appendLiveSend(feed,row(21,10050,true));
+   await Promise.resolve();
+   check('a reply can reach a question on the previous page once',order()==='100,S21,101'&&list().querySelectorAll('.send-row').length===2,order());
+   choose(0);
+   check('old page shows each earlier message once',list().querySelectorAll('.send-row').length===6&&order().startsWith('0,S2,S3,S1,1,'),order());
+   appendLiveSend(feed,row(31,10150));
+   await paint(step(102,10201));
+   check('a pinned reader stays on the same page without an extra row in the feed',
+     select.selectedIndex===0&&!feed.querySelector('.send-row')&&list().querySelectorAll('.send-row').length===6);
+   choose(1);
+   check('the latest page contains the new item once',order()==='100,S21,101,S31,102',order());
+   appendLiveSend(feed,row(32,10300));
+   onEvent('job.done',{jobId,ok:true,finalText:'Review complete',finishedAt:new Date(ms+10400).toISOString()});
+   await Promise.resolve();
+   check('finishing flushes the last message, with no extra command or archive',
+     order()==='100,S21,101,S31,102,S32'&&job.steps.length===103&&!feed.querySelector('.send-row')&&!card.querySelector('.send-archive'),order());
+   card.remove();dropLiveUser(jobId);delete state.jobs[jobId];
+  }
+  {
+   const jobId='real-receipt';
+   onEvent('job.start',{...workerRoot,jobId,text:'Check receipts'});
+   const j=state.jobs[jobId], card=document.getElementById('live-'+jobId);
+   const sendStep=async step=>{
+     onEvent('job.step',{jobId,step});paintPendingLive(j,card);await Promise.resolve();
+   };
+   await sendStep({n:0,at:0,kind:'tool',tool:'Agent',id:'child',label:'Worker',state:'run'});
+   receipt(jobId,'Question #292 received · Claude: Can you check this?');
+   receipt(jobId,'Question #292 received · Claude: Can you check this?');
+   await sendStep({n:1,at:10,kind:'tool',tool:'Read',label:'read',parent:'child'});
+   check('live arrival order is respected despite clock skew and a collapsed child group',
+     !!card.querySelector('.sl > .sg + .send-row')&&card.querySelectorAll('.send-row').length===1);
+   receipt(jobId,'↩ Answered Question #292: Confirmed.');
+   await sendStep({n:2,at:20,kind:'think',label:'Review'});
+   check('an immediate reply and a step in the same frame stay paired outside the nested group',
+     !!card.querySelector('.sl > .sg + .send-pair + .step.think')&&card.querySelectorAll('.send-row').length===2);
+   receipt(jobId,'Question #292 received · Claude: Can you check this?');
+   receipt(jobId,'↩ Answered Question #292: Confirmed.');
+   await Promise.resolve();
+   check('receipt replay after moving to steps adds no extra row and does not revive an old pair',
+     card.querySelectorAll('.sl .send-row').length===2&&!card.querySelector('.tools .send-row'));
+   card.remove();dropLiveUser(jobId);delete state.jobs[jobId];
   }
 
   {
@@ -610,6 +655,46 @@ try{
   check('a Send pair counts as one historical item',!allPairs().length&&!!$('#list .earlier-history'));
   showEarlierHistory();
   check('earlier history never splits the pair',allPairs().length===1&&$('#list .send-group .send-pair')?.children.length===2);
+  state.entries=[];state.lastTs='';state.historyShown=60;
+  const answerEntry={role:'assistant',session_id:'sess-q',agent:'codex',ts:iso(45*60000+10),summary:'Finished the review'};
+  const entrySteps=[{n:0,at:0,kind:'tool',tool:'Read',label:'Read file'},{n:1,at:6,kind:'tool',tool:'Bash',label:'Test'}];
+  window.fakeSteps=[{jobId:'receive',session_id:'sess-q',ms:10,ts:answerEntry.ts,tail:answerEntry.summary,stepCount:2}];
+  fakeTurns.receive=entrySteps;
+  delete state.stepCache[state.sel.root];
+  mergeEntries([q1,n1,answerEntry,{...n1,ts:iso(45*60000+4),inboxJob:'other-turn',summary:'different job'}],[[0,reply1]]);
+  const callsBefore=stepCalls.filter(s=>s.includes('view=turn')).length;
+  render();await tick();
+  const history=()=>$('#list .card.codex .steps');
+  check('matched finished job absorbs only its own sends, with no eager detail request',
+    history()?.querySelectorAll('.send-row').length===3&&!history().classList.contains('open')&&
+    stepCalls.filter(s=>s.includes('view=turn')).length===callsBefore&&
+    sendBlock()?.querySelectorAll('.send-row').length===1&&sendBlock().textContent.includes('different job'),$('#list').textContent);
+  history().querySelector('.sh').click();await tick();
+  const timeline=()=>[...history().querySelector('.sl').children].map(el=>el.dataset.n||el.dataset.channel||el.className);
+  check('saved messages are interleaved by server time with intact pairs and original step numbers',
+    timeline().join(',')==='0,note,send-pair,1'&&allPairs().length===1&&entrySteps.length===2,timeline());
+  render();await tick();
+  check('rebuilding a saved card keeps the list open with one copy and the same order',
+    history().classList.contains('open')&&timeline().join(',')==='0,note,send-pair,1'&&allPairs().length===1);
+  state.entries=[];state.lastTs='';
+  window.fakeSteps=[{...fakeSteps[0],stepCount:0,steps:undefined}];delete state.stepCache[state.sel.root];
+  const beforeEmpty=stepCalls.length;
+  mergeEntries([n1,answerEntry]);render();await tick();
+  if(!history()?.classList.contains('open'))history()?.querySelector('.sh').click();
+  check('a matched turn without commands shows its note without loading nonexistent steps',
+    history()?.querySelector('.send-row')?._raw===n1.summary&&!sendBlock()&&
+    !stepCalls.slice(beforeEmpty).some(s=>s.includes('view=turn')));
+  window.fakeSteps=[{...fakeSteps[0],stepCount:2}];delete state.stepCache[state.sel.root];
+  delete fakeTurns.receive;
+  render();await tick();
+  if(!history()?.classList.contains('open'))history()?.querySelector('.sh').click();
+  await tick();
+  check('messages are still readable when the saved steps cannot load',
+    history()?.querySelector('.send-row')?._raw===n1.summary&&history().querySelector('.ttl').textContent.includes('다시'),
+    [history()?.textContent,stepCalls.slice(-4),fakeSteps]);
+  fakeTurns.receive=entrySteps;
+  history().querySelector('.sh').click();history().querySelector('.sh').click();await tick();
+  check('retry inserts the same note once',timeline().join(',')==='0,note,1',timeline());
  }
  check('No browser runtime errors',testErrors.length===0,testErrors);
 }catch(e){results.push({name:'test exception',ok:false,info:e.stack})}

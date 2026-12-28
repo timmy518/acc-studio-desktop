@@ -363,13 +363,13 @@ Both running cards show **Send** rows for questions between models, relayed requ
 
 Each reply is indented directly below the question or instruction with the same number, even if other messages arrived in between. Compare the two running cards in the [lead mode example](lead-mode.md#following-and-stopping-work). Delivery failures appear in the activity log.
 
-A running card keeps the two most recent exchanges in view. Older messages and exchanges whose last message arrived at least 30 seconds ago are available under **Earlier messages**. A late reply brings the original question or instruction back with it for another 30 seconds. Text you opened with **Show full text** stays visible while you read.
+New **Send** messages stay at the bottom of the card until the next step starts. They then move just above that step in the **Working** list. A late reply brings the original question or instruction back to the bottom. The pair moves into the list in order of reply time at the next step. While work continues, text you opened with **Show full text** stays in place until you collapse it.
 
 <p align="center">
-  <img src="../images/en/dark/chat-send-earlier.png" alt="The running card shows the instruction and reply under 2 earlier messages after 30 seconds" width="100%">
+  <img src="../images/en/dark/chat-send-earlier.png" alt="The lead’s guidance and the worker’s reply appear just above the next command" width="100%">
 </p>
 
-After the turn, consecutive **Send** messages fold into one line. Select it to read the exchanges and notes. Select it again to collapse them. When two conversations exchange messages, you can read the pair in either conversation. Older messages without a clear match appear separately.
+Expand **Steps** after the turn to review exchanges and notes. The header counts messages separately from commands. If the matching turn is missing or has yet to load, select the **Send** line shown below to read the messages. When two conversations exchange messages, you can read the pair in either conversation.
 
 <p align="center">
   <img src="../images/en/dark/chat-send-folded.png" alt="One question and two instructions with replies folded into a single Send line" width="100%">

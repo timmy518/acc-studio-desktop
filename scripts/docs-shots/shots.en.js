@@ -135,7 +135,7 @@ module.exports = {
   'chat-lead-mobile': { title: 'Lead mode on a phone', desc: 'Assign different roles and reasoning efforts to the same model on a phone.' },
   'chat-lead-composer': { title: 'Lead mode · before sending', desc: 'Check or change the lead and worker count, or turn off lead mode.' },
   'chat-lead-running': { title: 'Lead mode · automatic assignments', desc: 'Each assignment shows its model, effort, difficulty and selection reason. Both cards group the lead’s guidance with the first worker’s reply.' },
-  'chat-send-earlier': { title: 'Earlier messages on a running card', desc: 'The guidance and reply fold together 30 seconds after the last message. Select the earlier messages to read them again.' },
+  'chat-send-earlier': { title: 'An exchange in the step list', desc: 'When the worker starts the next command, the guidance and reply move from the bottom of the card to just above that command.' },
   'chat-composer-multi': {
     title: 'Composer · multiple models',
     desc: '"Multiple models" pressed. The model tabs on the first row add or remove a receiving model (a chosen tab has a √); the second row has a "■ model · effort ▾" button per chosen model (■ in that model\'s colour), with "↯ Ultracode" after Claude\'s. The line about the conversation it sends to names the models too.'

@@ -69,7 +69,7 @@ Work history separates requests from different senders even if the same model re
 
 Tell another model “Tell the lead to keep the project public” to [relay your original request](agent-tools.md#send_to_conversation). The lead’s guidance and the worker’s reply share a message number. In the example below, **#14** identifies the message and **Codex #1** identifies the worker.
 
-Both cards show the text of the lead’s guidance while the worker is preparing a reply. When the worker replies, the cards group it with the guidance. A green line connects the pair, with the reply indented below the instruction. Worker numbers and arrows distinguish participants even when they use the same model. To read the exchange again, expand **Earlier messages** after 30 seconds or **Send** after the turn ends. Answer [questions addressed to you](screens.md#notices-and-questions-for-you) above the composer.
+Both cards show the text of the lead’s guidance while the worker is preparing a reply. When the worker replies, the cards group it with the guidance. A green line connects the pair, with the reply indented below the instruction. Worker numbers and arrows distinguish participants even when they use the same model. On each card, the exchange moves above the next step when it starts. Expand **Steps** after the turn to read it again. Answer [questions addressed to you](screens.md#notices-and-questions-for-you) above the composer.
 
 <p align="center">
   <img src="../images/en/dark/chat-relay.png" alt="Send history grouping a relayed request, lead guidance and a question with their replies" width="100%">

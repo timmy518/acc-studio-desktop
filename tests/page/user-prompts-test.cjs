@@ -207,12 +207,9 @@ async function run() {
     const ack=await request('/api/agent/reply',{id:q.messageId,message:'Finished.'},key,jobId);
     assert.ok(ack.ok);
     await page.reload();
-    const archive = live.locator('.send-archive');
-    await archive.locator('.send-row[data-channel=note]').waitFor({state:'attached'});
-    assert.equal(await nrow.isVisible(),false);
-    assert.equal(await live.locator('.tools > .send-pair').count() <= 2,true);
-    await archive.locator('summary').tap();
     await nrow.waitFor();
+    assert.equal(await live.locator('.send-archive').count(),0);
+    assert.equal(await live.locator('.tools > .send-row[data-channel=note]').count(),1);
     await live.locator('.send-row[data-channel=question]').waitFor();
     // The second answer may be delivered after the reload. Both jobs
     // recover the full pair, replacing receipts without adding inputs.

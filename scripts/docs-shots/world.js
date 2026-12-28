@@ -583,7 +583,8 @@ ul{list-style:none;margin:0;padding:0;background:#fff;border:1px solid #e3e6ec;b
         answer: lang === 'en' ? 'I sent the result.' : '검사 결과를 전했습니다.' },
       { match: REQ.command, agent: 'claude', steps: [{ workers, guidance: D.relay.guidance }], answer: lang === 'en' ? 'Both checks passed.' : '두 항목을 확인했습니다.' },
       ...workers.map((w, i) => ({ match: w.instruction, agent: w.agent, guidanceReply: i === 0 ? D.relay.answer : '',
-        steps: [{ hold: 'lead-demo' }], answer: lang === 'en' ? 'Checked.' : '확인했습니다.' })),
+        steps: [...(i === 0 ? [{ hold: 'lead-step' }, { read: 'src/cart.js' }, { exec: 'npm test', out: '12 passed' }] : []),
+          { hold: 'lead-demo' }], answer: lang === 'en' ? 'Checked.' : '확인했습니다.' })),
       { match: REQ.fix, agent: 'claude', steps: [
         { think: S.fix.think },
         { grep: 'subtotal', path: 'src', out: 'src/cart.js:2:function subtotal(items) {\nsrc/cart.js:13:  return applyCoupon(subtotal(items), coupon);' },
