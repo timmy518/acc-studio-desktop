@@ -70,6 +70,21 @@ const usagePanel = (custom = false) => [...panel('#usageBtn'), { eval: `(async (
     for (let n = 0; n < 100 && state.usage.range.span !== 7; n++) await new Promise(r => setTimeout(r, 50));
     if (state.usage.range.span !== 7 || document.querySelector('#usageDays').value !== 'custom') throw Error('Custom dates were not applied');
     document.querySelector('#usageDaily').open = true;
+    const note = document.querySelector('#usagePlanner');
+    if (!note) throw Error('Planner rate explanation missing');
+    if (document.querySelector('#usagePanel').getBoundingClientRect().bottom > innerHeight)
+      throw Error('The Usage panel extends below the capture area');
+    const rows = [...note.nextElementSibling.querySelectorAll('tr')];
+    for (const name of ['Orchestrator (Carbon)', 'Orchestrator (Neon)', 'Orchestrator (Argon)', 'claude-opus-5-6']) {
+      const priced = rows.find(row => row.querySelector('th')?.textContent.includes(name) && !row.matches('.usub'));
+      if (!priced?.lastElementChild.textContent.includes('$')) throw Error('Missing estimate for ' + name);
+    }
+    const sub = rows.find(row => row.matches('.usub') && row.querySelector('th')?.textContent.includes('claude-opus-5-6'));
+    if (sub?.lastElementChild.textContent !== '$0.96') throw Error('Opus subagent estimate missing');
+    const label = sub.querySelector('.usage-model-name');
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    if (range.getClientRects().length !== 1) throw Error('Opus model ID is split across lines');
   }
   const row = [...document.querySelectorAll('#usagePanel table.u tr')].find(tr => tr.querySelector('th')?.textContent.includes('gpt-6.3-astra'));
   if (!row || !row.lastElementChild.textContent.includes('$')) throw Error('Astra estimate missing from the usage panel');
@@ -607,9 +622,12 @@ return [
     prep: [{ click: '#settingsBtn', wait: 800 }, { waitFor: '#spTermRow', ms: 8000, wait: 0 }, { waitFor: '#spBrowserRow', ms: 8000 }],
     clip: [{ sel: '#settingsPanel > h3', text: ui('옆 패널') }, { sel: '#spTermRow' }, { sel: '#spBrowserRow' }], pad: 8,
     desc: '⚙ 설정의 「옆 패널」 묶음. 「다른 기기에서 터미널 입력 허용」과 「다른 기기에서 브라우저 조작 허용」(둘 다 기본 꺼짐)과 각 설명. 켤 때 한 번 묻고, 이 PC에서 연 창에서만 바꿀 수 있습니다. 이 PC에 터미널을 띄울 방법(node-pty나 Codex CLI)이 없으면 터미널 줄이, Chrome도 Chromium도 없으면 브라우저 줄이 나오지 않습니다.' },
-  // taken late, after chat-steps-subagent: its subagent fills the subagent rows
-  { name: 'chat-panel-usage', title: '사용량 패널', url: '/', prep: usagePanel(true), clip: '#drawer > .panel', pad: 0, height: 3600, late: true,
+  // Keep the usage panel and its close-up on the same set of demo turns.
+  { name: 'chat-panel-usage', title: '사용량 패널', url: '/', prep: usagePanel(true), clip: '#drawer > .panel', pad: 0, height: 4600, late: true,
     desc: '맨 위에 도구별 구독 한도와 사용률, 오늘·최근 7일·전체 비교표, 최근 7일 API 환산액이 보입니다. 그 아래에서 한국 시간 기준 7일을 직접 선택해 토큰과 환산액을 일별·모델별로 확인한 모습입니다.' },
+  { name: 'chat-usage-models', title: '사용량 · 모델별 API 환산액', url: '/', prep: usagePanel(true), height: 4600, late: true,
+    clip: [{ sel: '#usageReport h3:has(+ #usagePlanner)' }, { sel: '#usagePlanner + .tw' }], pad: 8,
+    desc: 'Orchestrator는 기획 모델별로 환산합니다. Opus 5.6 본 대화와 하위 작업은 두 줄로 나누어 보여 줍니다.' },
   { name: 'chat-panel-schedule', title: '예약 패널', url: '/', prep: panel('#schedBtn'), clip: '#drawer > .panel', pad: 0, height: 1300,
     desc: '예약: 정한 시각에 지시를 실행하는 예약(시연: 평일 09:00 「아침 테스트 점검」)과 하루 한 번 다이제스트.' },
   { name: 'chat-panel-team', title: '팀 패널', url: '/', prep: panel('#teamBtn'), clip: '#drawer > .panel', pad: 0, height: 1300,

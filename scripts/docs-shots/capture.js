@@ -157,6 +157,18 @@ function writeDemoFiles(st, project) {
   // The temporary demo ledger spans a week, including one quiet day.
   const past = [4, 7, 0, 9, 6, 12].flatMap((count, day) =>
     Array.from({ length: count }, (_, n) => {
+      // Keep the three Orchestrator estimates and the Opus split reproducible even
+      // when only the Usage screenshots are requested. All data is synthetic.
+      if (day === 5 && n < 4) {
+        const sample = { ts: iso((day - 6) * 86400000 + n * 1000), kind: 'chat', ms: 4200 };
+        if (n < 3) return JSON.stringify({ ...sample, agent: 'antigravity',
+          model: ['gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator', 'gemini-pro-orchestrator-argon'][n],
+          input: 32000 + n * 5000, cached: 400000, output: 8000 + n * 1200 });
+        const model = 'claude-opus-5-6';
+        const extra = { n: 2, input: 100000, cached: 1000000, cache_write: 50000, cw5m: 20000, output: 1000 };
+        return JSON.stringify({ ...sample, agent: 'claude', model, input: 80000, cached: 0, output: 4000,
+          cost: 121.36, sub: { ...extra, models: { [model]: extra } } });
+      }
       const [agent, model] = [['codex', 'gpt-6.3-astra'], ['claude', 'claude-opus-5-5'],
         ['antigravity', 'gemini-4-neon-high']][(n + day) % 3];
       return JSON.stringify({ ts: iso((day - 6) * 86400000), agent, model, kind: 'chat',

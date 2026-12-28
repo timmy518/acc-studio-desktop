@@ -36,6 +36,20 @@ const usageApi = require('../../src/server/usage').createUsage({
 });
 const usage = usageApi.usageReport(14);
 const emptyDay = usageApi.usageReport({from:'2024-02-29',to:'2024-02-29'});
+// A separate report keeps the original Astra totals independent of the pricing fixtures.
+const costSample = () => {
+  const ts = new Date().toISOString(), model = 'claude-opus-5-6';
+  const side = { n: 2, input: 100000, cached: 1000000, cache_write: 50000, cw5m: 20000, output: 1000 };
+  const rows = [
+    { agent: 'claude', ts, model, input: 80000, output: 4000, cost: 121.36, sub: { ...side, models: { [model]: side } } },
+    ...['gemini-pro-orchestrator', 'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator-argon']
+      .map(name => ({ agent: 'antigravity', model: name, ts, input: 1e6, cached: 1e6, output: 1e6 }))
+  ];
+  return require('../../src/server/usage').createUsage({
+    getUsageLog: () => rows, getChildUsage: () => [], asAgent: a => a, getLimitsReport: () => ({}),
+    claudeModelName: require('../../src/server/claude-cli').claudeModelName
+  }).usageReport(14);
+};
 const pre = `<script>
 window.testErrors=[];window.addEventListener('error',e=>testErrors.push(e.message));
 localStorage.clear();
@@ -46,6 +60,7 @@ window.EventSource=class {constructor(){this.handlers={}}addEventListener(name,f
 window.fetch=async(url,opts)=>{
  let data={};
  if(url==='/api/sessions')data={sessions:testConvs};
+ else if(window.pricingTest&&url.startsWith('/api/usage?'))data=${JSON.stringify(costSample())};
  else if(url==='/api/usage?from=2024-02-29&to=2024-02-29')data=${JSON.stringify(emptyDay)};
  else if(url==='/api/usage?days=7')data=${JSON.stringify(usageApi.usageReport(7))};
  else if(url.startsWith('/api/usage?'))data=${JSON.stringify(usage)};
@@ -214,6 +229,25 @@ try{
  check('live updates preserve day and chart positions',dailyAt>0&&$('#usageDaily .tw').scrollTop===dailyAt&&$('#usageReport .bars').parentElement.scrollLeft===0,dailyAt);
  $('#usageClose').click();await tick();$('#usageBtn').click();await tick();
  check('reopening starts at limits with the date selection preserved',drawer.scrollTop===0&&R($('#usageOverview h3')).bottom<innerHeight&&options.value==='14',[drawer.scrollTop,R($('#usageOverview h3')).top,options.value]);
+ window.pricingTest=true;
+ await loadUsage();
+ const plannerNote=$('#usagePlanner');
+ const priceRows=[...document.querySelectorAll('#usagePlanner + .tw tr')];
+ const estimated=(name,sub=false)=>priceRows.find(row=>row.classList.contains('usub')===sub&&row.cells[0]?.textContent.includes(name))?.cells[5]?.textContent;
+ const notes=$('#usageReport').textContent;
+ check('localized Claude cost notes explain tool charges and zero-agent usage',
+   notes.includes(en?'agent count is zero':'에이전트 수가 0')&&
+   notes.includes(en?'can include tool charges':'도구 요금이 포함될 수 있습니다')&&
+   notes.includes(en?'no separate tool fees':'별도 도구 요금을 더하지 않습니다'));
+ check('localized planner estimate basis',plannerNote?.textContent.includes(en?'planner':'기획 모델')&&plannerNote.scrollWidth<=plannerNote.clientWidth+1);
+ check('Orchestrator prices and planner labels',estimated('Orchestrator (Neon)')==='$18.15'&&
+   estimated('Orchestrator (Carbon)')==='$24.20'&&estimated('Orchestrator (Argon)')==='$24.20');
+ const opusLabels=[...document.querySelectorAll('.usage-models .usage-model-name')].filter(el=>el.textContent==='claude-opus-5-6');
+ check('Opus 5.6 totals include the subagents exactly once',opusLabels.length===2&&estimated('claude-opus-5-6')==='$0.40'&&
+   estimated('claude-opus-5-6',true)==='$0.96'&&figures().at(-1)==='$67.91',figures());
+ window.pricingTest=false;
+ await loadUsage();
+ check('planner note goes away when the report changes',!$('#usagePlanner')&&figures().at(-1)==='$0.11');
  check('no browser errors',testErrors.length===0,testErrors);
 }catch(e){results.push({name:W+'px: test exception',ok:false,info:String(e&&e.stack||e)})}
 parent.postMessage({width:W,results},'*');

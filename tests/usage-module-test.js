@@ -22,6 +22,7 @@ function fixture() {
   };
   const codexChildren = { children: new Map(), lineage: id => state.lineages.get(id) };
   const names = {
+    'claude-opus-5-6': 'Opus 5.6', 'claude-sonnet-5-6': 'Sonnet 5.6',
     'claude-opus-5-5': 'Opus 5.5', 'claude-haiku-5-5': 'Haiku 5.5', 'claude-haiku-4-5': 'Haiku 4.5',
     haiku: 'Haiku', 'unknown': 'Unknown'
   };
@@ -175,6 +176,103 @@ test('Astra applies the long price only to individual calls above 272000 input t
   assert.equal(sol.long_context, undefined);
   near(api.apiEquivalent(sol), 0.61);
 });
+
+test('Opus 5.6 prices cache writes by duration and avoids charging the opening balance of a resumed session', () => atFixedTime(() => {
+  const { api, state } = fixture();
+  const model = 'claude-opus-5-6';
+  const million = { input: 1e6, cached: 1e6, cache_write: 1e6, output: 1e6 };
+  near(api.claudeTokenCost(rec({ ...million, model })), 32.2);
+  near(api.claudeTokenCost(rec({ ...million, model, cw5m: 1e6 })), 29.2);
+  near(api.claudeTokenCost(rec({ ...million, model: 'claude-sonnet-5-6', cw5m: 1e6 })), 14.6);
+  near(api.apiEquivalent(rec({ ...million, agent: 'antigravity', model: model + '-high' })), 32.2);
+  const session = { model, session_id: 'fork', account: 'primary' };
+  const first = rec({ ...session, ts: PREVIOUS, cost: 350, input: 5000, cached: 3e6, cache_write: 500000, output: 3000 });
+  const next = rec({ ...session, cost: 350.35, cached: 1500000 });
+  state.log = [first, next];
+  const prices = api.claudeTurnCosts();
+  near(prices.get(first), 4.68);
+  near(prices.get(next), 0.35);
+  const report = api.usageReport(1);
+  near(report.totals.selected.claude.cost, 0.35);
+  near(report.totals.all.claude.cost, 5.03);
+  near(api.accountUsage()['claude:primary'].cost, 5.03);
+  assert.equal(first.cost, 350);
+}));
+
+test('Opus 5.6 main and side calls share a single turn cost in every breakdown', () => atFixedTime(() => {
+  const { api, state } = fixture();
+  const model = 'claude-opus-5-6', t = { input: 100000, cached: 1e6, cache_write: 50000, cw5m: 20000, output: 1000 };
+  const sub = { n: 2, ...t, models: { [model]: { n: 2, ...t } } };
+  const common = { account: 'local', session_id: 'resumed', model, input: 100000, sub };
+  // $0.96 outside the main loop + $0.40 of main input. The first result includes $120 from before this window.
+  state.log = [rec({ ...common, cost: 121.36 }), rec({ ...common, cost: 122.72 })];
+  near(api.subTokenCost(state.log[0]), 0.96);
+  const u = api.usageReport(1);
+  for (const row of [u.days[0], u.totals.selected, u.totals.today, u.totals.week, u.totals.all]) {
+    near(row.claude.cost, 0.8);
+    near(row.claude_sub.cost, 1.92);
+    assert.equal(row.claude_sub.agents, 4);
+    assert.equal(row.claude_sub.priced, 2);
+  }
+  near(u.models.find(m => m.model === model && !m.sub).cost, 0.8);
+  near(u.models.find(m => m.model === model && m.sub).cost, 1.92);
+  near(api.accountUsage()['claude:local'].cost, 2.72);
+  // A compaction can have tokens without starting an agent.
+  state.log = [rec({ ...common, sub: { ...t, n: 0, models: { [model]: t } } })];
+  const side = api.usageReport(1).totals.selected.claude_sub;
+  assert.equal(side.agents, 0);
+  near(side.cost, 0.96);
+}));
+
+test('Gemini Orchestrator uses each planner rate once on the combined token counts', () => atFixedTime(() => {
+  const { api, state } = fixture();
+  const row = model => rec({ agent: 'antigravity', model, input: 1e6, cached: 1e6, output: 1e6, account: 'cloud' });
+  const id = 'gemini-pro-orchestrator';
+  const models = [[id, 24.2], [id + '-neon', 18.15], [id + '-argon', 24.2]];
+  for (const [model, expected] of models) {
+    near(api.apiEquivalent(row(model)), expected);
+    near(api.apiEquivalent(row(model + '-high')), expected);
+  }
+  assert.equal(api.apiEquivalent(row(id + '-unknown')), null);
+  assert.equal(api.apiEquivalent({ ...row(id), agent: 'codex' }), null);
+  assert.equal(api.apiEquivalent({ ...row(id), input: 0, cached: 0, output: 0 }), null);
+  assert.equal(api.apiEquivalent({ ...row(id), cache_write: 500 }), null);
+  state.log = models.map(([name]) => row(name));
+  const u = api.usageReport(1);
+  for (const [model, expected] of models) near(u.models.find(m => m.model === model).cost, expected);
+  for (const group of [u.days[0], u.totals.today, u.totals.week, u.totals.all, u.totals.selected]) {
+    near(group.antigravity.cost, 66.55);
+    assert.equal(group.antigravity.priced, 3);
+  }
+  near(api.accountUsage()['antigravity:cloud'].cost, 66.55);
+}));
+
+test('a Claude result with zero API time and zero tokens only sets the session balance', () => atFixedTime(() => {
+  const { api, state } = fixture();
+  const turn = (cost, extra) => rec({ session_id: 'resumed', account: 'test', api_ms: 0, cost, ...extra });
+  const work = { api_ms: 10, input: 100000 };
+  const side = { input: 100000, n: 1 };
+  const sub = { ...side, models: { 'claude-opus-5-6': side } };
+  state.log = [
+    turn(80), turn(80.4, work), turn(81.4), turn(81.8, work),
+    turn(2), turn(0), turn(2.4, work), turn(2.8, { sub }),
+    turn(3.2, { input: 100000 }),
+  ];
+  const before = JSON.stringify(state.log);
+  const prices = api.claudeTurnCosts();
+  const expected = [null, 0.4, null, 0.4, null, null, 0.4, 0.4, 0.4];
+  state.log.forEach((r, i) => expected[i] === null ? assert.equal(prices.get(r), null) : near(prices.get(r), expected[i]));
+  const totals = api.usageReport(1).totals.selected;
+  near(totals.claude.cost, 1.6);
+  near(totals.claude_sub.cost, 0.4);
+  near(api.accountUsage()['claude:test'].cost, 2);
+  assert.equal(JSON.stringify(state.log), before);
+  // A historical record with missing timing or token fields is not an explicit zero.
+  for (const extra of [{ api_ms: undefined }, { api_ms: 10 }, { input: undefined }]) {
+    const legacy = turn(0.25, extra);
+    near(api.claudeTurnCosts([legacy]).get(legacy), 0.25);
+  }
+}));
 
 test('Claude cumulative ledger handles imported totals, errors, resets and repeated totals', () => {
   const { api, state } = fixture();

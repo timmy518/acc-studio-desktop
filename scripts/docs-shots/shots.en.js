@@ -309,6 +309,10 @@ module.exports = {
     title: 'Usage panel',
     desc: 'The panel opens with subscription limits, a comparison of today, the past seven days and all time, and estimated API costs for the past week. Below that, a custom seven-day range in Korea time shows token counts and estimates by day and model.'
   },
+  'chat-usage-models': {
+    title: 'Usage · API estimates by model',
+    desc: 'Each Orchestrator estimate uses the selected planner rate. Opus 5.6 shows the main conversation and subagent usage on separate rows.'
+  },
   'chat-panel-schedule': {
     title: 'Schedules panel',
     desc: 'Schedules · daily digest: schedules that run an instruction at a set time (demo: weekdays 09:00, "Morning test check") and the once-a-day digest.'

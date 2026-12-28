@@ -13,8 +13,8 @@
     },
     "README.md": {
       "ko": "README.ko.md",
-      "enSha256": "8e3f5ebee48a9ff3e49dbf6b92ab3612748fdf8f85064deac1b8aaa0a7319389",
-      "koSha256": "6508b07a88f6b68922e3d1d007278cf04f9e7906fefbff9533c627360e828c66"
+      "enSha256": "28e44500f503e1153621de95ca37e913bf53d3db221d3faab429ba9705bb7668",
+      "koSha256": "337ded4df4c3f30089ac5f3c8ae42d7b06a42f9605cdb55996497a8a37f04b1a"
     },
     "deploy/NAS-install-guide.md": {
       "ko": "deploy/NAS-install-guide.ko.md",
@@ -73,8 +73,8 @@
     },
     "docs/en/features.md": {
       "ko": "docs/ko/features.md",
-      "enSha256": "1180e7ba289fcf253ce067e766fce50fd08fd24e4d67e3dbb85cd0c563ed0ec5",
-      "koSha256": "424d4238a21c1d5a52e8182740d79e2f3a7affd605bc53a3046e852bc8468fc7"
+      "enSha256": "201756358a3f91dfe18ea5d0406b88e171c9d1aff0b3253eba24e5944751999b",
+      "koSha256": "fa2b2bd5d75a3629802115d7820a2ce476f7966db221cc0cd4483e2b0a3debfb"
     },
     "docs/en/getting-started.md": {
       "ko": "docs/ko/getting-started.md",
@@ -103,8 +103,8 @@
     },
     "docs/en/operations.md": {
       "ko": "docs/ko/operations.md",
-      "enSha256": "ad8388d87f2b0c15a593186b7919f3f8853d4342bdd0a041a384c4027e2535ff",
-      "koSha256": "a501fb434e8d50e31ea93c5f14fdd3a4a205534c810cbef868c73be79e44f6ba"
+      "enSha256": "0748df142842912304d948a2fcc3406a2b1b170a3c1fba292fb2e5c7226c95a9",
+      "koSha256": "1226c2ce58b6caf89d64e661f70276d1695d6749d4d5ff3fa5a7e1c0a4fa5a3c"
     },
     "docs/en/permissions.md": {
       "ko": "docs/ko/permissions.md",
@@ -123,8 +123,8 @@
     },
     "docs/en/screens.md": {
       "ko": "docs/ko/screens.md",
-      "enSha256": "257b4e69cd583a6b306943c23741e5a19ceda40bf1348862aec3b930aef0f8f0",
-      "koSha256": "8a7983c2ddfd30107aaf4780eafb478905b2856ff72325c88a3c27aaf6df6c06"
+      "enSha256": "eca9fe80041e73f0910002476cad9343ac7410fc94cc67d200cc2510e9c2a85b",
+      "koSha256": "5d520cbec526612ad1f010f21165d6677f8b2418f68c17f10527791976299bda"
     },
     "docs/en/security.md": {
       "ko": "docs/ko/security.md",

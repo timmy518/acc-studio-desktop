@@ -154,7 +154,12 @@ function createUsage({ getUsageLog, getClaudeIds, claudeModelName, asAgent, code
       const total = Number(r.cost), k = r.session_id || '', prev = k ? last.get(k) : undefined;
       let c;
       if (!(total > 0)) c = estimate(r, prices); // no total (an error before any call): the tokens, if any
-      else if (prev !== undefined && total >= prev) { c = total - prev; last.set(k, total); }
+      else if (r.api_ms === 0 && !r.sub && r.input === 0 && r.cached === 0 && r.cache_write === 0 && r.output === 0) {
+        // The CLI can echo an existing session balance without making a call.
+        // Keep that balance for the next delta, even after a reset.
+        c = null;
+        if (k) last.set(k, total);
+      } else if (prev !== undefined && total >= prev) { c = total - prev; last.set(k, total); }
       else {
         const est = estimate(r, prices);
         c = est !== null && total > est * 1.5 + 0.05 ? est : total;

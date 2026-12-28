@@ -411,6 +411,11 @@ table.u{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 table.u th,table.u td{padding:3px 6px;border-bottom:1px solid var(--line);text-align:right;font-weight:400;white-space:nowrap}
 table.u th:first-child,table.u td:first-child{text-align:left;white-space:normal}
 table.u tr:first-child th{color:var(--muted);font-size:12px}
+#usagePlanner{word-break:keep-all}
+#usageReport .usage-level,#usageReport .usage-planner-model,#usageReport table.u .usub th span:last-child{display:inline-block;white-space:nowrap}
+#usageReport th .usage-planner-model{display:block}
+#usageReport .usage-models .usage-model-name{display:inline-block;inline-size:max-content;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere}
+#usageReport .usage-models td:last-child{white-space:normal;word-break:keep-all}
 #alDepth,#alPerTurn{width:8.5em}
 :where(html[lang=en]) table.u th{font-size:12px}
 :where(html[lang=en]) table.u th,:where(html[lang=en]) table.u td{padding:3px 4px}

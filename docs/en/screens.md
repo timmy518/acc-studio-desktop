@@ -524,6 +524,12 @@ The **Commit credit** group. In **Author** you choose whether commits are author
 **Usage** opens with the latest subscription limits and usage reported by each tool. Scroll down to compare today, the last seven days and all time, followed by estimated API costs for the past week. **Date range ↓** takes you straight to the date controls below. This example shows two dates applied with **Daily tokens and API estimates** expanded.
 
 <p align="center">
+  <img src="../images/en/dark/chat-usage-models.png" alt="Estimated costs for Orchestrator planners and the main and subagent rows of Opus 5.6" width="460">
+</p>
+
+Under **By model**, each Orchestrator name identifies the planner used for pricing. In this example, the main Opus 5.6 conversation costs $0.40 and its subagents cost $0.96, for a total of $1.36.
+
+<p align="center">
   <img src="../images/en/dark/chat-panel-schedule.png" alt="Schedules" width="464">
 </p>
 

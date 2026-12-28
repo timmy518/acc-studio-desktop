@@ -524,6 +524,12 @@ Codex가 앱 서버 방식으로 물을 때는 질문마다 고를 답이 따로
 「사용량」을 열면 각 도구가 마지막으로 보고한 구독 한도와 사용률이 먼저 보입니다. 아래로 내리면 오늘·최근 7일·전체 비교표와 최근 7일 API 환산액이 나옵니다. 「조회 기간 ↓」을 누르면 바로 아래의 기간 선택으로 이동합니다. 그림은 시작일과 종료일을 고르고 「적용」을 누른 뒤 「일별 토큰과 환산액」을 펼친 모습입니다.
 
 <p align="center">
+  <img src="../images/ko/dark/chat-usage-models.png" alt="Orchestrator 기획 모델과 Opus 5.6 본 대화 및 하위 작업의 환산액" width="460">
+</p>
+
+「모델별」의 Orchestrator 이름 옆에는 환산에 쓴 기획 모델이 보입니다. 시연 화면의 Opus 5.6은 본 대화 0.40달러와 하위 작업 0.96달러를 합쳐 1.36달러입니다.
+
+<p align="center">
   <img src="../images/ko/dark/chat-panel-schedule.png" alt="예약" width="464">
 </p>
 
