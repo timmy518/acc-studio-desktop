@@ -93,6 +93,20 @@ test('the config captures actual adapter hashes and keeps project details out of
   assert.deepEqual(f.job.watchedMeta.workflow, { ...workflow, definition: null });
 });
 
+test('adapter hashes come exclusively from the supplied generation, including missing files', t => {
+  const f = fixture(t);
+  const hash = crypto.createHash('sha256').update('original adapter').digest('hex');
+  const names = [];
+  f.deps.APP_ROOT = undefined;
+  f.deps.sourceHash = name => {
+    names.push(name);
+    return name === 'src/server/codex-appserver.js' ? hash : undefined;
+  };
+  f.run();
+  assert.deepEqual(names, ['hooks/agentchat-mcp.js', 'src/server/codex-appserver.js']);
+  assert.deepEqual(f.all('begin')[0][2].adapterFiles, { 'codex-appserver.js': hash });
+});
+
 test('a Studio branch uses the changed file union and its task identity', t => {
   const f = fixture(t, { studio: branch() });
   f.deps.shouldVersion = () => { throw new Error('unexpected folder check'); };

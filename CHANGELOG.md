@@ -4,6 +4,11 @@
 
 The server version is in `package.json` and the Windows app version is in `desktop/release.json`. The newest changes appear first.
 
+## Desktop 0.6.2 / Bundled server 1.10.0 — 2026-12-29
+
+- New installs include server 1.10.0. Compatible updates reach new requests and newly started turns while running turns, approvals and event streams stay active. Servers running from source also support [Apply UI only](docs/en/operations.md#apply-live).
+- When the [standalone server](docs/en/desktop.md) rolls back a faulty live update, the next launch uses the last successfully booted version. A delayed rollback leaves newer installations intact. Automatic checks skip the failed release.
+
 ## Desktop 0.6.1 / Bundled server 1.9.18 — 2026-12-29
 
 - New [Send messages](docs/en/screens.md) appear below the card. When the next step starts, each question and its reply move into the step list together. Expand a long reply to read it in full.

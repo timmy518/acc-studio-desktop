@@ -1,4 +1,9 @@
 {
+ "화면만 적용": "Apply UI only",
+ "화면을 먼저 적용할 수 있습니다. 서버는 작업이 끝난 뒤 다시 시작하세요.": "You can update the UI now. Restart the server after your work finishes.",
+ "서버를 다시 시작하지 않고 호환되는 화면 파일만 적용합니다.": "Apply compatible UI files without restarting the server.",
+ "화면만 적용할까요?\n진행 중인 작업과 초안은 유지됩니다. 새 화면은 새로고침하면 보입니다. 서버 변경 사항은 따로 적용해야 합니다.": "Apply only the UI update?\nWork in progress and drafts will be preserved. Refresh to see the new UI. Apply server changes separately.",
+ "화면만 적용했습니다.": "Applied the UI update only.",
  "Orchestrator는 기획과 실행에 쓴 토큰을 합쳐 보고합니다. 표시 금액은 이 합계에 기획 모델 단가를 적용한 추정치입니다.": "Orchestrator reports planning and execution tokens together. Each estimate applies the planner’s rate to the combined total.",
  "새 대화를 준비하지 못했습니다. 입력은 유지됩니다. 다시 시도해 주세요.": "Could not prepare a new chat. Your draft is saved. Please try again.",
  "AI 메모 {0}건": "{0} AI {0|note|notes}",
@@ -1822,7 +1827,7 @@
  "서버 {0} 적용 완료": "Server {0} applied",
  "최신 버전": "Up to date",
  "새 실행 환경이 필요합니다. Windows 앱 업데이트를 확인하세요.": "This release needs a new runtime. Check for a Windows app update.",
- "시작에 실패해 이전 버전을 유지했습니다.": "Startup failed. The previous version is still in use.",
+ "업데이트에 문제가 있어 이전 버전으로 돌아갔습니다.": "An update failed. The previous version is back in use.",
  "서버 업데이트 실패 · 현재 버전 유지 중": "Server update failed · Current version retained",
  "다운로드 중 · {0}%": "Downloading · {0}%",
  "파일 검사 중…": "Verifying files…",

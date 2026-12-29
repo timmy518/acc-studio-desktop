@@ -349,6 +349,30 @@ function connected(t) {
   return f;
 }
 
+test('a replacement handler inherits the account, individual link and pending agent call', async t => {
+  const f = connected(t);
+  f.opts.state = { links: new Map(), recent: new Map(), calls: new WeakMap(), account: null };
+  f.restart();
+  const hub = await f.join({ autoApprove: true });
+  const { link, key } = await f.call('open', { conv: 'another' });
+  assert.ok(link && key);
+  const job = { agent: 'codex', status: 'running', mode: 'bypass' };
+  const pending = f.fromAgent(job, 'demo', { question: 'Before reload' }, () => null);
+  assert.equal(pending.pending, true);
+
+  f.restart();
+  assert.equal((await f.call('openAccount')).code, 'occupied');
+  assert.equal((await f.call('close', { conv: 'another', link, key })).ok, true);
+  const check = () => f.fromAgent(job, 'demo', { request_id: pending.request_id }, () => null);
+  assert.equal(check().pending, true);
+  const task = await f.take();
+  assert.equal(task.req.id, pending.request_id);
+  assert.equal(task.req.autoApproved, true);
+  assert.equal((await f.reply('After reload', task)).ok, true);
+  assert.equal(check().answer, 'After reload');
+  assert.equal((await f.call('closeAccount', hub)).ok, true);
+});
+
 test('account scope queues separate roots without leaking their questions, stops one and honors logout', async t => {
   const f=connected(t), pair=await f.join();
   assert.equal((await f.call('status',{conv:'another'})).account,true);

@@ -7,8 +7,8 @@ const { createWindowHttp } = require('../src/server/window-http');
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-function fixture({ hash = true, busy = '', blocker = null } = {}) {
-  const http = createWindowHttp(), calls = [];
+function fixture({ hash = true, busy = '', blocker = null, gate, windowFor } = {}) {
+  const http = createWindowHttp(gate), calls = [];
   const answer = name => (req, res) => {
     calls.push(name);
     http.json(res, 200, { name });
@@ -29,6 +29,9 @@ function fixture({ hash = true, busy = '', blocker = null } = {}) {
     isLoopback: req => !req.remote, busyReason: () => typeof busy === 'function' ? busy() : busy, restartBlocker: () => blocker,
     scheduleExit: () => calls.push('exit'),
     live: {
+      windowFor,
+      async applyWindow() { calls.push('window'); return { status: 200, body: { ok: true, changed: true } }; },
+      pageBuild: () => '012345abcd',
       status() { calls.push('status'); return { generation: 1 }; },
       async apply() { calls.push('apply'); return { status: 200, body: { generation: 2 } }; },
     },
@@ -153,6 +156,30 @@ test('page, language and CSS responses keep their distinct cache rules', async (
   assert.equal((await get('/missing')).code, 404);
 });
 
+test('the desktop session protects pinned assets and expired builds cannot return current files', async () => {
+  const selected = [];
+  const { call, calls } = fixture({ windowFor(build) {
+    selected.push(build);
+    if (build === 'expired') return undefined;
+    const version = build || 'current';
+    return {
+      pageAssets: new Map([['/a.css', { body: version + ' CSS' }]]),
+      sendAsset(req, res, asset) { res.end(asset.body); },
+      sendLanguage(req, res) { res.end(version + ' language'); },
+      sendPage(req, res) { res.end(version + ' page'); },
+    };
+  } });
+  const get = (url, opts) => call(url, { method: 'GET', ...opts });
+  await get('/a.css?acc=old', { guest: true });
+  assert.deepEqual(calls, ['guest']);
+  assert.deepEqual(selected, []);
+  assert.equal((await get('/')).body, 'current page');
+  assert.equal((await get('/a.css?acc=old')).body, 'old CSS');
+  assert.equal((await get('/i18n.js?acc=old')).body, 'old language');
+  assert.equal((await get('/a.css?acc=expired')).code, 410);
+  assert.equal((await get('/i18n.js?acc=expired')).code, 410);
+});
+
 test('force only bypasses a missing restart loop on the host', async () => {
   const body = '{"force":true}', url = '/api/restart';
   const missing = fixture({ blocker: { error: 'loop', forceable: true } });
@@ -193,6 +220,22 @@ test('a restart blocks new work, allows state saves and stays local to its serve
   }
   assert.equal((await other.call('/job')).code, 200);
   assert.deepEqual(calls, ['exit', 'state', 'state', 'state', 'state', 'logout']);
+});
+
+test('a restart accepted by a replacement handler closes the old generation to new work', async () => {
+  const gate = { restarting: false };
+  const first = fixture({ gate }), second = fixture({ gate });
+  const late = first.start('/api/reload/window');
+  late.req.write('{');
+  assert.equal((await second.call('/api/restart')).code, 200);
+  late.req.end('}');
+  await tick();
+  assert.equal(late.res.code, 503);
+  assert.equal(late.res.ends, 1);
+  assert.equal((await first.call('/job')).code, 503);
+  assert.equal((await first.call('/api/setting')).code, 200);
+  assert.deepEqual(first.calls, ['state']);
+  assert.deepEqual(second.calls, ['exit']);
 });
 
 test('body size is inclusive and overflow rejects once while the request drains', async () => {
@@ -328,4 +371,51 @@ test('restart preflight rechecks the queue, and overlapping requests schedule on
   assert.deepEqual(replies.map(r => r.code).sort(), [200, 503]);
   assert.deepEqual(replies.map(r => r.ends), [1, 1]);
   assert.deepEqual(second.calls, ['exit']);
+});
+
+test('the router hears an internal local read failure once, never an input error or a transport failure', async t => {
+  t.mock.method(console, 'error', () => {});
+  const { createRouter } = require('../src/server/generation-router');
+  const { http, deps } = fixture();
+  let calls = 0, failures = 0, error;
+  deps.windowStatus.match = () => () => { calls++; throw error; };
+  const server = { handlers: { handleRequest: http.createHandler(deps) } };
+  const { dispatch } = createRouter(() => server, generation => {
+    assert.equal(generation, server);
+    failures++;
+  });
+  async function request(url, options = {}) {
+    const req = { method: 'GET', headers: { host: 'localhost:80', 'x-agent-chat': '1' }, url, ...options };
+    const res = { setHeader() {}, writeHead(code) { this.code = code; this.headersSent = true; }, end() {} };
+    await dispatch.handleRequest(req, res);
+    return res.code;
+  }
+  error = Error('broken handler');
+  assert.equal(await request('/api/approval/list?x=1'), 500);
+  assert.equal(await request('/api/approval/list', { remote: true }), 500);
+  assert.equal(await request('/api/approval/list', { guest: true }), 200);
+  error = Object.assign(Error('storage'), { code: 'ENOSPC' });
+  assert.equal(await request('/api/approval/list'), 500);
+  assert.equal(failures, 0);
+  error = new TypeError('bad dependency');
+  assert.equal(await request('/api/approval/list'), 500);
+  assert.equal(failures, 1);
+  assert.equal(calls, 4);
+});
+
+test('a window-only update checks the desktop session and accepts no caller-selected files', async () => {
+  const { call, calls } = fixture({ busy: 'running' });
+  const url = '/api/reload/window';
+  for (const opts of [{ remote: true }, { headers: { 'x-agent-chat': undefined } }, { headers: { origin: 'https://elsewhere' } },
+    { headers: { 'x-agent-key': 'turn' } }]) {
+    assert.equal((await call(url, opts)).code, 403);
+  }
+  await call(url, { guest: true });
+  assert.equal((await call(url, { method: 'GET' })).code, 405);
+  assert.equal((await call(url, { body: '{"path":"elsewhere"}' })).code, 400);
+  assert.deepEqual(calls, ['guest']);
+  const response = await call(url);
+  assert.equal(response.code, 200);
+  assert.deepEqual(JSON.parse(response.body), { ok: true, changed: true, pageBuild: '012345abcd' });
+  assert.deepEqual(calls, ['guest', 'window']);
 });

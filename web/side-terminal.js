@@ -32,8 +32,11 @@
   function loadLib() {
     if (window.Terminal && window.FitAddon) return Promise.resolve(true);
     if (ST.lib) return ST.lib;
-    if (!document.querySelector('link[href="/vendor/xterm/xterm.css"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/vendor/xterm/xterm.css'; document.head.append(l); }
-    const script = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(Error(src)); document.head.append(s); });
+    const build = document.body?.dataset?.accBuild;
+    const query = /^[0-9a-f]{10}$/i.test(build) ? '?acc=' + build : '';
+    const href = '/vendor/xterm/xterm.css' + query;
+    if (!document.querySelector('link[href="' + href + '"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; document.head.append(l); }
+    const script = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src + query; s.onload = res; s.onerror = () => rej(Error(src)); document.head.append(s); });
     ST.lib = script('/vendor/xterm/xterm.js').then(() => script('/vendor/xterm/addon-fit.js')).then(() => !!(window.Terminal && window.FitAddon), e => { ST.lib = null; throw e; });
     return ST.lib;
   }

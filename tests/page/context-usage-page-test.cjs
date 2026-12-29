@@ -80,7 +80,7 @@ const en=I18N.lang==='en';
 try{
  await until(()=>typeof state!=='undefined'&&state.meta&&state.meta.models&&state.convsReady);
  const bar=$('#updateNotice'),refresh=$('#staleBtn'),action=$('#updateAction');
- check('server stamp is available before the first build poll',updates.page==='abcd0123aa'&&bar.hidden);
+ check('server stamp is available before the first build poll',updates.page==='abcd0123aa'&&document.body.dataset.accApi==='1'&&bar.hidden);
  const fits=button=>R(button).width>0&&R(button).right<=innerWidth+1&&R(button).left>=0&&
    apart($('#updateMessage'),button)&&R(bar).bottom<=R($('#layout')).top+1&&button.scrollWidth<=button.clientWidth+1;
  checkPageBuild('abcd0124aa');
@@ -112,6 +112,50 @@ try{
  const toastBox=$('#toasts');
  check('status and error messages leave the banner clickable even when it wraps',
    toastBox.children.length&&R(toastBox).top>=R(bar).bottom-1&&apart(action,toastBox),[R(toastBox),R(bar)]);
+ const uiLabel=en?'Apply UI only':'화면만 적용';
+ const uiPending={action:'window',version:'1.1.0'};
+ const paths=[];
+ let acceptUI=false;
+ window.fetch=async(url,opts)=>{
+   if(url==='/api/reload?check=1')return {ok:true,json:async()=>({...status,pending:uiPending})};
+   paths.push(url);
+   check('update requests use the authenticated JSON route',opts.method==='POST'&&opts.body==='{}'&&
+     opts.headers['X-Agent-Chat']==='1'&&opts.headers['Content-Type']==='application/json');
+   if(url==='/api/reload')return {ok:false,status:409,json:async()=>({code:'restart_required',pending:uiPending})};
+   if(!acceptUI)return {ok:false,status:422,json:async()=>({code:'invalid_candidate'})};
+   return {ok:true,json:async()=>({ok:true,changed:true,version:'1.0.0',windowVersion:'1.1.0',
+     pageBuild:'abcd0124aa',pending:{action:'restart',version:'1.1.0'}})};
+ };
+ updates.checkedAt=0;await checkInstalledUpdate();
+ check('a compatible UI can be applied before restart',fits(action)&&action.textContent===uiLabel,bar.innerText);
+ askYes=async()=>false;await action.onclick();
+ check('declining the UI leaves it available',!paths.length&&!action.disabled&&action.textContent===uiLabel);
+ askYes=async()=>true;
+ updates.pending=status.pending;showUpdate();await action.onclick();
+ check('409 preserves the UI offer',paths.join()==='/api/reload'&&action.textContent===uiLabel);
+ await action.onclick();
+ check('UI failure never triggers restart or full apply',paths.join()==='/api/reload,/api/reload/window'&&
+   action.textContent===uiLabel&&!action.disabled);
+ updates.pending=null;showUpdate();openAccess();
+ check('manual UI update is separate from full apply',$('#srvReloadWindow').textContent===uiLabel&&
+   $('#srvReload').textContent===(en?'Apply live':'무중단 적용'));
+ const savedDraft=$('#text').value;
+ $('#text').value='draft';acceptUI=true;
+ await $('#srvReloadWindow').onclick();
+ check('UI success retains the draft, server version and pending restart',paths.length===3&&paths[2]==='/api/reload/window'&&
+   $('#text').value==='draft'&&updates.version==='1.0.0'&&updates.pending?.action==='restart'&&
+   !refresh.hidden&&action.hidden&&toastBox.textContent.includes('1.1.0'));
+ $('#text').value=savedDraft;$('#accessClose').click();checkPageBuild('abcd0123aa');
+ check('restart remains a manual choice after refresh',action.textContent===(en?'Restart server':'서버 다시 시작'));
+ const beforeManagedFetch=window.fetch;
+ window.fetch=async()=>({ok:true,json:async()=>({ok:true,managed:true,version:'1.0.0',pending:{action:'retry',version:'1.1.0'}})});
+ updates.checkedAt=0;await checkInstalledUpdate();openAccess();
+ check('managed recovery points at Desktop settings without offering source actions',
+   !bar.hidden&&action.hidden&&refresh.hidden&&bar.innerText.includes(en?'Desktop settings':'데스크톱 설정')&&
+   $('#srvReloadWindow').hidden&&$('#srvReload').hidden,bar.innerText);
+ $('#accessClose').click();
+ window.fetch=beforeManagedFetch;updates.checkedAt=0;await checkInstalledUpdate();
+ check('source controls become available after returning to a local installation',!action.hidden&&action.textContent===uiLabel);
  toastBox.replaceChildren();
  state.meta.local=false;showUpdate();
  check('remote pages have no local actions',bar.hidden);

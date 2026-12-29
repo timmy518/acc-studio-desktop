@@ -47,8 +47,8 @@ const invalidUpdate = '새 파일을 읽거나 검사하지 못해 기존 코드
 const updateBanner = action => [{ eval: `(() => {
   ++updates.request;
   updates.checkedAt = Date.now();
-  updates.version = '1.9.1';
-  updates.pending = ${action === 'refresh' ? 'null' : JSON.stringify({ action, version: '1.9.2' })};
+  updates.version = ${JSON.stringify(action === 'window' ? '1.10.0' : '1.9.1')};
+  updates.pending = ${action === 'refresh' ? 'null' : JSON.stringify({ action, version: action === 'window' ? '1.10.1' : '1.9.2' })};
   if (${action === 'refresh'}) {
     const current = updates.page;
     updates.page = '0000000000';
@@ -220,6 +220,8 @@ return [
     desc: '독립 실행 서버에 적용된 웹판 버전을 확인하고 Windows 앱 설치 파일을 받습니다.', how: '데스크톱 설정에서 업데이트를 펼친 예시' },
   { name: 'desktop-update-restart', title: '데스크톱 · 다음 시작 때 적용', desktop: 'restart-update', width: 1024, height: 1000,
     desc: '준비된 서버를 다시 시작하거나 다운로드한 앱을 설치합니다.', how: '재시작과 설치를 기다리는 예시' },
+  { name: 'desktop-update-rollback', title: '데스크톱 · 업데이트 복구', desktop: 'rollback-update', width: 1024, height: 1000,
+    desc: '새 서버를 적용하거나 기동한 뒤 문제가 생겨 이전 버전으로 돌아갔을 때의 안내입니다.', how: '독립 실행 서버 복구 예시' },
   { name: 'desktop-setup', title: '데스크톱 · Windows 설치', desktop: 'setup',
     desc: '현재 계정에 설치할 구성 요소와 설치 위치를 확인합니다.', how: '실제 설치 창에서 WebView2가 필요한 경우를 표시' },
   { name: 'desktop-setup-ready', title: '데스크톱 · 설치 완료', desktop: 'setup-ready',
@@ -254,6 +256,8 @@ return [
     prep: [{ scroll: '#scroll', to: 'bottom' }, ...usagePanel()] },
   { name: 'chat-update-pending', title: '상단 업데이트 안내 · 무중단 적용', url: '/', clip: 'header|#updateNotice', pad: 0,
     prep: updateBanner('apply'), desc: '서버 PC에 복사한 버전이 실행 중인 버전과 다를 때 두 버전을 보여 줍니다. 무중단 적용을 누르면 확인한 뒤 새 파일을 검사합니다.' },
+  { name: 'chat-update-window', title: '상단 업데이트 안내 · 화면만 적용', url: '/', clip: 'header|#updateNotice', pad: 0,
+    prep: updateBanner('window'), desc: '서버를 다시 시작해야 할 때도 호환되는 화면을 먼저 적용할 수 있습니다. 확인 후 새로고침하면 새 화면이 보이고 서버 변경은 다시 시작할 때 반영됩니다.' },
   { name: 'chat-update-restart', title: '상단 업데이트 안내 · 서버 다시 시작', url: '/', clip: 'header|#updateNotice', pad: 0,
     prep: updateBanner('restart'), desc: '실행 중에 교체할 수 없는 파일이 바뀌면 작업을 마친 뒤 서버를 다시 시작하도록 안내합니다.' },
   { name: 'chat-update-retry', title: '상단 업데이트 안내 · 적용 실패', url: '/', clip: 'header|#updateNotice|#toasts', pad: 0,
@@ -649,7 +653,7 @@ return [
     desc: 'Codex 승인: Codex가 승인을 물을 때 카드로 받을지(이 창의 카드로 받기)와 설명, 「항상 허용한 항목」 목록(시연: 「Computer Use · Google Chrome」 하나)과 「허용 취소」.',
     how: '재현: 「항상 허용」 항목 하나는 시연 설정 파일(webchat-sessions.json)에 미리 넣음' },
   { name: 'chat-panel-access', title: '접속 패널', url: '/', prep: panel('#accessBtn'), clip: '#drawer > .panel', pad: 0, height: 1000,
-    desc: '다른 기기 접속(평문 비밀번호 방식, 프록시 모드로 띄운 서버): 다른 기기가 넣을 비밀번호(시연 값)와 「복사」, 로그인된 기기 수, 비밀번호 파일 위치(프로그램 폴더의 access\\password.txt. 시연에서는 W:\\acc-studio\\access\\password.txt), 외부 프록시 모드 안내, 「비밀번호 새로 만들기 (모든 기기 로그아웃)」, 「무중단 적용」, 「서버 다시 시작」. (--lan으로 띄우면 같은 네트워크 주소 줄이 더 나옵니다.)', how: '실제(비밀번호는 시연 값, 비밀번호 폴더는 시연 드라이브의 W:\\acc-studio\\access)' },
+    desc: '다른 기기 접속(평문 비밀번호 방식, 프록시 모드로 띄운 서버): 다른 기기가 넣을 비밀번호(시연 값)와 「복사」, 로그인된 기기 수, 비밀번호 파일 위치(프로그램 폴더의 access\\password.txt. 시연에서는 W:\\acc-studio\\access\\password.txt), 외부 프록시 모드 안내, 「비밀번호 새로 만들기 (모든 기기 로그아웃)」, 「무중단 적용」, 「화면만 적용」, 「서버 다시 시작」. (--lan으로 띄우면 같은 네트워크 주소 줄이 더 나옵니다.)', how: '실제(비밀번호는 시연 값, 비밀번호 폴더는 시연 드라이브의 W:\\acc-studio\\access)' },
   { name: 'chat-panel-instructions', title: '고정 지시문 패널', url: '/#c=@fix', prep: [{ click: '#instrBtn', wait: 900 }], clip: '#drawer > .panel', pad: 0, height: 1200,
     desc: '지시문: 모든 요청 앞에 붙는 전역 지시문과 이 폴더의 지시문, 적용할 모델.' },
   { name: 'chat-panel-snapshots', title: '스냅샷 패널', url: '/#c=@fix', prep: [{ click: '#optMenu > button' }, { click: '#snapBtn', wait: 1200 }], clip: '#drawer > .panel', pad: 0, height: 1200,
@@ -778,7 +782,7 @@ return [
     desc: '해시 비밀번호 방식(login-auth.json)으로 뜬 서버의 로그인 화면. 「접속 비밀번호」 칸, 「들어가기」, 그 아래 「비밀번호를 잊으셨나요? 복구 코드로 재설정」.',
     how: '실제(시연 비밀번호를 해시로 저장하고 서버를 다시 띄운 뒤, X-Forwarded-For 헤더를 붙여 엶)' },
   { name: 'chat-panel-access-hash', title: '접속 패널 · 해시 방식', url: '/', server: 'hash', prep: panel('#accessBtn'), clip: '#drawer > .panel', pad: 0, height: 1100,
-    desc: '해시 비밀번호 방식의 「접속 보안 · 비밀번호 / 복구 코드」 패널. 인증 방식, 로그인된 기기 수, 비상 복구 코드 등록 여부, 「다른 기기 모두 로그아웃」, 이 PC에서만 보이는 「무중단 적용」, 비밀번호 변경 칸, 복구 코드 새로 발급 칸.',
+    desc: '해시 비밀번호 방식의 「접속 보안 · 비밀번호 / 복구 코드」 패널. 인증 방식, 로그인된 기기 수, 비상 복구 코드 등록 여부, 「다른 기기 모두 로그아웃」, 이 PC에서만 보이는 「무중단 적용」, 「화면만 적용」, 비밀번호 변경 칸, 복구 코드 새로 발급 칸.',
     how: '실제(시연 비밀번호를 해시로 저장하고 서버를 다시 띄움)' },
 
   // ---------------- 작업 기록 (/versions) ----------------

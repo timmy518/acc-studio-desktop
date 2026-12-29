@@ -2,7 +2,7 @@
 
 [English](../en/how-it-works.md) | **한국어**
 
-> 2026-12-25 기준 · 1.9.15
+> 2026-12-29 기준 · 1.10.0
 
 ACC Studio는 Node 서버 하나(`src/server/live-view.js`)가 이 PC에 설치된 Claude Code·Codex·Antigravity CLI를 프로세스로 띄워 돌리고, 그 출력을 브라우저에 실시간으로 넘기는 프로그램입니다. 모델 API를 직접 부르지 않으므로 각 CLI에 로그인해 둔 구독을 그대로 씁니다. 이 문서는 요청 하나가 들어와서 답과 기록으로 남기까지 무엇이 어떤 순서로 일어나는지, 그리고 그 결과가 어느 파일에 남는지를 설명합니다.
 
@@ -67,7 +67,10 @@ flowchart LR
 - **브라우저**: 대화창(`/`)과 보조 화면들입니다. 서버에 HTTP로 요청을 보내고, 진행 상황은 SSE(`/api/events`) 한 줄기로 받습니다. 대화 본문은 2초마다 `/api/entries`를 다시 읽어 갱신하고, 대화 목록은 15초마다 `/api/sessions`로 갱신합니다.
 - **서버**는 `bin/server.js`가 Node.js 버전(24 이상)을 확인하고 `src/server/live-view.js`를 불러오면서 시작합니다. 한 프로세스가 HTTP 요청, 작업 대기열, 프롬프트 조립, CLI 실행, 승인 카드, 작업 기록, 백업 예약과 클러스터 조정을 맡습니다.
 - `src/server/server-timers.js`가 서비스별 타이머를 등록합니다. 최초 실행과 반복 간격은 [서버 시작 후 작업 일정](operations.md#서버-시작-후-작업-일정)에서 확인할 수 있습니다.
-- [무중단 적용](operations.md#무중단-적용) 시 `live-view.js`의 `buildGeneration`이 대화창과 HTTP 경로, 턴 실행 함수를 새로 구성합니다. `live-reload.js`가 검사 후 활성 함수 묶음을 한 번에 교체합니다. 요청은 들어올 때, 턴은 대기열에서 실행을 시작할 때 사용할 코드를 정합니다. 원격 워커의 진행 메시지와 외부에서 요청한 턴 종료는 `WeakMap`으로 해당 턴을 시작한 쪽에 전달합니다. 대화 상태·저장소·대기열·승인·예약 타이머·실시간 연결은 계속 같은 서버가 관리합니다.
+- `host-image.js`가 기동 시 실행 파일을 별도 폴더에 둡니다. 나중에 불러오는 모듈, 검색과 SQL을 처리하는 자식 프로세스, MCP 도구는 같은 사본을 씁니다. 설정과 대화 기록은 원래 위치에 남습니다.
+- [무중단 적용](operations.md#무중단-적용) 시 `live-view.js`가 같은 프로세스 안에서 `server-generation.js`로 새 HTTP 경로와 턴 처리 함수를 준비합니다. 기존 코드가 계속 일하는 동안 두 세대는 하나의 포트와 저장소, 대기열, 승인, 예약 타이머와 실시간 연결을 공유합니다. `generation-probe.js`가 잘못된 출처의 요청 거부, HTML과 스크립트 응답을 검사합니다. `live-reload.js`는 검사를 통과한 코드를 한 번에 전환하고 전환 직후 다시 검사합니다.
+- `generation-router.js`는 새 요청이 도착하거나 대기 중인 턴이 실행을 시작할 때 최신 세대를 선택합니다. 실행 중인 턴의 도구 호출과 원격 워커 이벤트, 종료 처리는 원래 세대가 맡습니다.
+- 소스 실행에서 「화면만 적용」은 서버 처리 함수를 그대로 둡니다. `window-generations.js`가 화면 빌드별로 HTML과 자산을 최대 8묶음 보관합니다. 늦게 불러오는 스크립트도 원래 빌드를 요청합니다. 만료된 빌드는 HTTP 410을 반환하므로 창을 새로고침하세요. 앱이 관리하는 독립 실행 서버는 [데스크톱 설정 → 업데이트](desktop.md#웹판과-windows-앱-업데이트)에서 갱신하세요.
 - `src/server/usage-log.js`가 사용량 기록을 저장합니다. `src/server/usage.js`는 최신 기록과 모델 별칭을 조회해 토큰 형식을 통일하고 금액 추정치와 사용량 보고서를 만듭니다. 한도 정보는 콜백으로 요청합니다.
 - `src/server/snapshot-git.js`는 자동 스냅샷 설정을 읽고 Git을 실행합니다. `src/server/snapshots.js`가 스냅샷을 저장하고 복원합니다. 복원 전에 실행 중인 작업을 확인하고 복원이 끝날 때까지 재시작을 막습니다. `server-timers.js`는 시작 20초 뒤에 오래된 참조 정리를 실행하도록 예약합니다. `src/server/history-routes.js`가 요청마다 최신 목록을 읽고 `src/server/project-routes.js`가 수동 스냅샷과 복원 요청을 받습니다. 복원 요청에 `dry`를 설정하면 변경 내용을 미리 볼 수 있습니다.
 - `src/server/claude-cli.js`는 로컬 Claude 턴의 시작 정보와 `claude -p /cost`의 결과에서 별칭별 모델 이름과 버전을 읽습니다. CLI 실행 파일의 크기나 수정 시각이 바뀌면 캐시를 비우고 모델 이름을 다시 확인합니다. 이 모듈은 `claude update`도 실행합니다. `server-timers.js`는 확인 주기를 정합니다. `window-status.js`는 `/api/meta`로 모델 목록과 업데이트 상태를 제공합니다. 업데이트 중에는 `job-queue.js`가 새 Claude 턴을 대기열에 둡니다.
@@ -501,7 +504,7 @@ API 묶음입니다(전부 나열하지 않았습니다).
 | 접속 | `/api/login`, `/api/logout`, `/api/auth/*`, `/api/token/rotate` | [security.md](security.md) |
 | 스냅샷 | `/api/snapshot`, `/api/snapshots`, `/api/restore`, `/api/gitinit` | 예전 방식의 턴 전 git 스냅샷과 되돌리기 |
 | 첨부 | `/api/upload/start`, `/api/upload/chunk`, `/api/upload/list`, `/api/upload/cancel` | 전송 시작, 조각 저장, 목록 전송, 취소. 기존 창은 `/api/upload`를 씁니다. |
-| 운영 | `/api/reload`, `/api/restart` | 무중단 적용과 상태 확인, 서버 다시 시작. [operations.md](operations.md) |
+| 운영 | `GET /api/reload`, `POST /api/reload`, `POST /api/reload/window`, `/api/restart` | 무중단 적용·화면만 적용과 상태 확인, 서버 다시 시작. [operations.md](operations.md) |
 
 몇 가지 조회 API의 모양:
 
@@ -592,7 +595,7 @@ flowchart TB
 - `src/server/server-listeners.js` — `listenAddress`, `proxyOptions`, `startListeners`, `whenPortFree`
 - `src/server/server-timers.js` — `startLogRotation`, `startWindowPings`, `scheduleSnapshotCleanup`, `startClaudeLimits`, `claudeTiming`, `repeatAfter`, `primeAntigravity`, `startScheduleChecks`, `schedulePendingCleanup`
 - `src/server/restart-guard.js` — `createRestartGuard`, `holdWork`, `later`, `busyReason`, `restartBlocker`, `scheduleExit`, `CHECKED_MODULES`
-- `src/server/live-reload.js` — `createLiveReload`, `readCandidate`, `checkedLoader`, `privateLoader`, `apply`, `status`
+- `src/server/live-reload.js` — `createLiveReload`, `readCandidate`, `checkedLoader`, `privateLoader`, `apply`, `applyWindow`, `status`
 - `src/server/window-http.js` — `createWindowHttp`, `createHandler`, `handle`, `sameOrigin`, `json`, `readBody`, `isRestarting`, `restart`, `languageScript`
 - `src/server/window-status.js` — `createWindowEvents`, `broadcast`, `ping`, `connect`, `createWindowStatus`, `meta`, `folderList`, `replay`
 - `src/server/page-assets.js` — `createPageAssets`, `pageAssets`, `themeVars`, `i18nScript`, `pageBuild`, `invalidatePageBuild`

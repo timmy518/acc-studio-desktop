@@ -9,7 +9,7 @@ const { T } = require('./i18n');
 
 function createTurnRecording({
   versions, shouldVersion, sessions, teamRuns, debates, codexRunner, fileJournal, turnCtx,
-  APP_ROOT, AUTO_EXCLUDES, roleFor, instructionsFor, toolsHeadVer, byLang, jobRoot, preStartNote,
+  APP_ROOT, sourceHash, AUTO_EXCLUDES, roleFor, instructionsFor, toolsHeadVer, byLang, jobRoot, preStartNote,
   membersOf, transcriptOf, composePrompt, jobs, getHiddenConvs, rewritePromptAttachments,
 }) {
   const cliVersions = new Map();
@@ -84,9 +84,13 @@ function createTurnRecording({
         tools: s.allowed, route: s.route?.steps || null,
       };
     }
-    config.adapterFiles = Object.fromEntries(files.map(name => [
-      path.basename(name), crypto.createHash('sha256').update(fs.readFileSync(path.join(APP_ROOT, name))).digest('hex'),
-    ]));
+    config.adapterFiles = {};
+    for (const name of files) {
+      // An absent file in this generation must not pick up a newer installation's hash.
+      const hash = sourceHash ? sourceHash(name)
+        : crypto.createHash('sha256').update(fs.readFileSync(path.join(APP_ROOT, name))).digest('hex');
+      if (hash !== undefined) config.adapterFiles[path.basename(name)] = hash;
+    }
   }
 
   function recoveryFor(job, manifest) {

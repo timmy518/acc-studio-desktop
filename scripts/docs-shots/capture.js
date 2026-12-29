@@ -671,13 +671,13 @@ async function shoot(page, st, shot) {
   if (shot.desktop) {
     const { render } = require('../../desktop/render');
     await page.go('data:text/html;charset=utf-8;base64,' + Buffer.from(render(LANG)).toString('base64'));
-    const own = ['own', 'detached', 'updates', 'restart-update'].includes(shot.desktop);
+    const own = ['own', 'detached', 'updates', 'restart-update', 'rollback-update'].includes(shot.desktop);
     const remote = shot.desktop.startsWith('remote');
     const state = { panel: !['bar', 'remote-bar'].includes(shot.desktop), reset: true, port: remote ? 0 : own ? 47863 : 47862,
       remote: remote ? 'https://studio.example.org:8443/' : null, signedIn: shot.desktop === 'remote-connected',
       own, sessions: !!shot.accountSessions, auto: true, detached: shot.desktop === 'detached',
       connected: ['bar', 'connected', 'remote-connected', 'remote-bar', 'detached', 'consent', 'permissions', 'retry',
-        'updates', 'restart-update'].includes(shot.desktop),
+        'updates', 'restart-update', 'rollback-update'].includes(shot.desktop),
       // An existing server can still be running an earlier release.
       version: shot.desktop === 'connected' ? '1.8.0' : require('../../package.json').version };
     if (shot.desktop === 'consent') { state.asking = 'notifications'; state.number = 1; }
@@ -687,11 +687,12 @@ async function shoot(page, st, shot) {
       state.message = LANG === 'en' ? require('../../web/i18n/en.json')[key] : key;
     }
     if (shot.desktop === 'permissions') state.permissions = { notifications: 'Allow', microphone: 'Deny', clipboard: 'Default' };
-    if (['updates','restart-update'].includes(shot.desktop)) {
+    if (['updates','restart-update','rollback-update'].includes(shot.desktop)) {
+      const rollback = shot.desktop === 'rollback-update';
       const restart = shot.desktop === 'restart-update';
       state.updates = { enabled: true, automatic: true, installed: true, app: restart ? 'ready' : 'available',
-        appVersion: '0.6.1', engine: restart ? 'restart' : 'applied', engineVersion: '1.9.19' };
-      if (!restart) state.version = state.updates.engineVersion;
+        appVersion: '0.6.3', engine: restart ? 'restart' : rollback ? 'rollback' : 'applied', engineVersion: '1.10.1' };
+      if (!restart && !rollback) state.version = state.updates.engineVersion;
     }
     await page.evaluate('window.showDesktop(' + JSON.stringify(state) + ')');
     if (state.updates) await page.evaluate("document.getElementById('updates').open = true");

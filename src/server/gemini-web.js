@@ -16,18 +16,16 @@ function safeStrEq(a, b) {
 
 function createGeminiWeb({
   json, readBody, isLoopback, isHttps, chromeLogin, browserPane, remoteAllowed, findConversation, cache, refresh, broadcast, LOG,
-  extensionZip, workspace, now = Date.now, idle = 45000, limit = 3600000, deadline = 300000
+  extensionZip, workspace, state: connectionState = { links: new Map(), recent: new Map(), calls: new WeakMap(), account: null }, now = Date.now, idle = 45000, limit = 3600000, deadline = 300000
 }) {
-  const links = new Map();
-  const recent = new Map();
+  const { links, recent, calls } = connectionState;
   const uuid = v => typeof v === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(v);
   const text = (v, n) => typeof v === 'string' && !!v.trim() && v.length <= n && !v.includes('\0');
   const tools = createGeminiTools(workspace);
-  let account = null;
   const valid = hub => hub && hub.owner.valid() && now() < hub.seen + idle &&
     (!hub.remote || remoteAllowed()) && (!hub.until || now() < hub.until);
   const hubOf = e => e.hub || e;
-  const active = e => e && (e.hub ? account === e.hub && account.sessions.get(e.conv) === e : links.get(e.conv) === e) &&
+  const active = e => e && (e.hub ? connectionState.account === e.hub && connectionState.account.sessions.get(e.conv) === e : links.get(e.conv) === e) &&
     valid(hubOf(e)) && (!e.task?.remote || remoteAllowed());
   function stopTask(e, code = 'offline', answer) {
     const old = e.task;
@@ -44,9 +42,9 @@ function createGeminiWeb({
     stopTask(e);
   }
   function closeAccount() {
-    if (!account) return;
-    const a = account;
-    account = null;
+    if (!connectionState.account) return;
+    const a = connectionState.account;
+    connectionState.account = null;
     clearInterval(a.timer);
     for (const e of a.sessions.values()) drop(e);
   }
@@ -62,8 +60,8 @@ function createGeminiWeb({
     e.timer.unref();
   }
   function sweep() {
-    if (!valid(account)) return closeAccount();
-    for (const e of account.sessions.values()) expire(e);
+    if (!valid(connectionState.account)) return closeAccount();
+    for (const e of connectionState.account.sessions.values()) expire(e);
   }
   function remember(id) {
     recent.set(id, now());
@@ -144,7 +142,6 @@ function createGeminiWeb({
   // enables automatic approval in Chrome, new requests carry the current
   // in-memory grant; otherwise Chrome prompts per request. Responses are
   // available only to the originating live job, never another session.
-  const calls = new WeakMap();
   function fromAgent(me,conv,body,limitCheck) {
     const error = (ko,en) => ({error:byLang(ko,en)});
     if (!me || me.stopped || me.status !== 'running' || !text(conv,200) || conv === '*' ||
@@ -160,15 +157,15 @@ function createGeminiWeb({
     }
     if (previous && !previous.done) return error('이 턴의 앞선 질문이 진행 중입니다.','This turn already has a pending question.');
     if (!text(body.question,12000)) return error('질문은 1~12,000자로 입력하세요.','Enter a question of up to 12,000 characters.');
-    if (!account || links.has(conv)) return error('이 대화에서 Gemini Web 계정 연결을 먼저 사용하세요.','Connect Gemini Web in account mode for this conversation first.');
-    if (account.sessions.get(conv)?.task || [...account.sessions.values()].filter(e=>e.task).length >= 6)
+    if (!connectionState.account || links.has(conv)) return error('이 대화에서 Gemini Web 계정 연결을 먼저 사용하세요.','Connect Gemini Web in account mode for this conversation first.');
+    if (connectionState.account.sessions.get(conv)?.task || [...connectionState.account.sessions.values()].filter(e=>e.task).length >= 6)
       return error('진행 중인 요청이 있습니다.','Another request is in progress.');
     const c = findConversation(conv);
     if (!c || c.root !== conv || cache.error) return error('대화를 확인할 수 없습니다.','The conversation is unavailable.');
     const limitError = limitCheck(me);
     if (limitError) return {error:limitError};
     const id = randomUUID(), sender = {key:{},valid:()=>me.status === 'running' && !me.stopped};
-    const entry = {conv,hub:account,owner:account.owner};
+    const entry = {conv,hub:connectionState.account,owner:connectionState.account.owner};
     const pending = {id,conv,entry};
     const question = '[' + me.agent + ' → Gemini Web]\n' + safe(body.question);
     entry.task = {...options({}),id,wire:id,agent:me.agent,question,out:question,
@@ -180,7 +177,7 @@ function createGeminiWeb({
         pending.entry = null;
       }};
     calls.set(me,pending);
-    account.sessions.set(conv,entry);
+    connectionState.account.sessions.set(conv,entry);
     remember(id);
     return {pending:true,request_id:id,state:'waiting'};
   }
@@ -229,30 +226,30 @@ function createGeminiWeb({
     // conversations. A message creates the short-lived route for that root.
     sweep();
     if (op === 'openAccount') {
-      if (account) return fail('occupied',409);
-      account = {owner:who, remote, seen:now(), id:randomUUID(), key:randomBytes(32).toString('base64url'),
+      if (connectionState.account) return fail('occupied',409);
+      connectionState.account = {owner:who, remote, seen:now(), id:randomUUID(), key:randomBytes(32).toString('base64url'),
         grant:b.autoApprove === true ? {} : null, sessions:new Map()};
-      account.timer = setInterval(sweep,3000);
-      account.timer.unref();
-      return send({link:account.id,key:account.key,autoApprove:!!account.grant});
+      connectionState.account.timer = setInterval(sweep,3000);
+      connectionState.account.timer.unref();
+      return send({link:connectionState.account.id,key:connectionState.account.key,autoApprove:!!connectionState.account.grant});
     }
     if (op === 'pollAccount' || op === 'closeAccount' || op === 'setAutoApprove') {
-      if (!account || b.link !== account.id) return fail('offline',409);
-      if (!safeStrEq(b.key, account.key) || who.key !== account.owner.key || remote !== account.remote) return fail('blocked',403);
+      if (!connectionState.account || b.link !== connectionState.account.id) return fail('offline',409);
+      if (!safeStrEq(b.key, connectionState.account.key) || who.key !== connectionState.account.owner.key || remote !== connectionState.account.remote) return fail('blocked',403);
       if (op === 'closeAccount') { closeAccount(); return send({state:'offline'}); }
       if (op === 'setAutoApprove') {
         if (typeof b.autoApprove !== 'boolean') return fail('invalid');
-        if (b.autoApprove !== !!account.grant) {
-          account.grant = b.autoApprove ? {} : null;
+        if (b.autoApprove !== !!connectionState.account.grant) {
+          connectionState.account.grant = b.autoApprove ? {} : null;
           // A prepared automatic send still needs verify before Chrome clicks.
-          for (const e of account.sessions.values()) {
+          for (const e of connectionState.account.sessions.values()) {
             if (e.task?.step === 'received' && e.task.autoApproved) finish(e,'cancelled');
           }
         }
-        return send({autoApprove:!!account.grant});
+        return send({autoApprove:!!connectionState.account.grant});
       }
-      account.seen = now();
-      const sessions = [...account.sessions.values()];
+      connectionState.account.seen = now();
+      const sessions = [...connectionState.account.sessions.values()];
       const current = sessions.find(e => ['received','review','working'].includes(e.task?.step));
       if (current) return send({state:current.task.step,id:current.task.wire});
       // Finish the previous interaction in Chrome before delivering a new one.
@@ -274,7 +271,7 @@ function createGeminiWeb({
       return send({context:contextOf(c,cache.entries)});
     }
     if (links.has(conv)) expire(links.get(conv));
-    const single = links.get(conv), shared = account?.sessions.get(conv);
+    const single = links.get(conv), shared = connectionState.account?.sessions.get(conv);
     if (op === 'open') {
       if (single || shared?.task || links.size >= 6) return fail('occupied',409);
       if (!lookup()) return fail('conversation',404);
@@ -283,7 +280,7 @@ function createGeminiWeb({
       tick(e);
       return send({link:e.id,key:e.key,until:e.until});
     }
-    const e = single || shared || (account && {conv,hub:account,owner:account.owner});
+    const e = single || shared || (connectionState.account && {conv,hub:connectionState.account,owner:connectionState.account.owner});
     if (op === 'status') return send(state(e,who,remote));
     if (!e || b.link !== hubOf(e).id) return fail('offline',409);
     const h = hubOf(e);
@@ -303,12 +300,12 @@ function createGeminiWeb({
       t.out = prompt(t,true,question);
       if (t.out.length > 32000) return fail('size');
       if (e.hub) {
-        if ([...account.sessions.values()].filter(x=>x.task).length >= 6) return fail('occupied',409);
-        if (account.sessions.size >= 128) {
-          const stale = [...account.sessions.values()].find(x=>!x.task);
+        if ([...connectionState.account.sessions.values()].filter(x=>x.task).length >= 6) return fail('occupied',409);
+        if (connectionState.account.sessions.size >= 128) {
+          const stale = [...connectionState.account.sessions.values()].find(x=>!x.task);
           if (stale) drop(stale);
         }
-        account.sessions.set(conv,e);
+        connectionState.account.sessions.set(conv,e);
       }
       remember(id);
       e.task = t;

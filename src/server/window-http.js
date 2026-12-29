@@ -4,6 +4,7 @@ const timing = require('./service-timing');
 
 const { T } = require('./i18n');
 
+const { GENERATION_PROBE, HANDLER_FAULT } = require('./generation-probe');
 const { createStaticResponses } = require('./page-assets');
 
 // These POSTs only save state and cannot start a turn while the server is shutting down.
@@ -32,9 +33,8 @@ function sameOrigin(req) {
 }
 
 // Every route, including login, reads the same per-server restart state.
-function createWindowHttp() {
-  let restarting = false;
-  const isRestarting = () => restarting;
+function createWindowHttp(gate = { restarting: false }) {
+  const isRestarting = () => gate.restarting;
 
   function readBody(req, limit) {
     const max = limit || 1e6;
@@ -56,7 +56,7 @@ function createWindowHttp() {
       req.on('end', () => {
         if (over) return;
         // A request that overlapped restart gets one 503. Its route must never resume.
-        if (restarting && req.refuseLate) return req.refuseLate();
+        if (gate.restarting && req.refuseLate) return req.refuseLate();
         resolve(s);
       });
       req.on('error', reject);
@@ -79,22 +79,31 @@ function createWindowHttp() {
       const busy = busyReason();
       if (busy) return json(res, 409, { error: busy });
       const blocker = await restartBlocker();
-      if (restarting) return req.refuseLate();
+      if (gate.restarting) return req.refuseLate();
       const busyAfterCheck = busyReason();
       if (busyAfterCheck) return json(res, 409, { error: busyAfterCheck });
       if (blocker && !(rb.force === true && blocker.forceable)) return json(res, 409, { error: blocker.error });
-      restarting = true;
+      gate.restarting = true;
       json(res, 200, { ok: true, note: blocker ? T('서버를 끕니다. 자동 실행 루프가 없으므로 직접 다시 켜야 합니다.') : T('서버를 끕니다. 자동 실행 루프가 몇 초 안에 새 코드로 다시 띄웁니다.') });
       scheduleExit();
     }
 
-    const { sendAsset, sendLanguage, sendPage } = createStaticResponses({ PAGE, pageAssets, i18nScript, live });
+    const fallback = live?.windowFor ? null : {
+      PAGE, pageAssets, ...createStaticResponses({ PAGE, pageAssets, i18nScript, live }),
+    };
+    function assetRequest(req, res, url, bundle) {
+      if (!bundle) return json(res, 410, { error: 'Window build expired' });
+      if (url.pathname === '/i18n.js') return bundle.sendLanguage(req, res);
+      const asset = bundle.pageAssets.get(url.pathname);
+      if (asset) return bundle.sendAsset(req, res, asset);
+      return bundle.sendPage(req, res);
+    }
 
-    return async function handle(req, res) {
-      let operation, started;
+    return async function handle(req, res, preview) {
+      let operation, started, canReport = false;
       try {
         const url = new URL(req.url, 'http://x');
-        operation = timing.routeLabel(url.pathname);
+        operation = !preview && timing.routeLabel(url.pathname);
         if (operation) started = performance.now();
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('X-Frame-Options', 'DENY');
@@ -111,6 +120,12 @@ function createWindowHttp() {
           return json(res, 403, { error: T('접근 권한이 없습니다') });
         }
 
+        // A private symbol and a bundle are supplied in memory only. No
+        // request header can reach the standby or skip authentication.
+        if (preview && req[GENERATION_PROBE] === true && req.method === 'GET') {
+          return await assetRequest(req, res, url, preview);
+        }
+        const local = isLoopback(req);
         // Worker requests use their own credentials. The remaining routes use the window session.
         const workerRoute = clusterRoutes.matchWorker(req, url);
         if (workerRoute) return await workerRoute(req, res, url);
@@ -123,16 +138,22 @@ function createWindowHttp() {
         }
         if (req.method === 'POST' && !STATE_ONLY.test(url.pathname)) {
           const refuse = () => json(res, 503, { error: T('서버를 다시 시작하는 중입니다. 몇 초 뒤 다시 해 주세요') });
-          if (restarting) return refuse();
+          if (gate.restarting) return refuse();
           req.refuseLate = refuse;
         }
 
+        // Only authenticated, argument-free local reads can signal a broken
+        // generation. Invalid input, denied requests and I/O failures are
+        // ordinary request errors. Never replay a request after a switch.
+        canReport = !preview && req.method === 'GET' && local && req.url === url.pathname &&
+          ['/', '/index.html', '/api/approval/list', '/api/meta', '/api/reload', '/chat-ui.js', '/i18n.js'].includes(url.pathname);
         if (accounts && url.pathname === '/api/ai-accounts') return await accounts(req, res);
-        if (live && url.pathname === '/api/reload') {
+        const windowOnly = url.pathname === '/api/reload/window';
+        if (live && (url.pathname === '/api/reload' || (windowOnly && live.applyWindow))) {
           if (!isLoopback(req) || req.headers['x-agent-chat'] !== '1') {
             return json(res, 403, { error: T('이 PC의 창에서만 할 수 있습니다') });
           }
-          if (req.method === 'GET') {
+          if (req.method === 'GET' && !windowOnly) {
             if (url.searchParams.get('check') === '1') return json(res, 200, await live.inspect());
             return json(res, 200, live.status());
           }
@@ -142,14 +163,15 @@ function createWindowHttp() {
             const body = JSON.parse(await readBody(req, 1024) || '{}');
             if (!body || Array.isArray(body) || typeof body !== 'object' || Object.keys(body).length) throw new Error();
           } catch { return json(res, 400, { error: 'Expected {}' }); }
-          const result = await live.apply();
+          const result = windowOnly ? await live.applyWindow() : await live.apply();
           if (result.body.ok && live.pageBuild) result.body.pageBuild = live.pageBuild();
           return json(res, result.status, result.body);
         }
         if (req.method === 'GET' || req.method === 'HEAD') {
-          if (url.pathname === '/i18n.js') return await sendLanguage(req, res);
-          const asset = pageAssets.get(url.pathname);
-          if (asset) return await sendAsset(req, res, asset);
+          if (url.pathname === '/i18n.js' || pageAssets.has(url.pathname)) {
+            const assets = fallback || live.windowFor(url.searchParams.get('acc'));
+            return await assetRequest(req, res, url, assets);
+          }
         }
 
         const clusterRoute = clusterRoutes.matchWindow(req, url);
@@ -192,17 +214,20 @@ function createWindowHttp() {
         if (conversationRoute) return await conversationRoute(req, res, url);
 
         if (url.pathname === '/' || url.pathname === '/index.html') {
-          if (req.method === 'GET' || req.method === 'HEAD') return await sendPage(req, res);
+          const bundle = fallback || live.windowFor();
+          if (req.method === 'GET' || req.method === 'HEAD') return await bundle.sendPage(req, res);
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-          return res.end(live?.pageBuild ? PAGE.replace('{{ACC_BUILD}}', live.pageBuild()) : PAGE);
+          return res.end(!fallback ? bundle.PAGE : live?.pageBuild ? PAGE.replace('{{ACC_BUILD}}', live.pageBuild()) : PAGE);
         }
         res.writeHead(404); res.end('not found');
       } catch (err) {
         console.error('HTTP 요청 처리 오류:', req.method, req.url, err && err.stack || err);
         if (!res.headersSent) {
-          return json(res, 500, { error: T('서버 내부 오류: {0}', err && err.message || String(err)) });
+          json(res, 500, { error: T('서버 내부 오류: {0}', err && err.message || String(err)) });
+        } else {
+          try { res.end(); } catch {}
         }
-        try { res.end(); } catch {}
+        if (canReport && !req.aborted && !res.destroyed && !err?.code) return HANDLER_FAULT;
       } finally {
         if (operation) timing.record(operation, performance.now() - started);
       }

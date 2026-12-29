@@ -58,7 +58,7 @@
  "서버 {0} 적용 완료": "Server {0} applied",
  "최신 버전": "Up to date",
  "새 실행 환경이 필요합니다. Windows 앱 업데이트를 확인하세요.": "This release needs a new runtime. Check for a Windows app update.",
- "시작에 실패해 이전 버전을 유지했습니다.": "Startup failed. The previous version is still in use.",
+ "업데이트에 문제가 있어 이전 버전으로 돌아갔습니다.": "An update failed. The previous version is back in use.",
  "서버 업데이트 실패 · 현재 버전 유지 중": "Server update failed · Current version retained",
  "다운로드 중 · {0}%": "Downloading · {0}%",
  "파일 검사 중…": "Verifying files…",
@@ -1755,5 +1755,10 @@
  "＋ 계정 추가": "＋ Add account",
  "＋ 새 대화": "＋ New conversation",
  "＋ 이 폴더 프로젝트 등록 (로컬 전용)": "＋ Register this folder as a project (local only)",
- "＋ 하위 에이전트 추가": "＋ Add worker"
+ "＋ 하위 에이전트 추가": "＋ Add worker",
+ "화면만 적용": "Apply UI only",
+ "화면을 먼저 적용할 수 있습니다. 서버는 작업이 끝난 뒤 다시 시작하세요.": "You can update the UI now. Restart the server after your work finishes.",
+ "서버를 다시 시작하지 않고 호환되는 화면 파일만 적용합니다.": "Apply compatible UI files without restarting the server.",
+ "화면만 적용할까요?\n진행 중인 작업과 초안은 유지됩니다. 새 화면은 새로고침하면 보입니다. 서버 변경 사항은 따로 적용해야 합니다.": "Apply only the UI update?\nWork in progress and drafts will be preserved. Refresh to see the new UI. Apply server changes separately.",
+ "화면만 적용했습니다.": "Applied the UI update only."
 }

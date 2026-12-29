@@ -44,6 +44,7 @@ function editInside(cwd, input) {
 function createClusterRoutes({
   cluster, versions, remoteTaskJobs, WEB_DIR, isLoopback, workRemoteOk, json, readBody,
   handleLine, broadcast, approvalAsk, approvalSummary, askTool, userPrompts,
+  ownerRoutes,
   serveGit = (...args) => require('../studio/vcs/studio-git-http').serve(...args),
   serveMount = (...args) => require('../studio/vcs/studio-dav').serve(...args),
   capabilities = () => require('../studio/ops/studio-bins').capabilities(),
@@ -106,7 +107,13 @@ function createClusterRoutes({
         }
         return json(res, 200, { ok: true });
       }
-      if (op === 'approval') return await answerApproval(res, b);
+      if (op === 'approval') {
+        // Only the authenticated task mapping selects the owner. Call its handler
+        // directly so the request cannot be read, routed or executed twice.
+        const job = remoteTaskJobs.get(String(b.taskId || ''));
+        const owner = job && job.status !== 'done' && ownerRoutes?.(job);
+        return await (owner || routes).answerApproval(res, b, job);
+      }
       if (op === 'complete') {
         const t = cluster.completeTask(String(b.taskId || ''), String(b.workerId || ''), { ok: !!b.ok, result: b.result ?? null, error: b.error ?? null });
         return json(res, 200, { ok: true, task: t });
@@ -114,8 +121,7 @@ function createClusterRoutes({
     } catch (e) { return json(res, 400, { error: e.message }); }
   }
 
-  async function answerApproval(res, b) {
-    const job = remoteTaskJobs.get(String(b.taskId || ''));
+  async function answerApproval(res, b, job) {
     if (!job || job.status === 'done') {
       return json(res, 200, b.kind === 'codex-card' ? { choice: 'decline' } : { behavior: 'deny', message: '작업이 이미 종료되었습니다' });
     }
@@ -237,7 +243,8 @@ function createClusterRoutes({
     } catch (e) { return json(res, 400, { error: e.message }); }
   }
 
-  return { matchWorker, matchWindow };
+  const routes = { matchWorker, matchWindow, answerApproval };
+  return routes;
 }
 
 module.exports = { createClusterRoutes };

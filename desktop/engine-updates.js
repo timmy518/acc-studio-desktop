@@ -41,14 +41,22 @@ function updates({ root, cache, running, live, source = github(), now = Date.now
   const preferences = () => !existsSync(settings) || readJson(settings)?.automatic === true;
   let nextCheck = 0, blocked = 0, current, inFlight, lastRequest;
   let report = {}, retryAt = 0, retryDelay = 0;
-  async function saveReport() {
+  // A live rollback can arrive while the applied status is still being renamed.
+  // Serialize status writes without delaying the synchronous boot pointer change.
+  let lastSave = Promise.resolve();
+  function saveReport() {
+    const value = report;
+    lastSave = lastSave.catch(() => {}).then(() => persist(value));
+    return lastSave;
+  }
+  async function persist(value) {
     try {
-      await writeStatus(status, report);
+      await writeStatus(status, value);
       retryAt = retryDelay = 0;
     } catch (err) {
       // After activation the new snapshot already owns the next launch.
       // Preserve that outcome even if the status reader holds its lock longer.
-      if (!['applied','restart','rollback'].includes(report.state)) throw err;
+      if (!['applied','restart','rollback'].includes(value.state)) throw err;
       retryDelay = Math.min(30000, retryDelay * 2 || 1000);
       retryAt = now() + retryDelay;
     }
@@ -93,7 +101,13 @@ function updates({ root, cache, running, live, source = github(), now = Date.now
         if (existing.some(e => e.isFile() && !files.has(path.relative(running.dir, path.join(e.parentPath, e.name))
           .split(path.sep).join('/')))) restart = true;
       }
-      const res = await live.activateSnapshot({ bytes, version: offer.version, commit, restart });
+      function rollback() {
+        // The slot ID belongs to this installation, even if a tag is reused.
+        if (cache.state().selected?.id !== stage.ref.id) return;
+        cache.reject(stage.ref);
+        return publish('rollback', offer);
+      }
+      const res = await live.activateSnapshot({ bytes, version: offer.version, commit, restart, rollback });
       if (!res.body.ok && !approved && !preferences()) return 'available';
       check(res.body.ok && (res.body.changed || res.body.pending?.action === 'restart'));
       return res.body.changed ? 'applied' : 'restart';
@@ -130,6 +144,8 @@ function updates({ root, cache, running, live, source = github(), now = Date.now
       if (!approved && !preferences()) return publish('available', offer);
       const result = await activate(files, offer, approved);
       if (result !== 'available') current = null;
+      // A handler may have failed before activateSnapshot returned.
+      if (report.state === 'rollback' && same(report, offer)) return lastSave;
       return publish(result, offer);
     } catch (err) {
       blocked = Math.max(blocked, err.retryAfter || 0);

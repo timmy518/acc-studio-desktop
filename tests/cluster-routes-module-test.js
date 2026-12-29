@@ -4,6 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { createClusterRoutes } = require('../src/server/cluster-routes');
+const { createAgentRoutes } = require('../src/server/agent-routes');
+const { createUserPrompts } = require('../src/server/user-prompts');
 
 function fixture(opts = {}) {
   const calls = [], job = { id: 'job', status: 'running', mode: 'safe' };
@@ -23,6 +25,7 @@ function fixture(opts = {}) {
     approvalSummary: fn('summary', 'summary'), askTool: fn('ask', opts.answer),
     serveGit: (s, req, res, url, options) => res.end({ git: options }), serveMount: (s, req, res) => res.end({ mount: true }),
     capabilities: fn('caps', { git: true }),
+    userPrompts: opts.userPrompts, ownerRoutes: opts.ownerRoutes,
   };
   const { matchWorker, matchWindow } = createClusterRoutes(deps);
   const send = async (name, body = {}, overrides = {}) => {
@@ -36,7 +39,7 @@ function fixture(opts = {}) {
     assert.equal(replies, 1);
     return { ...result, worker: !!worker };
   };
-  return { job, send, matchWorker, matchWindow, calls, of: key => calls.filter(c => c[0] === key) };
+  return { deps, job, send, matchWorker, matchWindow, calls, of: key => calls.filter(c => c[0] === key) };
 }
 
 test('only exact worker POST paths match before sign-in and authorization precedes the body', async () => {
@@ -100,6 +103,83 @@ test('cards return the requested choice and a finished job always declines', asy
   assert.equal(f.of('card').length, 1);
   assert.equal(f.of('ask').length, 0);
   assert.equal((await fixture().send('approval', b)).data.choice, 'decline');
+});
+
+for (const split of [false, true]) {
+  test('remote prompts and window replies use the turn owner ' + (split ? 'after a generation change' : 'without routing'), async () => {
+    const events = [];
+    const prompts = createUserPrompts({ broadcast: name => events.push(name) });
+    const current = createUserPrompts({ broadcast: name => events.push('current.' + name) });
+    const owners = [];
+    const f = fixture({
+      userPrompts: split ? current : prompts,
+      ownerRoutes: split ? job => { owners.push(job); return owner; } : undefined,
+    });
+    const jobs = new Map([[f.job.id, f.job]]);
+    const owner = createClusterRoutes({
+      ...f.deps, userPrompts: prompts,
+      ownerRoutes: () => assert.fail('second hop'),
+      readBody: () => assert.fail('second read'),
+    });
+    const deps = {
+      jobs, approvals: {}, messaging: {}, models: {}, tools: {},
+      readBody: req => req.body, json: (_, status, data) => ({ status, data }),
+      userPrompts: prompts,
+    };
+    const original = createAgentRoutes(deps);
+    const window = split ? createAgentRoutes({ ...deps, userPrompts: current, ownerRoutes: () => original }) : original;
+    const answer = id => {
+      const url = { pathname: '/api/user-prompts/answer' };
+      const req = { method: 'POST', headers: {}, body: JSON.stringify({ jobId: f.job.id, id, answers: [{ indices: [1] }] }) };
+      return window.match(req, url)(req, {}, url);
+    };
+    f.deps.cluster.tasks = new Map([['t', { assignedTo: 'w' }]]);
+    for (const agent of ['codex', 'claude']) {
+      f.job.agent = agent;
+      const questions = [{ question: 'Pick', options: ['A', 'B'] }];
+      const body = agent === 'codex'
+        ? { kind: 'codex-input', questions, requestId: 'r', asynchronous: true }
+        : { kind: 'claude', tool: 'AskUserQuestion', input: { questions } };
+      const pending = f.send('approval', { ...body, taskId: 't', workerId: 'w', jobId: 'forged', generation: 'current' },
+        { local: false, trusted: true });
+      await new Promise(resolve => setImmediate(resolve));
+      const [view] = prompts.list(jobs);
+      assert.equal(view.jobId, f.job.id);
+      assert.equal(view.waiting, agent === 'claude');
+      if (agent === 'codex') assert.equal(f.job.userPrompts.get(view.id).requestId, 'r');
+      assert.equal((await answer(view.id)).data.state, 'answered');
+      assert.deepEqual((await pending).data, agent === 'codex'
+        ? { answers: [['B']] }
+        : { behavior: 'allow', updatedInput: { questions, answers: { Pick: 'B' } } });
+      assert.equal((await answer(view.id)).status, 410);
+      assert.deepEqual(prompts.list(jobs), []);
+    }
+    assert.deepEqual(events, ['user.prompt', 'user.prompt.done', 'user.prompt', 'user.prompt.done']);
+    assert.deepEqual(owners, split ? [f.job, f.job] : []);
+    assert.equal(f.of('body').length, 2);
+  });
+}
+
+test('token and task assignment precede approval routing, and owner failures never retry locally', async () => {
+  const owners = [];
+  const f = fixture({ choice: 'accept', ownerRoutes: job => { owners.push(job); return owner; } });
+  f.deps.cluster.tasks = new Map([['t', { assignedTo: 'w' }]]);
+  const owner = createClusterRoutes({
+    ...f.deps, approvalAsk: () => 'decline', askTool: () => { throw Error('owner failed'); },
+  });
+  const card = { taskId: 't', kind: 'codex-card', received: true, workerId: 'w' };
+  assert.equal((await f.send('approval', card, { local: false })).status, 403);
+  assert.equal(f.of('body').length, 0);
+  assert.equal((await f.send('approval', { ...card, workerId: 'other' })).status, 403);
+  assert.equal((await f.send('approval', { ...card, taskId: 'other' })).status, 403);
+  assert.deepEqual(owners, []);
+  assert.equal((await f.send('approval', { ...card, workerId: undefined })).data.choice, 'decline');
+  assert.equal((await f.send('approval', { ...card, kind: 'claude', tool: 'Bash' })).status, 400);
+  f.job.status = 'done';
+  assert.equal((await f.send('approval', card)).data.choice, 'decline');
+  assert.deepEqual(owners, [f.job, f.job]);
+  assert.equal(f.of('card').length, 0);
+  assert.equal(f.of('ask').length, 0);
 });
 
 test('status and the cluster page require window access and only local status includes the join token', async () => {

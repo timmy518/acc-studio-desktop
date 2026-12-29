@@ -2,7 +2,7 @@
 
 [English](../en/security.md) | **한국어**
 
-> 2026-12-26 기준 · 1.9.18
+> 2026-12-29 기준 · 1.10.0
 
 이 PC에서 연 창은 로그인 없이 열리고, 다른 기기는 비밀번호로 로그인해야 합니다. 이 문서는 로그인 쿠키와 실패 잠금, 비밀번호 방식 두 가지와 바꾸는 법, `--lan`·`--proxy`·`--tunnel-port`의 뜻과 주의, 운영 비밀값을 담는 암호 금고, 커밋하면 안 되는 파일과 푸시 전 점검을 다룹니다. 휴대폰 등 밖에서 접속하는 길(같은 네트워크, Tailscale, Funnel, NAS 역방향 프록시)은 [remote-access.md](remote-access.md)에 있습니다.
 
@@ -88,14 +88,14 @@
 | 보이는 것 | 현재 비밀번호와 「복사」, 로그인된 기기 수, 비밀번호 파일 경로, 같은 네트워크 주소 | 인증 방식, 로그인된 기기 수, 복구 코드 등록 여부 |
 | 다른 기기 모두 로그아웃 | 「비밀번호 새로 만들기 (모든 기기 로그아웃)」 | 「다른 기기 모두 로그아웃」 (지금 기기는 남음) |
 | 비밀번호 바꾸기 | 비밀번호 파일 첫 줄을 고침 | 「비밀번호 변경」 |
-| 무중단 적용 | 이 PC에서만 가능 | 이 PC에서만 가능 |
+| 무중단 적용, 화면만 적용 | 이 PC에서만 가능 | 이 PC에서만 가능 |
 | 그 밖 | 「서버 다시 시작」([operations.md](operations.md#서버-다시-시작)) | 「복구 코드 발급」 |
 
 - 기기마다 따로 보고 끊는 목록은 없습니다. 로그인된 기기의 **수**만 보이고, 끊을 때는 한꺼번에 끊습니다.
 - 다른 기기에서는 「도구 ▾」 아래쪽 「⎋ 로그아웃」으로 그 기기만 로그아웃합니다. 이 PC의 창에는 이 버튼이 없습니다.
 
 <p align="center">
-  <img src="../images/ko/dark/chat-panel-access-hash.png" alt="이 PC의 해시 방식 접속 패널에서 로그인된 기기 수, 다른 기기 모두 로그아웃, 무중단 적용, 비밀번호 변경, 복구 코드 발급" width="464">
+  <img src="../images/ko/dark/chat-panel-access-hash.png" alt="이 PC의 해시 방식 접속 패널에서 로그인된 기기 수, 다른 기기 모두 로그아웃, 무중단 적용, 화면만 적용, 비밀번호 변경, 복구 코드 발급" width="464">
 </p>
 
 ## 비밀번호 방식 두 가지
@@ -210,8 +210,8 @@ node deploy/vault-cli.js <명령> [항목 이름] [--state <상태 폴더>] [--m
 - 모든 요청에서 `Origin` 헤더가 있으면 `http://<Host>`나 `https://<Host>`와 같아야 합니다. 다르면 403 `forbidden`입니다.
 - 상태를 바꾸는 POST 요청에는 `X-Agent-Chat: 1` 헤더가 있어야 합니다. 화면은 이 헤더를 붙여 보냅니다. `/api/login`, `/api/logout`, `/api/restart`, `/api/token/rotate`에도 필요합니다.
 - 응답에는 `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`를 붙입니다.
-- 무중단 적용, 서버 다시 시작, 비밀번호 새로 만들기는 서버 PC에서만 가능합니다. 백업 관리와 금고 상태의 NAS 예외는 [클러스터와 백업](#클러스터와-백업)을 참고하세요.
-- 무중단 적용 상태 조회(`GET /api/reload`)와 적용(`POST /api/reload`, JSON 본문 `{}`)은 모두 창 인증과 출처 검사를 통과한 이 PC의 요청에만 허용하며 `X-Agent-Chat: 1` 헤더가 필요합니다. 다른 기기에서는 로그인 후에도 사용할 수 없습니다.
+- 무중단 적용, 화면만 적용, 서버 다시 시작, 비밀번호 새로 만들기는 서버 PC에서만 가능합니다. 백업 관리와 금고 상태의 NAS 예외는 [클러스터와 백업](#클러스터와-백업)을 참고하세요.
+- 무중단 적용 상태 조회(`GET /api/reload`)와 적용(`POST /api/reload` 또는 `POST /api/reload/window`, JSON 본문 `{}`)은 모두 창 인증과 출처 검사를 통과한 이 PC의 요청에만 허용하며 `X-Agent-Chat: 1` 헤더가 필요합니다. 다른 기기에서는 로그인 후에도 사용할 수 없습니다. 경로나 URL, 강제 적용 옵션은 받지 않습니다. 소스는 서버 권한으로 실행되므로 신뢰하는 파일만 사용하세요. 앱이 관리하는 독립 실행 서버는 [데스크톱 설정 → 업데이트](desktop.md#웹판과-windows-앱-업데이트)에서 갱신하세요.
 - 서버는 설치 폴더의 코드를 읽으므로 신뢰할 수 있는 변경만 배포하세요. 요청으로 파일 경로나 URL을 지정할 수 없습니다. 서버 시작 방식이나 인증·저장소를 변경한 경우에는 [일반 재시작](operations.md#서버-다시-시작)이 필요합니다.
 - `hooks/handoff.js`는 로컬 기록의 모델 이름·역할·시각·세션 ID 등 필드를 검사합니다. `shared-log.js`는 잘못된 행을 걸러 내고 형식이 잘못된 모델 이름을 대체합니다. `web/chat.html`과 `web/versions.html`은 기록에서 읽은 이름과 속성값 등을 HTML에 넣기 전에 이스케이프합니다.
 - 분할 업로드는 파일당 512 MiB, 동시 전송 32개(목록 포함), 목록당 10,000개 항목으로 제한합니다. `open-session.js`는 Claude 앱 링크의 `sessionId`를 `^[0-9a-zA-Z_-]{1,128}$`로 검사합니다. 터미널을 여는 임시 `.cmd`는 UUID 이름으로 새로 만들고 15초 뒤 삭제를 시도합니다.
@@ -391,7 +391,7 @@ npm run check
 - [backup.md](backup.md) — 백업 암호와 금고 키
 - [cluster.md](cluster.md) — 클러스터 토큰
 - [settings-env.md](settings-env.md) — `LIVE_VIEW_*`, `AGENTCHAT_*` 환경변수
-- [operations.md](operations.md) — 「무중단 적용」, 「서버 다시 시작」, 문제 해결
+- [operations.md](operations.md) — 「무중단 적용」, 「화면만 적용」, 「서버 다시 시작」, 문제 해결
 - [environment.md](environment.md) — 작성자의 외부 접속 구성
 
 ## 근거 코드

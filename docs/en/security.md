@@ -2,7 +2,7 @@
 
 **English** | [한국어](../ko/security.md)
 
-> As of 2026-12-26 · v1.9.18
+> As of 2026-12-29 · v1.10.0
 
 A window opened on this PC opens without signing in; other devices must sign in with a password. This document covers the sign-in cookie and the failure lock, the two password methods and how to change the password, what `--lan`, `--proxy` and `--tunnel-port` mean and what to watch out for, the secret vault that holds operational secrets, and the files you must not commit along with the check to run before pushing. The routes for reaching the window from a phone or from outside (same network, Tailscale, Funnel, NAS reverse proxy) are in [remote-access.md](remote-access.md).
 
@@ -88,14 +88,14 @@ Open **Tools ▾** → **Access**. When this menu is shown, and what it contains
 | What it shows | The current password and **Copy**, the number of signed-in devices, the password file path, the addresses on the same network | Authentication method, number of signed-in devices, whether a recovery code is registered |
 | Signing out every other device | **Make a new password (signs out every device)** | **Sign out all other devices** (the current device stays signed in) |
 | Changing the password | Edit the first line of the password file | **Change password** |
-| Apply live | This PC only | This PC only |
+| Apply live, Apply UI only | This PC only | This PC only |
 | Other | **Restart server** ([operations.md](operations.md#restart-server)) | **Issue recovery code** |
 
 - There is no per-device list to view and cut off one by one. Only the **number** of signed-in devices is shown, and they are cut off all at once.
 - On another device, **⎋ Sign out** near the bottom of **Tools ▾** signs out only that device. The window on this PC does not have this button.
 
 <p align="center">
-  <img src="../images/en/dark/chat-panel-access-hash.png" alt="The Access panel for the hash method on this PC with the number of signed-in devices, Sign out all other devices, Apply live, change password and issue recovery code" width="464">
+  <img src="../images/en/dark/chat-panel-access-hash.png" alt="The Access panel for the hash method on this PC with the number of signed-in devices, Sign out all other devices, Apply live, Apply UI only, change password and issue recovery code" width="464">
 </p>
 
 ## Two password methods
@@ -210,8 +210,8 @@ Cautions:
 - On every request, if there is an `Origin` header, it must equal `http://<Host>` or `https://<Host>`. Otherwise the answer is 403 `forbidden`.
 - POST requests that change state must carry the `X-Agent-Chat: 1` header. The screens send this header. This includes `/api/login`, `/api/logout`, `/api/restart` and `/api/token/rotate`.
 - Responses carry `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
-- **Apply live**, **Restart server** and password rotation require a window on the server PC. See [Cluster and backups](#cluster-and-backups) for the NAS exception for backup administration and vault status.
-- Checking live update status (`GET /api/reload`) and applying changes (`POST /api/reload` with JSON body `{}`) both require window authentication, an origin check and the `X-Agent-Chat: 1` header on this PC. Other devices cannot use either operation, even after signing in.
+- **Apply live**, **Apply UI only**, **Restart server** and password rotation require a window on the server PC. See [Cluster and backups](#cluster-and-backups) for the NAS exception for backup administration and vault status.
+- Checking live update status (`GET /api/reload`) and applying changes (`POST /api/reload` or `POST /api/reload/window` with JSON body `{}`) both require window authentication, an origin check and the `X-Agent-Chat: 1` header on this PC. Other devices cannot use these operations, even after signing in. The server accepts no path, URL or force option. Use only trusted files because the code runs with server privileges. For app-managed standalone servers, use [Desktop settings → Updates](desktop.md#web-and-windows-app-updates).
 - Deploy only trusted changes. The server reads code from its installation folder. Requests cannot specify a file path or URL. Changes to server startup, authentication or storage require a [normal restart](operations.md#restart-server).
 - `hooks/handoff.js` validates local log fields including agent, role, timestamp and session ID. `shared-log.js` filters malformed rows and replaces invalid agent names. `web/chat.html` and `web/versions.html` escape values such as names and attributes from records before inserting them into HTML.
 - Chunked uploads allow 512 MiB per file, 32 active transfers including lists, and 10,000 items per list. `open-session.js` checks Claude app link `sessionId` values against `^[0-9a-zA-Z_-]{1,128}$`. It creates a fresh UUID-named `.cmd` for terminal launches and schedules deletion after 15 seconds.
@@ -391,7 +391,7 @@ This check looks only for set patterns. It cannot find things like people's name
 - [backup.md](backup.md) — the backup passphrase and the vault key
 - [cluster.md](cluster.md) — the cluster token
 - [settings-env.md](settings-env.md) — `LIVE_VIEW_*` and `AGENTCHAT_*` environment variables
-- [operations.md](operations.md) — **Apply live**, **Restart server**, troubleshooting
+- [operations.md](operations.md) — **Apply live**, **Apply UI only**, **Restart server**, troubleshooting
 - [environment.md](environment.md) — the author's outside access setup
 
 ## Source code

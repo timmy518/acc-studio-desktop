@@ -59,12 +59,15 @@ function createPageAssets({ WEB_DIR, i18n, snapshot }) {
     return i18nCache;
   }
 
-  let pageBuildId = '';
+  let pageBuildId = '', buildLanguage;
   function pageBuild() {
-    if (!pageBuildId) {
+    // A rollback can reselect assets that missed the active window's invalidation.
+    const language = i18n.current() + '|' + i18n.chosen();
+    if (!pageBuildId || buildLanguage !== language) {
       const digest = crypto.createHash('sha1').update(PAGE).update(i18nScript().etag); // a language change is a new page for the pages that are open
       for (const asset of pageAssets.values()) digest.update(asset.body);
       pageBuildId = digest.digest('hex').slice(0, 10);
+      buildLanguage = language;
     }
     return pageBuildId;
   }
@@ -194,4 +197,60 @@ function createStaticResponses({ PAGE, pageAssets, i18nScript, live }) {
   };
 }
 
-module.exports = { createPageAssets, createStaticResponses, PAGE_FILES };
+// Use the same list for the compatibility check and for binding the HTML to
+// a build. Skip comments, raw script text and quoted values of other attributes.
+function windowMarkup(html, build, pageAssets) {
+  const tags = /<!--[\s\S]*?-->|<([a-z][\w:-]*)(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+  const scripts = [], urls = [];
+  let body, page = '', start = 0;
+  for (let match; (match = tags.exec(html));) {
+    const name = match[1]?.toLowerCase();
+    if (!name) continue;
+    if (['script', 'style', 'textarea', 'title'].includes(name)) {
+      const close = new RegExp('</' + name + '\\s*>', 'ig');
+      close.lastIndex = tags.lastIndex;
+      const end = close.exec(html);
+      if (name === 'script') scripts.push(html.slice(tags.lastIndex, end?.index));
+      tags.lastIndex = end ? close.lastIndex : html.length;
+    }
+    if (!['script', 'link', 'body'].includes(name)) continue;
+    const attr = /([^\s"'=<>/]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>"']+))?/g;
+    attr.lastIndex = name.length + 1;
+    const attrs = new Map();
+    for (let field; (field = attr.exec(match[0]));) {
+      const key = field[1].toLowerCase();
+      const raw = field[2] || '';
+      const quote = /^["']/.test(raw) ? raw[0] : '';
+      const value = quote ? raw.slice(1, -1) : raw;
+      if (!attrs.has(key)) attrs.set(key, value);
+      if (key !== (name === 'script' ? 'src' : 'href') || name === 'body') continue;
+      const url = URL.parse(value.trim(), 'https://window.invalid/');
+      if (!url || url.origin !== 'https://window.invalid') {
+        urls.push(null);
+        continue;
+      }
+      urls.push(url.pathname);
+      if (build && raw && (url.pathname === '/i18n.js' || pageAssets.has(url.pathname))) {
+        const q = quote || '"';
+        const query = url.search ? '&amp;' + url.search.slice(1) : '';
+        const offset = match.index + attr.lastIndex;
+        page += html.slice(start, offset - raw.length) + q + url.pathname + '?acc=' + build + query + url.hash + q;
+        start = offset;
+      }
+    }
+    if (name === 'body') body ??= attrs;
+  }
+  return { PAGE: page + html.slice(start), body, urls, scripts };
+}
+
+// A window keeps its own language and response cache across later reloads.
+function createWindowBundle(assets, build) {
+  if (typeof build !== 'string' || !/^[0-9a-f]{10}$/i.test(build)) throw new TypeError('Invalid window build');
+  const { pageAssets } = assets;
+  const language = assets.i18nScript();
+  const i18nScript = () => language;
+  const { PAGE } = windowMarkup(assets.PAGE.replaceAll('{{ACC_BUILD}}', build), build, pageAssets);
+  return { build, PAGE, pageAssets, i18nScript, ...createStaticResponses({ PAGE, pageAssets, i18nScript }) };
+}
+
+module.exports = { createPageAssets, createStaticResponses, createWindowBundle, windowMarkup, PAGE_FILES };

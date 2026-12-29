@@ -56,6 +56,9 @@ const path = require('node:path');
           }
         }
       }
+      await state({engine:'rollback'});
+      assert.equal(await page.locator('#engineUpdate').innerText(),
+        lang === 'ko' ? '업데이트에 문제가 있어 이전 버전으로 돌아갔습니다.' : 'An update failed. The previous version is back in use.');
       await state({});
       const send = async selector => {
         await page.locator(selector).click({timeout:2500});

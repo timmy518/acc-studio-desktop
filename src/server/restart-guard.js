@@ -22,7 +22,8 @@ const CHECKED_MODULES = Object.freeze([
   'shared-log.js', 'turn-files.js', 'conversation-helpers.js', 'conversation-batches.js',
   'context-continuation.js', 'turn-search.js', 'auto-review.js', 'model-catalog.js', 'codex-models.js',
   'open-session.js', 'work-branch.js', 'restart-guard.js', 'model-choices.js',
-  'server-timers.js', 'live-reload.js',
+  'server-generation.js', 'generation-router.js', 'window-events.js', 'generation-probe.js', 'window-generations.js',
+  'server-timers.js', 'host-image.js', 'live-reload.js',
   'browser-pane.js', 'chrome-tab.js', 'chrome-channel.js', 'chrome-extension-zip.js', 'gemini-web.js', 'gemini-tools.js',
   'cli-profiles.js', 'cli-auth.js', 'ai-accounts.js',
   'agent-messages.js',
@@ -124,9 +125,15 @@ function loopIsAlive() {
   }
 }
 
-function scheduleExit() {
+function scheduleExit(busyReason) {
   console.log('페이지에서 다시 시작을 요청해 서버를 끕니다');
-  setTimeout(() => process.exit(0), 500);
+  // A late canary may still start a disk rollback after the restart
+  // request was accepted. Never exit in the middle of that transaction.
+  function whenIdle() {
+    if (busyReason()) setTimeout(whenIdle, 500);
+    else process.exit(0);
+  }
+  setTimeout(whenIdle, 500);
 }
 
 function createRestartGuard({ jobs, T, entry, appRoot }) {
@@ -164,7 +171,7 @@ function createRestartGuard({ jobs, T, entry, appRoot }) {
 
   function filesToCheck() {
     const outside = appRoot ? CHECKED_EXTERNAL.map(rel => path.join(appRoot, rel)) : [];
-    return [entry, ...CHECKED_MODULES.map(name => path.join(__dirname, name)), ...outside];
+    return [entry, ...CHECKED_MODULES.map(name => path.join(path.dirname(entry), name)), ...outside];
   }
   function restartBlocker() {
     for (const file of filesToCheck()) {
@@ -218,7 +225,7 @@ function createRestartGuard({ jobs, T, entry, appRoot }) {
     return checking ||= inspectSources().finally(() => { checking = null; });
   }
 
-  return { holdWork, later, busyReason, underWayRoot, restartBlocker, restartBlockerAsync, scheduleExit };
+  return { holdWork, later, busyReason, underWayRoot, restartBlocker, restartBlockerAsync, scheduleExit: () => scheduleExit(busyReason) };
 }
 
 module.exports = { CHECKED_MODULES, CHECKED_EXTERNAL, createRestartGuard };

@@ -126,10 +126,12 @@ async function main(){
     const html=await(await fetch(base+'/versions')).text();
     const [,script]=html.match(/<script>([\s\S]*?)<\/script>/);
     new Script(script);
-    for(const page of [main,html]){
-      assert.ok(page.includes('href="/chat-ui.css"'));
-      assert.ok(page.includes('src="/chat-ui.js"'));
-    }
+    const build=main.match(/data-acc-build="([a-f0-9]{10})"/)?.[1];
+    assert.ok(build);
+    assert.ok(main.includes('href="/chat-ui.css?acc='+build+'"'));
+    assert.ok(main.includes('src="/chat-ui.js?acc='+build+'"'));
+    assert.ok(html.includes('href="/chat-ui.css"'));
+    assert.ok(html.includes('src="/chat-ui.js"'));
     const css=await fetch(base+'/chat-ui.css'), ui=await fetch(base+'/chat-ui.js');
     assert.match(css.headers.get('content-type'),/text\/css/);
     assert.match(await css.text(),/--codex-bg/);

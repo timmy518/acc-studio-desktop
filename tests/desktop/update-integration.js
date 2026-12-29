@@ -102,7 +102,32 @@ test('isolated worker installs official-format web releases while the desktop bi
   await waitFor(next,'current');
   assert.equal(f.read('engine-choice').trial,false);
   assert.equal((await (await f.request('meta')).json()).defaultCwd, path.join(f.root,'projects/default'));
-  publish('2.0.3','broken');
+  // Fail after the candidate was staged, health checked, selected and
+  // exposed to real requests. Recovery must restore the running engine,
+  // the next boot and the updater's status without replaying the request.
+  const handler = path.join(feed, 'src/server/window-status.js');
+  const healthy = fs.readFileSync(handler, 'utf8');
+  const faulty = healthy.replace('function approvals(req, res) {', '$& throw new TypeError("test approval fault");');
+  assert.notEqual(faulty, healthy);
+  fs.writeFileSync(handler, faulty);
+  publish('2.0.3','live-fault');
+  checkNow(next);
+  await waitFor(next,'applied');
+  assert.equal((await f.ready()).version, '2.0.3');
+  assert.equal(f.read('engine-choice').selected.version, '2.0.3');
+  assert.equal((await f.request('approval/list')).status, 500);
+  await waitFor(next,'rollback');
+  const restored = await f.ready();
+  assert.equal(restored.pid, next.pid);
+  assert.equal(restored.version, '2.0.2');
+  assert.equal(restored.rollback.recovery, false);
+  assert.equal(restored.managed, true);
+  assert.equal((await f.request('approval/list')).status, 200);
+  assert.equal(f.read('engine-choice').selected.version,'2.0.2');
+  assert.equal(f.read('engine-choice').failed,f.read('test-release').sha);
+  assert.equal((await f.request('reload/window',{})).status,409);
+  fs.writeFileSync(handler, healthy);
+  publish('2.0.4','broken');
   checkNow(next);
   await waitFor(next,'restart');
   await stop();
@@ -111,7 +136,7 @@ test('isolated worker installs official-format web releases while the desktop bi
   assert.equal(recovered.version,'2.0.2');
   await waitFor(recovered,'rollback');
   assert.equal(f.read('engine-choice').failed,f.read('test-release').sha);
-  publish('2.0.4','silent');
+  publish('2.0.5','silent');
   checkNow(recovered);
   await waitFor(recovered,'restart');
   await stop();

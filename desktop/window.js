@@ -92,7 +92,7 @@ function showUpdates(s) {
     available: T('웹판 {0} 사용 가능', u.engineVersion), restart: T('서버 {0} 준비 완료 · 재시작 필요', u.engineVersion),
     applied: T('서버 {0} 적용 완료', u.engineVersion), current: T('최신 버전'),
     dependencies: T('새 실행 환경이 필요합니다. Windows 앱 업데이트를 확인하세요.'),
-    rollback: T('시작에 실패해 이전 버전을 유지했습니다.'),
+    rollback: T('업데이트에 문제가 있어 이전 버전으로 돌아갔습니다.'),
     error: T('서버 업데이트 실패 · 현재 버전 유지 중'),
   }[engine];
   const appStatus = {

@@ -571,8 +571,11 @@
   function loadDiffLib() { // the work record's diff view (web/code-diff.js), loaded the first time a change is shown
     if (window.WorkCodeDiff) return Promise.resolve(true);
     if (diffLib) return diffLib;
-    if (!document.querySelector('link[href="/code-diff.css"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/code-diff.css'; document.head.append(l); }
-    diffLib = new Promise(res => { const s = document.createElement('script'); s.src = '/code-diff.js'; s.onload = () => res(!!window.WorkCodeDiff); s.onerror = () => { diffLib = null; res(false); }; document.head.append(s); });
+    const build = document.body?.dataset?.accBuild;
+    const query = /^[0-9a-f]{10}$/i.test(build) ? '?acc=' + build : '';
+    const href = '/code-diff.css' + query;
+    if (!document.querySelector('link[href="' + href + '"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; document.head.append(l); }
+    diffLib = new Promise(res => { const s = document.createElement('script'); s.src = '/code-diff.js' + query; s.onload = () => res(!!window.WorkCodeDiff); s.onerror = () => { diffLib = null; res(false); }; document.head.append(s); });
     return diffLib;
   }
 

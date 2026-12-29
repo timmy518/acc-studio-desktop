@@ -117,7 +117,7 @@ function delegateResult(j) {
 function createAgentRoutes({
   command, geminiWeb, userPrompts, blockedDirs = [],
   json, readBody, safeEq, isLoopback, validAttachment, broadcast, versions, workBranch, turnQuery,
-  jobs, queues, finishJob, refresh, findConversation, conversationList,
+  jobs, ownerRoutes, queues, finishJob, refresh, findConversation, conversationList,
   approvals: { askTool, approvalAsk, approvalSummary, approvalDecide, pendingApprovals },
   messaging: {
     jobRoot, overTurnLimit,
@@ -126,6 +126,8 @@ function createAgentRoutes({
   models: { AGENTS, NAME, modelsSummary, refreshCodexModels },
   tools: { termToolOn, terminals, agentSettings, browserToolOn, browserPane },
 }) {
+  const routes = { match };
+
   // The caller checks the window session, origin and POST header before dispatch.
   function match(req, url) {
     if (req.method !== 'POST') return null;
@@ -149,16 +151,34 @@ function createAgentRoutes({
 
   function keyOk(req, job) { return !!(job && job.key && safeEq(String(req.headers['x-agent-key'] || ''), job.key)); }
 
+  // Only the server can supply the fourth handler argument. Re-match and
+  // authenticate in the owning generation, without reading the stream again
+  // or allowing a second hop (even if the owner points back to us).
+  function forwardToOwner(req, res, url, body, job, received) {
+    if (received) {
+      if (received.job !== job) return Promise.resolve(json(res, 403, { error: 'Job mismatch' }));
+      return null;
+    }
+    if (!job || job.status !== 'running' || job.stopped) return null;
+    const owner = ownerRoutes?.(job);
+    if (!owner || owner === routes) return null;
+    const handler = owner.match(req, url);
+    if (!handler) return Promise.resolve(json(res, 404, { error: 'Unknown owner route' }));
+    return Promise.resolve(handler(req, res, url, { body, job }));
+  }
+
   // A job a model may look at through its job and delegate_status tools: one of its own conversation, or one it handed out
   function ownJob(me, myRoot, j) { return !!(j && me && (j.delegateFrom === me.id || j.id === me.id || (myRoot && jobRoot(j) === myRoot))); }
 
-  async function requestApproval(req, res) {
+  async function requestApproval(req, res, url, received) {
     let b;
-    try { b = JSON.parse(await readBody(req) || '{}'); } catch (e) { return json(res, 400, { behavior: 'deny', message: 'bad json' }); }
+    try { b = received ? received.body : JSON.parse(await readBody(req) || '{}'); } catch (e) { return json(res, 400, { behavior: 'deny', message: 'bad json' }); }
     const job = jobs.get(String(b.jobId || ''));
     const tool = String(b.tool_name || '도구');
     // only a running turn's own helper, with that turn's key, may ask: anything else is refused and never becomes a card
     if (!job || job.status !== 'running' || job.stopped || !keyOk(req, job)) return json(res, 200, { behavior: 'deny', message: '실행 중인 턴의 요청이 아니어서 거부했습니다' });
+    const forwarded = forwardToOwner(req, res, url, b, job, received);
+    if (forwarded) return forwarded;
     const denied = deniedAssignment(job, tool, b.input);
     if (denied) return json(res, 200, { behavior: 'deny', message: denied });
     // AskUserQuestion is a request for information, even when tool
@@ -206,11 +226,14 @@ function createAgentRoutes({
     return json(res, 200, await askTool(job, tool, b.input));
   }
 
-  async function answerPrompt(req, res) {
+  async function answerPrompt(req, res, url, received) {
     let b;
-    try { b = JSON.parse(await readBody(req, 128 * 1024)); } catch { return json(res, 400, { ok: false }); }
+    try { b = received ? received.body : JSON.parse(await readBody(req, 128 * 1024)); } catch { return json(res, 400, { ok: false }); }
     if (typeof b?.id !== 'string' || typeof b.jobId !== 'string') return json(res, 400, { ok: false });
-    const { status, state } = await userPrompts.decide(jobs.get(b.jobId), b);
+    const job = jobs.get(b.jobId);
+    const forwarded = forwardToOwner(req, res, url, b, job, received);
+    if (forwarded) return forwarded;
+    const { status, state } = await userPrompts.decide(job, b);
     return json(res, status, { ok: status === 200, state });
   }
 
@@ -228,36 +251,45 @@ function createAgentRoutes({
 
   // A model key can never submit a user turn. The command service validates
   // the server's live lead, its plan and every worker slot independently.
-  async function branch(req, res) {
+  async function branch(req, res, url, received) {
     if (!versions || !isLoopback(req)) return json(res, 403, { error: '이 PC의 모델 도구 전용입니다' });
-    let b; try { b = JSON.parse(await readBody(req) || '{}'); } catch (e) { return json(res, 400, { error: 'bad json' }); }
+    let b; try { b = received ? received.body : JSON.parse(await readBody(req) || '{}'); } catch (e) { return json(res, 400, { error: 'bad json' }); }
     const me = jobs.get(String(b.jobId || ''));
     if (!me || me.status !== 'running' || me.stopped || !me.branchKey || !safeEq(String(req.headers['x-work-key'] || ''), me.branchKey)) return json(res, 403, { error: '실행 중인 턴의 분기 열쇠가 필요합니다.' });
     if (String(b.op) === 'run') return json(res, 200, { error: leadOnly() });
+    const forwarded = forwardToOwner(req, res, url, b, me, received);
+    if (forwarded) return forwarded;
     try { return json(res, 200, await workBranch(me, b)); } catch (e) { return json(res, 200, { error: e.message }); }
   }
 
-  async function studio(req, res) {
+  async function studio(req, res, url, received) {
     if (!versions || !isLoopback(req)) return json(res, 403, { error: '로컬 시험판 전용' });
     try {
-      const a = JSON.parse(await readBody(req));
+      const a = received ? received.body : JSON.parse(await readBody(req));
       const job = jobs.get(String(a.jobId));
       if (!job?.studio || job.status !== 'running' || job.stopped || !job.version || !job.studio.cap ||
           !safeEq(String(req.headers['x-work-cap'] || ''), String(job.studio.cap || ''))) {
         return json(res, 403, { error: '활성 작업 인증이 필요합니다.' });
       }
+      const forwarded = forwardToOwner(req, res, url, a, job, received);
+      if (forwarded) return forwarded;
       return json(res, 200, await require('../studio/core/studio-agent').apply(versions, job, a, card => approvalAsk(job, card)));
     } catch (e) { return json(res, 400, { error: e.message }); }
   }
 
-  async function agent(req, res, url) {
+  async function agent(req, res, url, received) {
     // called by agentchat-mcp.js on behalf of the model running job b.jobId
-    let b; try { b = JSON.parse(await readBody(req) || '{}'); } catch (e) { return json(res, 400, { error: 'bad json' }); }
+    let b; try { b = received ? received.body : JSON.parse(await readBody(req) || '{}'); } catch (e) { return json(res, 400, { error: 'bad json' }); }
     // Only a turn's own helpers may call these, with that turn's key. Antigravity's hook may also ask hook_inbox by conversation id.
     const claimed = jobs.get(String(b.jobId || '')) || null;
     const me = claimed?.status === 'running' && !claimed.stopped && keyOk(req, claimed) ? claimed : null;
-    const myRoot = me ? jobRoot(me) : '';
     if (!me && url.pathname !== '/api/agent/hook_inbox') return json(res, 403, { error: '실행 중인 턴의 열쇠가 없는 요청이다. 창 도구는 그 턴 안에서만 쓸 수 있다.' });
+    if (url.pathname === '/api/agent/terminal' && !isLoopback(req)) return json(res, 403, { error: '이 PC의 모델 도구 전용입니다' });
+    // A session credential is valid only for hook pickup. Keep it separate from me.
+    const caller = me || hookJob(req, b);
+    const forwarded = forwardToOwner(req, res, url, b, caller, received);
+    if (forwarded) return forwarded;
+    const myRoot = me ? jobRoot(me) : '';
     refresh();
     const myConv = myRoot ? findConversation(myRoot) : null;
     const myLabel = byLang(`'${(myConv && myConv.name) || (me ? NAME[me.agent] + ' 대화' : '알 수 없는 대화')}'의 ${me ? NAME[me.agent] : '모델'}`, `${me ? NAME[me.agent] : 'a model'} in '${(myConv && myConv.name) || (me ? NAME[me.agent] + ' conversation' : 'an unknown conversation')}'`);
@@ -307,11 +339,13 @@ function createAgentRoutes({
       case 'conversations': return conversations(res, ctx);
       case 'reply': return json(res, 200, messenger.reply(me, b.id, b.message));
       case 'msg_wait': return waitForMessage(res, ctx);
-      case 'hook_inbox': return hookInbox(req, res, ctx);
+      case 'hook_inbox':
+        if (caller?.agent !== 'antigravity' || caller.status !== 'running' || caller.stopped) return json(res, 200, { text: '' });
+        return json(res, 200, { text: messenger.hookPickup(caller) });
       case 'status':
       case 'read': return readConversation(res, ctx);
       case 'note': return leaveNote(res, ctx);
-      case 'terminal': return terminal(req, res, ctx);
+      case 'terminal': return terminal(res, ctx);
       case 'settings': return settings(res, ctx);
       case 'browser': return browser(res, ctx);
       case 'send':
@@ -395,11 +429,11 @@ function createAgentRoutes({
     return json(res, 200, { id: m.id, ...r });
   }
 
-  function hookInbox(req, res, { me, b }) {
+  function hookJob(req, b) {
     const cid = String(b.conversationId || '');
-    const j = me || (cid ? [...jobs.values()].find(x => x.status === 'running' && x.agent === 'antigravity' && x.sessionId === cid && keyOk(req, x)) : null);
-    if (!j || j.agent !== 'antigravity' || j.status !== 'running' || j.stopped) return json(res, 200, { text: '' });
-    return json(res, 200, { text: messenger.hookPickup(j) });
+    if (!cid) return null;
+    return [...jobs.values()].find(x => x.status === 'running' && !x.stopped && x.agent === 'antigravity' &&
+      x.sessionId === cid && jobs.get(x.id) === x && keyOk(req, x)) || null;
   }
 
   function readConversation(res, { myRoot, op, b }) {
@@ -447,8 +481,7 @@ function createAgentRoutes({
     });
   }
 
-  async function terminal(req, res, { me, b }) {
-    if (!isLoopback(req)) return json(res, 403, { error: '이 PC의 모델 도구 전용입니다' });
+  async function terminal(res, { me, b }) {
     if (!termToolOn(me)) return json(res, 200, { error: '이 턴에는 terminal 도구가 없다.' });
     try { return json(res, 200, await terminals.tool(me, b)); }
     catch (e) { return json(res, 200, { error: e.message }); }
@@ -620,7 +653,7 @@ function createAgentRoutes({
     return json(res, 200, { ok: true, stopped: n, to: r.conv.name });
   }
 
-  return { match };
+  return routes;
 }
 
 module.exports = { createAgentRoutes, settingsToolOn, hiddenConversations };

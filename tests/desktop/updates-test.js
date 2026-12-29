@@ -130,6 +130,77 @@ test('launcher and hook changes wait for restart, and the last proven cold boot 
   assert.equal(f.cache.select().dir,bundled);
   assert.ok(fs.existsSync(path.join(a.dir,'web/chat.html')));
 });
+test('a live failure restores the proven cold boot once and blocks the failed SHA on a fresh check', async t => {
+  const f = fixture(t);
+  const cold = await f.cache.stage(f.data, offer, f.running);
+  cold.commit();
+  cold.close();
+  const running = f.cache.select();
+  f.cache.healthy(running.ref);
+  const next = { id: 43, version: '2.0.1', sha: other };
+  const source = mock(target(next.version));
+  source.latest = async () => next;
+  let undo;
+  const live = {
+    status: () => ({ version: running.version }),
+    activateSnapshot({ commit, rollback }) {
+      commit();
+      undo = rollback;
+      return { body: { ok: true, changed: true } };
+    },
+  };
+  const instance = { ...f, running, source, live };
+  const controller = updates(instance);
+  const applied = await controller.tick();
+  assert.equal(applied.state, 'applied');
+  assert.equal(f.cache.select().version, next.version);
+  const reject = t.mock.method(f.cache, 'reject');
+  await Promise.all([undo(), undo()]);
+  assert.equal(reject.mock.callCount(), 1);
+  assert.deepEqual(f.cache.select(), running);
+  assert.equal(f.cache.state().failed, next.sha);
+  const report = await controller.tick();
+  assert.deepEqual(report, { ...applied, state: 'rollback', checked: report.checked });
+  assert.deepEqual(readJson(path.join(f.root, 'engine-update.json')), report);
+  const downloadTree = t.mock.method(source, 'tree');
+  assert.equal((await updates(instance).tick()).state, 'rollback');
+  assert.equal(downloadTree.mock.callCount(), 0);
+});
+test('an immediate rollback cannot be overwritten by the activation result', async t => {
+  const f = fixture(t);
+  f.live.activateSnapshot = async ({ commit, rollback }) => {
+    commit();
+    await rollback();
+    return { body: { ok: true, changed: true } };
+  };
+  const result = await f.controller.tick();
+  assert.equal(result.state, 'rollback');
+  assert.deepEqual(readJson(path.join(f.root, 'engine-update.json')), result);
+  assert.equal(f.cache.select().dir, bundled);
+  assert.equal(f.cache.state().failed, sha);
+});
+test('a rollback during an applied status retry is the last status on disk', async t => {
+  const f = fixture(t);
+  const status = path.join(f.root, 'engine-update.json');
+  let undo, reverted;
+  f.live.activateSnapshot = ({ commit, rollback }) => {
+    commit();
+    undo = rollback;
+    return { body: { ok: true, changed: true } };
+  };
+  const rename = fs.promises.rename;
+  t.mock.method(fs.promises, 'rename', async (from, to) => {
+    if (to === status && readJson(from).state === 'applied' && !reverted) {
+      reverted = undo();
+      throw Object.assign(Error('locked'), { code: 'EBUSY' });
+    }
+    return rename(from, to);
+  });
+  await f.controller.tick();
+  await reverted;
+  assert.equal(readJson(status).state, 'rollback');
+  assert.equal(f.cache.select().dir, bundled);
+});
 test('manual mode checks only on request and binds confirmation to the displayed tag and commit', async t => {
   const f = fixture(t);
   f.prefs(false);
@@ -184,6 +255,12 @@ test('two hourly releases apply live without reopening a window, losing the next
     tree: async () => tree(target(latest.version)), file: async (commit,key) => target(latest.version).get(key) };
   const controller = updates({ ...f, source, now: () => clock });
   const before = f.live.status();
+  const activate = f.live.activateSnapshot;
+  let firstUndo;
+  f.live.activateSnapshot = snapshot => {
+    firstUndo ||= snapshot.rollback;
+    return activate(snapshot);
+  };
   assert.equal((await controller.tick()).state,'applied');
   const first = f.cache.select();
   assert.equal(calls,2);
@@ -199,6 +276,13 @@ test('two hourly releases apply live without reopening a window, losing the next
   assert.equal(f.cache.select().version,'2.0.1');
   assert.ok(!fs.existsSync(first.dir));
   assert.equal(f.cache.state().previous,null);
+  const choice = f.cache.state(), report = await controller.tick();
+  const reject = t.mock.method(f.cache, 'reject');
+  await firstUndo();
+  assert.equal(reject.mock.callCount(), 0);
+  assert.deepEqual(f.cache.state(), choice);
+  assert.deepEqual(await controller.tick(), report);
+  assert.deepEqual(readJson(path.join(f.root, 'engine-update.json')), report);
 });
 test('unreadable settings never re-enable automatic code downloads', async t => {
   const f = fixture(t);

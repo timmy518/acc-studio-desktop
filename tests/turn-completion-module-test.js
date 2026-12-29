@@ -29,6 +29,7 @@ function fixture(fields = {}) {
     recordUsage: (j, u) => track('usage')(j.ok, u), ctxFinish: track('ctx'), turnCtx: { finish: track('finishCtx') },
     tcToolOn: j => !!j.tool, snapshotStore: { list: () => snapshots }, saveSnapshots: track('snapshots'),
     flushPreNotes: track('notes'), broadcast: (name, body) => track(name)(body),
+    userPrompts: { cancel: track('cancel') }, releaseJob: track('releaseJob'), onJobFault: track('fault'),
     running, messenger: { jobEnded: track('notify') }, pump: () => track('pump')(running[job.agent].size),
     maybeAutoReview: track('review'), refresh: track('refresh'), maybeAutoName: async j => track('name')(j),
     jobs, setTimer: (fn, ms) => timers.push({ fn, ms }),
@@ -46,8 +47,8 @@ test('a result and exit complete once, close approvals and release the slot befo
   finishJob(f.job, { ok: true, finalText: 'answer' });
   finishJob(f.job, { ok: false, error: 'late' });
   assert.deepEqual(f.names(), [
-    'branch', 'link', 'save', 'approvals', 'close', 'close', 'release', 'files', 'steps', 'usage', 'ctx',
-    'job.done', 'notify', 'pump', 'review', 'callback',
+    'cancel', 'branch', 'link', 'save', 'approvals', 'close', 'close', 'release', 'files', 'steps', 'usage', 'ctx',
+    'job.done', 'releaseJob', 'notify', 'pump', 'review', 'callback',
   ]);
   assert.deepEqual(f.all('close').map(e => e.slice(1, 4)), [['a', false, false], ['b', false, false]]);
   assert.equal(f.done().end, 'ok');
@@ -60,6 +61,130 @@ test('a result and exit complete once, close approvals and release the slot befo
   assert.ok(f.jobs.has('j1'));
   f.timers[1].fn();
   assert.equal(f.jobs.size, 0);
+});
+
+function assertReleased(f) {
+  assert.equal(f.job.status, 'done');
+  assert.equal(f.running.claude.has(f.job), false);
+  assert.deepEqual(f.all('cancel'), [['cancel', f.job]]);
+  assert.deepEqual(f.all('close').map(e => e[1]), ['a', 'b']);
+  assert.deepEqual(f.all('releaseJob'), [['releaseJob', f.job]]);
+  assert.deepEqual(f.all('pump'), [['pump', 0]]);
+  assert.ok(f.names().indexOf('releaseJob') < f.names().indexOf('pump'));
+  assert.equal(f.all('job.done').length, 1);
+}
+
+test('a failed write is visible, does not trigger rollback and cannot strand the generation', async t => {
+  t.mock.method(console, 'error', () => {});
+  for (const key of ['publishMessages', 'saveSessions', 'recordTurnFiles', 'recordTurnSteps', 'recordUsage', 'ctxFinish', 'saveSnapshots']) {
+    const f = fixture({ snapshot: { id: 'snap' } });
+    const fail = () => { f.events.push(['write']); throw Object.assign(Error('disk full'), { code: 'ENOSPC' }); };
+    if (key !== 'publishMessages') f.deps[key] = fail;
+    if (key === 'recordTurnSteps') f.versions.prepareTurnSnapshots = async () => null;
+    const { finishJob } = createTurnCompletion(f.deps);
+    const first = finishJob(f.job, { ok: true, finalText: 'answer' }, key === 'publishMessages' ? fail : undefined);
+    finishJob(f.job, { ok: false, error: 'late exit' });
+    await first;
+    assertReleased(f);
+    assert.equal(f.all('write').length, 1);
+    assert.equal(f.all('fault').length, 0);
+    assert.equal(f.done().ok, false, key);
+    assert.equal(f.done().end, 'error');
+    assert.match(f.done().error, /disk full/);
+    assert.equal(f.done().finalText, 'answer');
+    if (key === 'recordTurnFiles') assert.equal(f.all('steps')[0][1], 'error');
+  }
+});
+
+test('a completion bug reports the original error once before releasing the owner', t => {
+  t.mock.method(console, 'error', () => {});
+  const f = fixture({ stopped: true });
+  const bug = new TypeError('broken record');
+  f.deps.recordTurnFiles = () => { throw bug; };
+  f.deps.onJobFault = (job, err) => { f.events.push(['fault', job, err]); throw Error('offline'); };
+  f.finish({ ok: false, error: 'stop requested' });
+  assertReleased(f);
+  assert.deepEqual(f.all('fault'), [['fault', f.job, bug]]);
+  assert.ok(f.names().indexOf('fault') < f.names().indexOf('releaseJob'));
+  assert.equal(f.done().end, 'stopped');
+  assert.match(f.done().error, /stop requested/);
+});
+
+test('a broken completion listener reports a fault without replaying a saved result', t => {
+  t.mock.method(console, 'error', () => {});
+  const f = fixture({ version: 'v' });
+  const bug = new ReferenceError('broken listener');
+  const send = f.deps.broadcast;
+  f.deps.broadcast = (...args) => { send(...args); throw bug; };
+  f.versions.prepareTurnSnapshots = () => {
+    finishJob(f.job, { ok: false, error: 'duplicate' });
+    throw Error('use synchronous snapshot');
+  };
+  const { finishJob } = createTurnCompletion(f.deps);
+  finishJob(f.job, { ok: true });
+  assertReleased(f);
+  assert.equal(f.done().ok, true);
+  assert.equal(f.job.end, 'ok');
+  assert.equal(f.all('version').length, 1);
+  assert.equal(f.all('steps').length, 1);
+  assert.deepEqual(f.all('fault'), [['fault', f.job, bug]]);
+  assert.ok(f.names().indexOf('fault') < f.names().indexOf('releaseJob'));
+});
+
+test('a failing approval, notification or release cannot skip the remaining cleanup or change the result', t => {
+  t.mock.method(console, 'error', () => {});
+  const f = fixture({ preNotes: ['ready'], watchedBaselines: [1], watchedMeta: {}, fileJournal: 'watch' });
+  f.versions.commitWatchedChanges = () => [{ version: 'one', projectName: 'P', changedFiles: ['f'] }];
+  const failAfter = fn => (...args) => { fn(...args); throw Error('offline'); };
+  f.deps.userPrompts.cancel = failAfter(f.deps.userPrompts.cancel);
+  for (const key of ['approvalDecide', 'flushPreNotes', 'broadcast', 'releaseJob', 'pump']) {
+    f.deps[key] = failAfter(f.deps[key]);
+  }
+  f.job.onDone = () => f.events.push(['callback']);
+  f.finish({ ok: true });
+  assertReleased(f);
+  assert.equal(f.all('release').length, 1);
+  assert.equal(f.all('stop').length, 1);
+  assert.equal(f.all('callback').length, 1);
+  assert.equal(f.all('fault').length, 0);
+  assert.equal(f.done().end, 'ok');
+});
+
+test('a delayed completion faults its original generation and leaves no draining owner after publication', async t => {
+  t.mock.method(console, 'error', () => {});
+  const { createRouter } = require('../src/server/generation-router');
+  const original = { handlers: {} };
+  let current = original;
+  const faults = [];
+  const { dispatch, draining } = createRouter(() => current, owner => faults.push(owner));
+  const f = fixture();
+  const starts = [];
+  original.handlers.startJob = job => {
+    starts.push(job);
+    f.running.claude.add(job);
+    job.status = 'running';
+  };
+  const gate = Promise.withResolvers();
+  f.versions.prepareTurnSnapshots = () => gate.promise;
+  original.handlers.finishJob = createTurnCompletion({
+    ...f.deps, releaseJob: dispatch.releaseJob, onJobFault: dispatch.onJobFault,
+    recordTurnSteps() { throw new ReferenceError('broken writer'); },
+    broadcast() { throw new TypeError('broken notification'); },
+  }).finishJob;
+  dispatch.startJob(f.job);
+  current = { handlers: {} };
+  assert.deepEqual(starts, [f.job]);
+  assert.equal(dispatch.ownerOf(f.job), original.handlers);
+  const finishing = dispatch.finishJob(f.job, { ok: true });
+  dispatch.finishJob(f.job, { ok: false, error: 'late' });
+  assert.equal(draining(), 1);
+  gate.resolve(null);
+  await finishing;
+  assert.deepEqual(faults, [original]);
+  assert.equal(f.job.ok, false);
+  assert.equal(dispatch.ownerOf(f.job), undefined);
+  assert.equal(draining(), 0);
+  assert.deepEqual(f.all('pump'), [['pump', 0]]);
 });
 
 test('the step and event agree on cancellation, stop, preemption, timeout and failure', () => {

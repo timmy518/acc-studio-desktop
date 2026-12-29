@@ -156,3 +156,19 @@ test('exit is scheduled half a second after accepting a restart', t => {
   t.mock.timers.tick(1);
   assert.deepEqual(exits, [0]);
 });
+
+test('a late disk recovery holds an already accepted restart until the last write', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const exits = [];
+  t.mock.method(process, 'exit', code => exits.push(code));
+  t.mock.method(console, 'log', () => {});
+  const guard = make();
+  guard.scheduleExit();
+  const release = guard.holdWork('recovery');
+  t.mock.timers.tick(500);
+  t.mock.timers.tick(500);
+  assert.deepEqual(exits, []);
+  release();
+  t.mock.timers.tick(500);
+  assert.deepEqual(exits, [0]);
+});

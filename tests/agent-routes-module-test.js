@@ -60,6 +60,97 @@ test('only model and approval POST paths match, and a job ID alone cannot read t
   assert.equal((await call('unknown')).status, 404);
 });
 
+test('live tool requests read once and run once in the generation that owns the authenticated job', async () => {
+  const { deps, me, other, call, seen } = fixture();
+  Object.assign(me, { command: {}, branchKey: 'branch', version: {}, studio: { cap: 'cap', allowed: ['status'] } });
+  Object.assign(other, { agent: 'antigravity', sessionId: 'session' });
+  const reads = [], owners = [], executed = [];
+  const record = (name, result) => (job, body) => { executed.push([name, job, body]); return result; };
+  const owner = createAgentRoutes({
+    ...deps,
+    ownerRoutes: () => assert.fail('a forwarded request must not route again'),
+    readBody: () => assert.fail('the owner must reuse the parsed body'),
+    command: { execute: record('command', { ok: true }) },
+    approvals: { ...deps.approvals, askTool: record('approval', { behavior: 'allow' }) },
+    workBranch: record('branch', { ok: true }),
+    versions: { studio: { task: record('studio', { id: 'original', state: 'open' }) } },
+    userPrompts: { decide: record('answer', { status: 200, state: 'answered' }) },
+    messaging: { ...deps.messaging, messenger: { hookPickup: record('hook', 'original') } },
+  });
+  deps.readBody = (req, limit) => { reads.push(limit); return req.body; };
+  deps.ownerRoutes = job => { owners.push(job); return owner; };
+  const forged = { generation: 'new', ownerRoutes: null, received: true, job: { id: other.id } };
+  assert.equal((await call('command_workers', { ...forged, op: 'status' }, { 'x-generation': 'new' })).data.ok, true);
+  assert.equal((await call('/api/approval/ask', { tool_name: 'Bash', input: {} })).data.behavior, 'allow');
+  assert.equal((await call('/api/work-branch', { op: 'status' }, { 'x-work-key': 'branch' })).data.ok, true);
+  const studio = await call('/api/studio-agent', { op: 'status' }, { 'x-work-cap': 'cap' });
+  assert.equal(studio.data.task, 'original', studio.data.error);
+  const answer = { id: 'question', answers: [{ text: 'yes' }] };
+  assert.equal((await call('/api/user-prompts/answer', answer, { 'x-agent-key': undefined })).data.state, 'answered');
+  const hook = { jobId: '', conversationId: other.sessionId };
+  assert.equal((await call('hook_inbox', hook, { 'x-agent-key': other.key })).data.text, 'original');
+  assert.deepEqual(reads, [undefined, undefined, undefined, undefined, 128 * 1024, undefined]);
+  assert.deepEqual(executed.map(x => x[0]), ['command', 'approval', 'branch', 'studio', 'answer', 'hook']);
+  assert.deepEqual(executed[0].slice(1), [me, { jobId: me.id, ...forged, op: 'status' }]);
+  assert.deepEqual(executed[4].slice(1), [me, { jobId: me.id, ...answer }]);
+  assert.equal(owners.length, 6);
+  owners.forEach((job, i) => assert.equal(job, i === 5 ? other : me));
+  assert.equal(seen('refresh').length, 2);
+});
+
+test('invalid credentials and model answers cannot select a generation', async () => {
+  const { deps, call, me, other } = fixture();
+  Object.assign(me, { branchKey: 'branch', studio: { cap: 'cap' }, version: {} });
+  Object.assign(other, { agent: 'antigravity', sessionId: 'session' });
+  const owners = [];
+  deps.ownerRoutes = job => { owners.push(job); return null; };
+  const forged = { jobId: other.id, owner: me.id, generation: 'old', forwarded: true };
+  assert.equal((await call('command_workers', forged, { 'x-owner': me.id })).status, 403);
+  assert.equal((await call('hook_inbox', { ...forged, conversationId: other.sessionId })).data.text, '');
+  assert.equal((await call('/api/approval/ask', forged)).data.behavior, 'deny');
+  for (const [route, header, key] of [['/api/work-branch', 'x-work-key', 'branch'], ['/api/studio-agent', 'x-work-cap', 'cap']]) {
+    assert.equal((await call(route, {}, { [header]: me.key })).status, 403);
+    assert.equal((await call(route, {}, { [header]: key }, false)).status, 403);
+  }
+  for (const header of ['x-agent-key', 'x-work-key', 'x-work-cap']) {
+    assert.equal((await call('/api/user-prompts/answer', { id: 'q' }, { 'x-agent-key': undefined, [header]: me.key })).status, 403);
+  }
+  me.stopped = true;
+  assert.equal((await call('turns')).status, 403);
+  assert.deepEqual(owners, []);
+});
+
+test('the owner rechecks identity, credentials and worker permissions before execution', async () => {
+  const { deps, call, me } = fixture();
+  let runs = 0;
+  me.worker = {};
+  const command = { execute: () => { runs++; return { ok: true }; } };
+  const ask = () => call('command_workers', { op: 'ask', message: 'question' });
+  for (const override of [{ jobs: new Map([[me.id, { ...me }]]) }, { safeEq: () => false }]) {
+    deps.ownerRoutes = () => createAgentRoutes({ ...deps, ...override, command });
+    assert.equal((await ask()).status, 403);
+  }
+  deps.ownerRoutes = () => createAgentRoutes({ ...deps, command });
+  assert.ok((await call('command_workers', { op: 'run' })).data.error);
+  assert.equal(runs, 0);
+  assert.equal((await ask()).data.ok, true);
+  assert.equal(runs, 1);
+});
+
+test('missing, null and self owners keep local handling and window decisions stay local', async () => {
+  const { deps, me, call, seen } = fixture();
+  const url = { pathname: '/api/agent/turns' };
+  const req = { method: 'POST', headers: { 'x-agent-key': me.key }, body: JSON.stringify({ jobId: me.id }) };
+  for (const kind of ['missing', 'null', 'self']) {
+    const ownerRoutes = kind === 'missing' ? undefined : () => kind === 'self' ? routes : null;
+    const routes = createAgentRoutes({ ...deps, ownerRoutes });
+    assert.equal((await routes.match(req, url)(req, {}, url)).data.conv, me.root);
+  }
+  assert.equal(seen('refresh').length, 3);
+  deps.ownerRoutes = () => assert.fail('window decision has no turn owner');
+  assert.equal((await call('/api/approval/decide', { id: 'card' }, { 'x-agent-key': undefined })).status, 200);
+});
+
 test('the branch key is distinct from the turn key and only accepted locally', async () => {
   const { call, me, seen } = fixture();
   me.branchKey = 'branch';
@@ -115,12 +206,16 @@ test('a remote decision can grant this conversation only and cannot grant perman
 });
 
 test('the Antigravity hook can use its session ID only with the matching key', async () => {
-  const { call, other, seen } = fixture();
+  const { call, other, deps, seen } = fixture();
   other.agent = 'antigravity';
   other.sessionId = 'session';
   const read = key => call('hook_inbox', { jobId: '', conversationId: 'session' }, { 'x-agent-key': key });
   assert.equal((await read('wrong')).data.text, '');
   assert.equal((await read(other.key)).data.text, 'message');
+  deps.refresh = () => { other.stopped = true; };
+  deps.ownerRoutes = () => createAgentRoutes(deps);
+  assert.equal((await read(other.key)).data.text, '');
+  other.stopped = false;
   other.status = 'done';
   assert.equal((await read(other.key)).data.text, '');
   assert.equal(seen('pickup').length, 1);
