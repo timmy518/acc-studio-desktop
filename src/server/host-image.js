@@ -119,4 +119,13 @@ function bootRoot(appRoot) {
   }
 }
 
-module.exports = { createHostImage, bootRoot, reclaim };
+// A pinned worker resolves __dirname inside the image. Bind external inputs
+// after loading the installation's local overrides and before opening stores.
+// Worker threads and backup subprocesses inherit the same installation paths.
+function installDefaults(appRoot, codeRoot, env = process.env) {
+  if (appRoot === codeRoot) return;
+  env.AGENTCHAT_TOOLS_DIR ||= path.join(appRoot, 'tools');
+  env.AGENTCHAT_PROJECTS_SEED ||= path.join(appRoot, 'projects.local.json');
+}
+
+module.exports = { createHostImage, bootRoot, installDefaults, reclaim };

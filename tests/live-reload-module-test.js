@@ -131,7 +131,7 @@ test('desktop snapshots preserve active turns, commit once and never fall back t
   source.put('package.json', '{"version":"1.0.1"}');
   source.put('package-lock.json', '{"version":"1.0.1","packages":{"":{"version":"1.0.1"}}}');
   let commits = 0;
-  const next = { version: '1.0.1', bytes: await readCandidate(source.dir), commit: () => commits++ };
+  const next = { version: '1.0.1', bytes: await readCandidate(source.dir), commit: () => commits++, rollback() {} };
   assert.equal((await live.apply(next)).body.changed, false); // ordinary HTTP apply ignores arguments
   assert.equal(commits, 0);
   assert.equal((await live.activateSnapshot(next)).body.changed, true);
@@ -542,7 +542,7 @@ test('a supervised update can publish a verified compatible page while postponin
   f.put('web/chat.html', f.html('desktop'));
   f.put('src/server/session-state.js', '/* boot only */');
   const res = await f.live.activateSnapshot({
-    bytes: await readCandidate(f.dir), version: '1.0.0', commit() {},
+    bytes: await readCandidate(f.dir), version: '1.0.0', commit() {}, rollback() {},
   });
   assert.equal(res.body.changed, false);
   assert.equal(res.body.pending.action, 'restart');
@@ -647,4 +647,40 @@ test('a linked program directory cannot change what the full update reads', asyn
     await assert.rejects(() => readCandidate(f.dir), /Invalid program directory/);
     assert.equal(f.live.status().generation, 1);
   } finally { fs.unlinkSync(linked); }
+});
+
+test('a legacy supervisor without rollback only schedules the next boot, even for a hot change', async t => {
+  const f = windowFixture(t);
+  const job = {}, before = f.live.pageBuild();
+  assert.equal(f.live.startJob(job), 'ok');
+  f.update();
+  f.put('web/chat.html', f.html('legacy change'));
+  let commits = 0;
+  const res = await f.live.activateSnapshot({
+    bytes: await readCandidate(f.dir), version: '1.0.0', commit() { commits++; },
+  });
+  assert.equal(commits, 1);
+  assert.equal(res.body.changed, false);
+  assert.equal(res.body.pending.action, 'restart');
+  assert.equal(f.live.status().generation, 1);
+  assert.equal(f.live.pageBuild(), before);
+  assert.equal(f.live.handleRequest(), 'ok');
+  assert.equal(f.live.finishJob(job), 'ok');
+});
+
+test('unsupported window features stay out of the running server until a compatible boot', async t => {
+  const f = windowFixture(t);
+  const before = f.live.pageBuild();
+  f.put('web/chat.html', f.html('later').replace('<body ', '<body data-acc-requires="isolation" '));
+  assert.equal((await f.live.applyWindow()).body.code, 'window_incompatible');
+  assert.equal((await f.live.apply()).body.code, 'window_incompatible');
+  f.put('src/server/session-state.js', '/* newer host */');
+  let commits = 0;
+  const res = await f.live.activateSnapshot({
+    bytes: await readCandidate(f.dir), version: '1.0.0', commit() { commits++; }, rollback() {},
+  });
+  assert.equal(commits, 1);
+  assert.equal(res.body.pending.action, 'restart');
+  assert.equal(f.live.pageBuild(), before);
+  assert.match(f.live.windowFor().PAGE, /first/);
 });

@@ -11,6 +11,9 @@ const { createWindowBundle, windowMarkup, PAGE_FILES } = require('./page-assets'
 const pages = PAGE_FILES.map(file => 'web/' + file);
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const api = '1'; // Bump on incompatible changes to the window/server protocol.
+// Matching route names alone cannot prove a setting will be honored. Only
+// the booted server can declare which optional controls it implements.
+const supported = new Set();
 
 function windowId(bytes) {
   return digest(JSON.stringify(pages.map(name => digest(bytes.get(name)))));
@@ -50,6 +53,8 @@ function compatible(bytes) {
   const html = bytes.get('web/chat.html')?.toString('utf8') || '';
   const { body, urls, scripts } = windowMarkup(html);
   if (body?.get('data-acc-build') !== '{{ACC_BUILD}}' || body.get('data-acc-api') !== api) return false;
+  const required = body.get('data-acc-requires');
+  if (required !== undefined && !required.trim().split(/\s+/).every(name => supported.has(name))) return false;
   if (!urls.every(url => routes.has(url)) || !scripts.every(compatibleScript)) return false;
   return pages.every(name => !name.endsWith('.js') || compatibleScript(bytes.get(name)?.toString('utf8') || ''));
 }

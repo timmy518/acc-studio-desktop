@@ -38,7 +38,7 @@ function agentClient(job, deps) {
 }
 
 test('live version analysis checks the same private folders as file view', async t => {
-  const live = fs.readFileSync(path.resolve(__dirname, '../src/server/live-view.js'), 'utf8');
+  const live = fs.readFileSync(path.resolve(__dirname, '../src/server/server-generation.js'), 'utf8');
   assert.match(live, /createVersionRoutes\(\{[^}]*\bfileView\b/);
   assert.match(live, /createContextContinuation\(\{[^}]*\bgetHiddenConvs\b/);
   const folder = temp(t);

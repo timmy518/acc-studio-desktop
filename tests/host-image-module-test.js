@@ -98,3 +98,34 @@ test('reclamation after abrupt exit keeps both live images and unexpectedly modi
   assert.equal(fs.existsSync(unchanged), false);
   assert.equal(fs.readFileSync(path.join(edited, 'web/chat.html'), 'utf8'), 'preserve');
 });
+
+test('pinned code still discovers installed tools and the local project seed without copying them', t => {
+  const { root, put } = fixture(t);
+  for (const name of ['src/studio/ops/studio-bins.js', 'src/projects/local-seed.js']) {
+    put(name, fs.readFileSync(path.resolve(__dirname, '..', name)));
+  }
+  const tool = 'backup-fixture' + (process.platform === 'win32' ? '.exe' : '');
+  put('tools/bin/' + tool, 'placeholder');
+  put('projects.local.json', JSON.stringify({ seed: [{ id: 'local', paths: [] }] }));
+  const image = createHostImage(root);
+  t.after(image.close);
+  const { installDefaults } = require('../src/server/host-image');
+  const overrides = { AGENTCHAT_TOOLS_DIR: 'custom', AGENTCHAT_PROJECTS_SEED: 'seed.json' };
+  const env = { ...overrides };
+  installDefaults(root, image.root, env);
+  assert.deepEqual(env, overrides);
+  const plain = {};
+  installDefaults(root, root, plain);
+  assert.deepEqual(plain, {});
+  installDefaults(root, image.root, plain);
+  const script = [
+    "const {findBin} = require('./src/studio/ops/studio-bins');",
+    "const {readLocalSeed} = require('./src/projects/local-seed');",
+    "console.log(JSON.stringify([findBin('backup-fixture'), readLocalSeed().seed[0].id]));",
+  ].join('\n');
+  const result = execFileSync(process.execPath, ['-e', script], {
+    cwd: image.root, encoding: 'utf8', windowsHide: true, env: { ...process.env, ...plain },
+  });
+  assert.deepEqual(JSON.parse(result), [path.join(root, 'tools/bin', tool), 'local']);
+  for (const input of ['tools', 'projects.local.json']) assert.ok(!fs.existsSync(path.join(image.root, input)));
+});

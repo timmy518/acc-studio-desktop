@@ -500,7 +500,12 @@ function createLiveReload({
       if (transaction && transaction.version !== candidate.version) throw Error('Installed release version mismatch');
 
       ensureHealthy();
-      const name = snapshot?.restart || transaction?.restart || needsRestart(candidate, !!snapshot);
+      // A legacy desktop supervisor can commit its boot slot but cannot
+      // restore it after a live fault. Leave both code and UI on this boot
+      // and use that supervisor's normal startup recovery instead.
+      const legacy = snapshot && typeof snapshot.rollback !== 'function' &&
+        (candidate.id !== active.id || candidate.windowId !== windows.current.id);
+      const name = legacy || snapshot?.restart || transaction?.restart || needsRestart(candidate, !!snapshot);
       if (name) {
         const pending = {
           action: !snapshot && canSplit(bytes, candidate.windowId) ? 'window' : 'restart',
@@ -518,7 +523,7 @@ function createLiveReload({
           // The desktop supervisor is the only authority for boot selection.
           // Its verified snapshot can carry an independent, compatible window.
           let screen;
-          if (canSplit(bytes, candidate.windowId)) {
+          if (!legacy && canSplit(bytes, candidate.windowId)) {
             screen = { id: candidate.windowId, assets: assetsFor(APP_ROOT, bytes),
               version: candidate.version, server: active.id };
             await check(active.handlers, screen);

@@ -58,6 +58,7 @@ try {
     }
   }
 } catch {}
+require('./host-image').installDefaults(APP_ROOT, CODE_ROOT);
 require('./launch-guard').stripApiKeys(); // every launcher comes through here; the CLIs started later inherit what is left
 
 const backupModule = require('../backup/backup-automatic');

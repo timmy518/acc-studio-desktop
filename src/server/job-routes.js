@@ -169,6 +169,12 @@ function createJobRoutes({
       try { body = JSON.parse(await readBody(req) || '{}'); }
       catch { return json(res, 400, { error: 'bad json' }); }
       if (action === send || action === relay || action === fork) {
+        // A still-open window may belong to an engine with isolation support.
+        // Never run its isolated request directly on this host.
+        if (body?.isolation != null && body.isolation !== 'host') {
+          return json(res, 409, { error: byLang('이 서버에서는 요청한 격리를 사용할 수 없습니다. 창을 새로고침하세요.',
+            'This server cannot provide the requested isolation. Refresh the window.') });
+        }
         // Never let model credentials or caller-supplied origin fields cross
         // from the tool API to a user submission, even with a window cookie.
         if (['x-agent-key', 'x-work-key', 'x-work-cap'].some(key => req.headers?.[key] != null) ||

@@ -362,3 +362,16 @@ test('the window fixes authorship before queuing and rejects tool credentials an
   const result = await call('send', body);
   assert.deepEqual(jobs.get(result.data.jobId).promptSource, { kind:'user' });
 });
+
+test('a stale window cannot silently drop its isolation request', async () => {
+  const { call, jobs } = fixture();
+  for (const route of ['send', 'relay', 'fork']) {
+    for (const isolation of ['auto', 'windows', 'container', 'unknown']) {
+      const result = await call(route, { text: 'example', isolation });
+      assert.equal(result.code, 409);
+    }
+  }
+  assert.equal(jobs.size, 0);
+  assert.equal((await call('send', { text: 'ordinary', isolation: 'host' })).code, 200);
+  assert.equal(jobs.size, 1);
+});

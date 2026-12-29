@@ -13,8 +13,8 @@
     },
     "README.md": {
       "ko": "README.ko.md",
-      "enSha256": "a20558ee695cfe579c6b3b6246485a7b795e351a1b53105a3b1873774f9ab716",
-      "koSha256": "b00bf8219585d04d51385da96f9b9150466d61f30e8f1dc6be2437582108dc7a"
+      "enSha256": "14454e0e4ae4c4fe0339110c7648bda2e097077b1a6a0f805c6add4304baa32a",
+      "koSha256": "cef582c0bc32e66b17c9a0d059acb634a49cebc26f1b9a75ef13bcf8576149fd"
     },
     "deploy/NAS-install-guide.md": {
       "ko": "deploy/NAS-install-guide.ko.md",
@@ -63,8 +63,8 @@
     },
     "docs/en/desktop.md": {
       "ko": "docs/ko/desktop.md",
-      "enSha256": "9da6f2a681075674fe9cd2285d2b00fea765dbcf1943d5614bea6294d4532af8",
-      "koSha256": "2c225f04907e974acae27acc77943304f7b5a57b09b772c0c606034592c71739"
+      "enSha256": "fa875aec5c49c6e1ecc640e842ce4b2904e779d9ad831dd479a16d24023fc93f",
+      "koSha256": "073c27bdfe4a375982230b0d6d86f73571dc606065066e5fd7b3dca806883990"
     },
     "docs/en/environment.md": {
       "ko": "docs/ko/environment.md",
@@ -103,8 +103,8 @@
     },
     "docs/en/operations.md": {
       "ko": "docs/ko/operations.md",
-      "enSha256": "476152658f326215a7f3a8c0a9105b1095428bfb567504890d3d74a0b03541a2",
-      "koSha256": "52f45847a5a9f5cedce8514ba05c5e922f6da7b41d394080dcf5408d1d98c7c9"
+      "enSha256": "a04bd08778cc8e275b7c36a1dbc19b861e7251ce0dcb3947b37a946820e9c32e",
+      "koSha256": "58bafaafc5d826d4387f8e0132661777ae6a7647451c7b17de55061218623214"
     },
     "docs/en/permissions.md": {
       "ko": "docs/ko/permissions.md",
