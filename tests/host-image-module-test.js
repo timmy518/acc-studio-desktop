@@ -81,22 +81,60 @@ test('the bundled desktop slot remains byte-for-byte untouched', t => {
   assert.equal(fs.readdirSync(root).some(name => name.startsWith('.acc-host-')), false);
 });
 
-
-test('reclamation after abrupt exit keeps both live images and unexpectedly modified files', t => {
+test('reclamation after abrupt exit keeps both live images and unexpectedly modified files', async t => {
   const { root } = fixture(t);
   const { reclaim } = require('../src/server/host-image');
   const active = createHostImage(root);
   t.after(active.close);
-  const createStale = () => execFileSync(process.execPath, ['-e',
-    'console.log(require(process.argv[1]).createHostImage(process.argv[2]).root);',
-    require.resolve('../src/server/host-image'), root],
-  { windowsHide: true, encoding: 'utf8' }).trim();
-  const unchanged = createStale(), edited = createStale();
-  fs.writeFileSync(path.join(edited, 'web/chat.html'), 'preserve');
+  const child = [
+    'const { createHostImage } = require(process.argv[1]);',
+    'const copy = () => createHostImage(process.argv[2]).root;',
+    'console.log(JSON.stringify([process.pid, copy(), copy()]));',
+  ].join('\n');
+  const [pid, unchanged, edited] = JSON.parse(execFileSync(process.execPath, [
+    '-e', child, require.resolve('../src/server/host-image'), root,
+  ], { windowsHide: true, encoding: 'utf8' }));
+  const page = path.join(edited, 'web/chat.html');
+  fs.writeFileSync(page, 'preserve');
+
+  // The OS can give the exited child's PID to a different process before
+  // reclamation. Control only this PID and probe the real live owner as usual.
+  const kill = process.kill;
+  let status = 'reused';
+  const probe = t.mock.method(process, 'kill', (id, signal) => {
+    if (signal !== 0) throw Error('Expected an existence check');
+    if (id !== pid) return kill.call(process, id, 0);
+    if (status === 'reused') return true;
+    throw Object.assign(Error(status), { code: status });
+  });
+  function check(keep) {
+    assert.equal(fs.existsSync(unchanged), keep);
+    assert.equal(fs.existsSync(active.root), true);
+    assert.equal(fs.readFileSync(page, 'utf8'), 'preserve');
+  }
   reclaim(root);
-  assert.equal(fs.existsSync(active.root), true);
-  assert.equal(fs.existsSync(unchanged), false);
-  assert.equal(fs.readFileSync(path.join(edited, 'web/chat.html'), 'utf8'), 'preserve');
+  check(true);
+  status = 'EPERM';
+  reclaim(root);
+  check(true);
+
+  status = 'ESRCH';
+  const busy = t.mock.method(fs, 'rmSync', () => {
+    throw Object.assign(Error('File in use'), { code: 'EBUSY' });
+  });
+  reclaim(root);
+  busy.mock.restore();
+  assert.deepEqual(busy.mock.calls.map(call => call.arguments[0]), [unchanged]);
+  check(true);
+
+  // A Windows scanner can briefly keep a handle open after the child exits.
+  for (let i = 0; i < 10 && fs.existsSync(unchanged); i++) {
+    if (i) await new Promise(resolve => setTimeout(resolve, 50));
+    reclaim(root);
+  }
+  check(false);
+  assert.ok(probe.mock.calls.some(call => call.arguments[0] === pid));
+  assert.ok(probe.mock.calls.every(call => call.arguments[1] === 0));
 });
 
 test('pinned code still discovers installed tools and the local project seed without copying them', t => {
