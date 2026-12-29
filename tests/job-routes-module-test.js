@@ -363,14 +363,22 @@ test('the window fixes authorship before queuing and rejects tool credentials an
   assert.deepEqual(jobs.get(result.data.jobId).promptSource, { kind:'user' });
 });
 
-test('a stale window cannot silently drop its isolation request', async () => {
+test('a stale window cannot silently drop its isolation request', async t => {
   const { call, jobs } = fixture();
+  const lang = require('../src/server/i18n');
+  const original = lang.chosen();
+  t.after(() => lang.setLang(original));
+  assert.equal((await call('send', { isolation: 'auto', promptSource: 'forged' })).code, 403);
+  lang.setLang('en');
   for (const route of ['send', 'relay', 'fork']) {
     for (const isolation of ['auto', 'windows', 'container', 'unknown']) {
       const result = await call(route, { text: 'example', isolation });
       assert.equal(result.code, 409);
+      assert.match(result.data.error, /requested isolation/);
     }
   }
+  lang.setLang('ko');
+  assert.match((await call('send', { isolation: 'auto' })).data.error, /요청한 격리/);
   assert.equal(jobs.size, 0);
   assert.equal((await call('send', { text: 'ordinary', isolation: 'host' })).code, 200);
   assert.equal(jobs.size, 1);
