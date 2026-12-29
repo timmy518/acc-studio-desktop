@@ -101,7 +101,7 @@ Desktop 0.6.0 and 0.6.1 still receive stable web releases. Starting with server 
 
 **When upgrading a server running from source** to 1.10.0, let running and queued work finish and [restart once](#restart-server). After that, use the steps below to apply compatible changes while work continues.
 
-When the server runs from a boot copy, it still finds jj and Dolt in `tools/bin` and reads the initial project list from `projects.local.json` in the installation folder. The paths set in `AGENTCHAT_TOOLS_DIR` and `AGENTCHAT_PROJECTS_SEED` take precedence.
+When the server runs from a boot copy, it still finds jj and Dolt in `tools/bin` and reads the initial project list from `projects.local.json` in the installation folder. The paths set in `AGENTCHAT_TOOLS_DIR` and `AGENTCHAT_PROJECTS_SEED` take precedence. Docker builds exclude temporary `.acc-host-*` copies in the installation folder.
 
 A visible window on the server PC checks the installed `package.json` about once a minute. A different version or a previous rejection prompts the server to check the files. Windows share the result. A pending local change or refresh takes priority. If you edited files without changing the version, check manually with **Access → Apply live** or the API below.
 

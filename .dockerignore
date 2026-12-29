@@ -1,5 +1,7 @@
 # Docker build context exclusions (keep image clean, fast, Linux-only, zero plaintext secrets)
 .git/
+# Temporary program copies used by running servers
+.acc-host-*/
 node_modules/
 # jj and Dolt for this PC (scripts/install-tools.js); the image installs its own
 tools/
